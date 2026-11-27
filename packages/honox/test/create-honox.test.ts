@@ -369,4 +369,16 @@ describe("allowAnonymous", () => {
     });
     expect((await app.request("/shell")).status).toBe(200);
   });
+
+  test("Shell 句柄带在返回值上：能 dispose，没配 shell 时是 null", () => {
+    const withShell = createHonox({
+      auth: { secret: SECRET },
+      shell: { basePath: "/shell", user: "local", auth: { users: {} }, title: "t", version: "0.0.0" },
+    });
+    expect(typeof withShell.shell?.dispose).toBe("function");
+    withShell.shell?.dispose();
+
+    const withoutShell = createHonox({ auth: { secret: SECRET } });
+    expect(withoutShell.shell).toBeNull();
+  });
 });

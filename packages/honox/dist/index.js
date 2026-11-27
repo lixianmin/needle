@@ -99,7 +99,8 @@ export function createHonox(options) {
     }
     // 门禁持有的是 publicEntries 这个数组的引用，所以这里 append 的条目对
     // 下一个请求就生效，不用重装中间件。
-    const honox = app;
+    // 句柄随实例一起带出去：调用方（含测试收尾）要能 `dispose()`，否则 shell 的定时器 / 订阅只增不减。
+    const honox = Object.assign(app, { shell });
     honox.allowAnonymous = (entries) => {
         publicEntries.push(...entries);
         return honox;

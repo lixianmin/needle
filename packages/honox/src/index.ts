@@ -1,5 +1,5 @@
 import { logo, type Logger } from "@needle/logo";
-import { ResponseX, createServerShell, type ServerShellOptions } from "@needle/shell";
+import { ResponseX, createServerShell, type ServerShell, type ServerShellOptions } from "@needle/shell";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AuthOptions } from "./auth.js";
@@ -34,6 +34,13 @@ export type HonoxApp = Hono<HonoxEnv> & {
    * 那是装配文件，把安全策略写进去等于加一个公开接口要动两个文件。
    */
   allowAnonymous(entries: readonly PublicEntry[]): HonoxApp;
+  /**
+   * 挂上去的 Shell 句柄；没配 `shell` 时是 `null`。
+   *
+   * 带出来是为了有人能 `dispose()` 它：`createServerShell` 内部可能起定时器 / 订阅，
+   * 不释放就是只增不减的泄漏（测试里反复建 app 尤其明显）。
+   */
+  readonly shell: ServerShell | null;
 };
 
 /** HTTPException 的状态码 → 错误 code。表里没有的用 `http_error`，别现编。 */
@@ -147,7 +154,8 @@ export function createHonox(options: HonoxOptions): HonoxApp {
 
   // 门禁持有的是 publicEntries 这个数组的引用，所以这里 append 的条目对
   // 下一个请求就生效，不用重装中间件。
-  const honox = app as HonoxApp;
+  // 句柄随实例一起带出去：调用方（含测试收尾）要能 `dispose()`，否则 shell 的定时器 / 订阅只增不减。
+  const honox = Object.assign(app, { shell }) as HonoxApp;
   honox.allowAnonymous = (entries) => {
     publicEntries.push(...entries);
     return honox;

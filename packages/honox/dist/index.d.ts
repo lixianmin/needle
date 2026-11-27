@@ -1,5 +1,5 @@
 import { type Logger } from "@needle/logo";
-import { type ServerShellOptions } from "@needle/shell";
+import { type ServerShell, type ServerShellOptions } from "@needle/shell";
 import { Hono } from "hono";
 import type { AuthOptions } from "./auth.js";
 import type { HonoxEnv, PublicEntry } from "./types.js";
@@ -29,6 +29,13 @@ export type HonoxApp = Hono<HonoxEnv> & {
      * 那是装配文件，把安全策略写进去等于加一个公开接口要动两个文件。
      */
     allowAnonymous(entries: readonly PublicEntry[]): HonoxApp;
+    /**
+     * 挂上去的 Shell 句柄；没配 `shell` 时是 `null`。
+     *
+     * 带出来是为了有人能 `dispose()` 它：`createServerShell` 内部可能起定时器 / 订阅，
+     * 不释放就是只增不减的泄漏（测试里反复建 app 尤其明显）。
+     */
+    readonly shell: ServerShell | null;
 };
 /**
  * 装配一个 Hono app：建实例 → 装中间件链（见 middleware.ts）→ 挂 Shell 面板。
