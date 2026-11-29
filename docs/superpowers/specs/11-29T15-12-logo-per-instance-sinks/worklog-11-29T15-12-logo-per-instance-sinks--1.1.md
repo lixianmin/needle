@@ -157,3 +157,58 @@ addSink/removeSink 语义）、去掉多余 `as LogRecord[]`；新增「写入�
 
 代码与 nit 修复：`fdb5ef3`（`582ebb1` → `a39255a` 之后第三条提交）。本条 worklog 修正（环境结论、
 门禁明细）随其后一条 worklog 提交落地，`.delivered` 记最终 HEAD。
+
+## 第 4 轮（rebase 到 main + 版本 0.3.97）
+
+### 本轮做了什么
+
+把本单 rebase 到 `main`（tip `21361f2`，含 `merge: 11-29T15-24-gates-script--1.1`），根 `package.json`
+patch 0.3.96 → 0.3.97 并 `bun run version:sync`（4 个包），重建全量 `dist`，重跑 `bun run gates:fast`。
+未引入任何新改动（未动 nit / defer）。
+
+### 关键判断与理由
+
+- rebase 无冲突：本单与 gates 单两边都把版本改成 `0.3.96`，文本完全相同，git 直接合并；版本另起
+  0.3.97 避免两单产生同一版本号。
+- 首次 `gates:fast` 红在 `test/build-fresh.test.ts > packages/shell/dist 不比源码旧`：rebase 拉入 main 的新
+  提交后 `packages/shell/src` 的 mtime 比已提交 `dist` 新。重跑 `bun run build` 重建全量 `dist` 后全绿
+  （`dist` 重建后与仓库里的内容一致，无新增 diff）。
+- rebase 重写了本单 4 条提交的 sha，第 1～3 轮 worklog 里记的是旧 sha，对照：`582ebb1`→`91fc81c`、
+  `a39255a`→`4bcfe84`、`fdb5ef3`→`e021978`、`1c32010`→`c1b996e`。内容未变。
+- `bun.lock` 跟着版本同步变化（workspace 包版本），随本轮回包提交。
+
+### 没做成的事与原因
+
+- 本轮只做 rebase 与版本相关改动，评审的 3 条 nit 与 1 条 defer 按规则不动（见下 `## nit`）。
+
+### 门禁与测试结果
+
+- `bun run gates:fast`（`bun install` + `bun run example:install` + `bun test`）：**729 pass / 0 fail**，rc=0。
+- `bun run test packages/logo/test/logger.test.ts packages/logo/test/stderr-sink.test.ts packages/logo/test/entry.test.ts`：
+  57 pass / 0 fail。
+- `bun run build`：rc=0（got / logo / UI / shell / honox 全量）。
+- `bun run version:sync`：rc=0（4 个包 → 0.3.97）。
+
+### 交付 HEAD 短 sha
+
+本条 worklog 随唯一一条本轮回包提交落地；`.delivered` 里写的就是它的短 sha（提交后才生成，故不在此抄写）。
+
+## nit
+
+### 第 4 轮评审（记入，本轮不修 —— 只做 rebase 与版本）
+
+1. nit: `packages/logo/src/logo.ts:183` — `BufferedRecord` 注释首句「记下**入缓冲那一刻**该实例的 sink 列表」
+   与下一段「存引用而不是拷贝」自相矛盾；首句应改为「记下该实例 sink 列表的引用」。
+2. nit: `packages/logo/src/logo.ts:252-262` — 同一 sink 身份在一条记录的 `sinks` 里出现两次时
+   （`sinks: [s, s]` / 重复 `addSink`），记录会被 append 进同一个桶两次，落盘仍是重复行；
+   spec「风险」说的「合并为一次」只兑现了调用次数。
+3. nit: `packages/logo/test/logger.test.ts:129` — 标题里的「（含已缓冲的记录）」在本条用例里没有断言，
+   覆盖它的是紧随其后的新用例，标题应收窄。
+
+另：评审把 `ChildOptions.sinks?: Sink[]` 与实现 `readonly Sink[]` 的措辞差异列为由编排者同步 spec 一行（同上）。
+
+### defer（不修，交编排者登账）
+
+- `packages/logo/src/logo.ts:378-394`（dispose）— 父子共用 `LoggerState`，但 dispose 只关**本实例** `sinks`
+  里 sink 的 close；`child({}, { sinks: [createLarkSink()] })` 这类子独占 sink 在「退出前调一次父 dispose」
+  时永不 close，lark / file / idb 的尾巴丢失。修法：`LoggerState` 加家族级 sink 集合，dispose 遍历它调 close。
