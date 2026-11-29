@@ -52,7 +52,7 @@ UI 脚本，logo 的 bundle 变了它就必须跟着变（`.githooks/pre-commit`
 
 ## 交付 HEAD 短 sha
 
-本轮单条提交（`git log --oneline -1`），`.delivered` 记为同一 sha。
+`582ebb1`（本轮单条提交）。`.delivered` 记为同一 sha。
 
 ## 第 2 轮（任务组 2：stderrSink + 根入口导出 + 版本号）
 
@@ -87,4 +87,61 @@ UI 脚本，logo 的 bundle 变了它就必须跟着变（`.githooks/pre-commit`
 
 ### 交付 HEAD 短 sha
 
-本轮提交（第 1 轮提交之上的第二条），`.delivered` 记为同一 sha。
+`a39255a`（叠加在 `582ebb1` 之上的第二条提交）。`.delivered` 记为同一 sha。
+
+## 第 3 轮（评审 nit）
+
+### 本轮做了什么
+
+处理 6 条 nit：`flush` 循环变量 `batch` → `records`；logger.test.ts 两条用例标题对齐（同名 batch 标题、
+addSink/removeSink 语义）、去掉多余 `as LogRecord[]`；新增「写入缓冲后再 removeSink」用例；
+`ChildOptions.sinks` 改 `readonly Sink[]`（JSDoc 同步）；README 补第三种正解；worklog 补齐两轮实际短 sha 与门禁明细。
+
+### 关键判断与理由
+
+- nit 3 的用例与「存数组引用」互钉：若把 `sinks` 改成 `[...sinks]`（每项快照），新用例会红，
+  而旧用例不会——这正是评审指出的空白，现已补上。
+- 既有标题「addSink / removeSink 只影响之后的批次」与实现相反（改的是本实例列表，已缓冲记录也受影响），
+  改为「addSink / removeSink 改的是本实例的 sink 列表（含已缓冲的记录）」。
+- `ChildOptions.sinks` 放宽为 `readonly Sink[]` 后，`child()` 内部用 `[...childOptions.sinks]` 拷贝，
+  `LoggerOptions.sinks`（可变）不动——不为了一个 nit 改已公开的第二个面。
+- 未改 API 语义：`sinks` 仍是替换语义，缓冲项仍存数组引用。
+
+### 门禁与测试结果
+
+- `bash .pi/gates.sh --fast`（= `bun install` + `bun run example:install` + 根 `bun test`）：
+  **728 pass / 1 fail**，失败是 `test/examples-app.test.ts > 示例登录 > 参数类型不对回 400`，与本单无关（见下）。
+- 根 `bun test`：同上（729 tests / 67 files）。其中 `test/build-fresh.test.ts` 8 例全绿（dist 覆盖源码、
+  不比源码旧、内联 UI 脚本不过期）、`test/version-lock.test.ts` 全绿（0.3.96 与各包 / lockfile 一致）。
+- `bun test packages/shell packages/honox test/version-lock.test.ts test/build-fresh.test.ts`：
+  446 pass / 0 fail（42 files，shell 与 honox 用例全盖到）。
+- `bun run test packages/logo/test`：**230 pass / 0 fail**（16 files，比上一轮 +1 = 新增的 removeSink 用例）。
+- `bun run build:logo`：rc=0。
+
+### 环境问题（范围外，与代码无关）
+
+`test/examples-app.test.ts > 参数类型不对回 400` 失败（得到 500）：
+
+- 根因：同一条 `@needle/honox` 经两个说明符（包名 vs `examples/honox-app/node_modules` 软链）加载，
+  `bun test` 当成两个模块实例，`isRequestError()` 的 `instanceof` 因此认不得抛出的 `RequestError`，
+  `onError` 落到 500。实测 `viaRoot.RequestError === viaApp.RequestError` → `false`。
+- 同一流程用 `bun run` 跑脚本（非 bun test）得到 400，说明不是业务逻辑回归；它也不在本单写域
+  （未动 `packages/honox`、未动 `test/`）。
+- 副产物：本轮 `gates.sh --fast` 的 `bun install` 曾把根 `node_modules/@needle/*` 重链到同级另一个 worktree
+  （`cute-elk`）；重新 `bun install` 后链接已指回本 worktree，此后再无跨 worktree 解析。
+
+## nit
+
+第 3 轮处理结果（逐条）：
+
+1. `flush` 循环变量 `batch` → `records`（不再遮住配置布尔）——已修。
+2. 「多个 sink 收到同一个 batch」→ 「每个 sink 各收到一份内容相同的 batch」，去掉 `as LogRecord[]`——已修。
+3. 新增「写入缓冲后再 removeSink：该 sink 收不到这批记录」；旧标题改为「addSink / removeSink 改的是本实例的
+   sink 列表（含已缓冲的记录）」——已修。
+4. `ChildOptions.sinks: readonly Sink[]`，JSDoc 写明可直接传 `logger.sinks`——已修。
+5. README 补 `child({}, { sinks: [...logger.sinks, extra] })` 第三种正解——已修。
+6. worklog 两处交付 sha 已填 `582ebb1` / `a39255a`；门禁明细补上（见本轮「门禁与测试结果」）——已修。
+
+### 交付 HEAD 短 sha
+
+本轮提交（`582ebb1` → `a39255a` 之后第三条），`.delivered` 记为同一 sha。

@@ -44,9 +44,10 @@ export interface ChildOptions {
     /**
      * 显式给出时**替换**继承的 sink 列表；不给则沿用父级快照。
      *
+     * 可以直接传 `logger.sinks`（只想要父列表时就等于显式快照）。
      * 叠加不是这里的职责：需要「父的 sink + 自己的」时用 `logger.sinks` 自己拼。
      */
-    sinks?: Sink[];
+    sinks?: readonly Sink[];
 }
 export interface Logger {
     /** 记一条 debug。参数规则见 {@link Logger.info}。 */

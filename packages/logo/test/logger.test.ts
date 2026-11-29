@@ -81,7 +81,7 @@ describe("newLogger", () => {
     expect(calls[0]?.[0]?.msg).toBe("kept");
   });
 
-  test("多个 sink 收到同一个 batch", () => {
+  test("每个 sink 各收到一份内容相同的 batch", () => {
     const first = collector();
     const second = collector();
     const logger = newLogger({ ...base, sinks: [first.sink, second.sink] });
@@ -90,7 +90,7 @@ describe("newLogger", () => {
     logger.flush();
 
     // 分组后每个 sink 拿到自己的桶：同一条记录进了两个数组，内容一致即可。
-    expect(first.calls[0]).toEqual(second.calls[0] as LogRecord[]);
+    expect(first.calls[0]).toEqual(second.calls[0]);
   });
 
   test("一个 sink 抛错不影响其他 sink", () => {
@@ -126,7 +126,7 @@ describe("newLogger", () => {
     expect(calls[1]?.[0]?.traceId).toBeUndefined();
   });
 
-  test("addSink / removeSink 只影响之后的批次", () => {
+  test("addSink / removeSink 改的是本实例的 sink 列表（含已缓冲的记录）", () => {
     const { calls, sink } = collector();
     const logger = newLogger(base);
 
@@ -139,6 +139,19 @@ describe("newLogger", () => {
     logger.info("y");
     logger.flush();
     expect(calls).toHaveLength(1);
+  });
+
+  // 缓冲项存的是 sink 数组的引用，不是入缓冲时的快照：搅掉 sink 之后，已经躺在
+  // 缓冲里的记录也不再写给它（与单实例一直以来的行为一致）。
+  test("写入缓冲后再 removeSink：该 sink 收不到这批记录", () => {
+    const { calls, sink } = collector();
+    const logger = newLogger({ ...base, sinks: [sink] });
+
+    logger.info("buffered");
+    logger.removeSink(sink);
+    logger.flush();
+
+    expect(calls).toHaveLength(0);
   });
 
   test("子 logger 加 sink 不影响父 logger", () => {

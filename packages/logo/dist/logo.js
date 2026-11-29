@@ -116,9 +116,9 @@ function buildLogger(options, state) {
                 bucket.push(entry.record);
             }
         }
-        for (const [sink, batch] of buckets) {
+        for (const [sink, records] of buckets) {
             try {
-                sink(batch);
+                sink(records);
             }
             catch (error) {
                 reportSinkError(error);
@@ -191,7 +191,7 @@ function buildLogger(options, state) {
                 name: name ?? options.name,
                 // 没给 sinks 就快照父级：之后父级增删 sink 不影响已存在的子 logger。
                 // 给了就整个替换——子只落这些 sink。
-                sinks: childOptions.sinks === undefined ? [...sinks] : childOptions.sinks,
+                sinks: childOptions.sinks === undefined ? [...sinks] : [...childOptions.sinks],
                 now,
                 flushIntervalMs,
                 maxBuffer,

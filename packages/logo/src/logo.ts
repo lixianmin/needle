@@ -110,9 +110,10 @@ export interface ChildOptions {
   /**
    * 显式给出时**替换**继承的 sink 列表；不给则沿用父级快照。
    *
+   * 可以直接传 `logger.sinks`（只想要父列表时就等于显式快照）。
    * 叠加不是这里的职责：需要「父的 sink + 自己的」时用 `logger.sinks` 自己拼。
    */
-  sinks?: Sink[];
+  sinks?: readonly Sink[];
 }
 
 export interface Logger {
@@ -254,9 +255,9 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
       }
     }
 
-    for (const [sink, batch] of buckets) {
+    for (const [sink, records] of buckets) {
       try {
-        sink(batch);
+        sink(records);
       } catch (error) {
         reportSinkError(error);
       }
@@ -342,7 +343,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
         name: (name as string | undefined) ?? options.name,
         // 没给 sinks 就快照父级：之后父级增删 sink 不影响已存在的子 logger。
         // 给了就整个替换——子只落这些 sink。
-        sinks: childOptions.sinks === undefined ? [...sinks] : childOptions.sinks,
+        sinks: childOptions.sinks === undefined ? [...sinks] : [...childOptions.sinks],
         now,
         flushIntervalMs,
         maxBuffer,
