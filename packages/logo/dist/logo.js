@@ -103,9 +103,22 @@ function buildLogger(options, state) {
         // 整体换出：sink 里如果再写日志，不会掉进这次正在处理的批次里造成死循环。
         const outgoing = state.buffer;
         state.buffer = [];
-        for (const sink of sinks) {
+        // 按 sink 身份分组：同一条记录进它归属的每个 sink 的桶，每个 sink 每次 flush
+        // 只被调一次。批次内顺序 = 记录写入顺序；sink 之间的调用顺序 = 首次出现顺序。
+        const buckets = new Map();
+        for (const entry of outgoing) {
+            for (const sink of entry.sinks) {
+                const bucket = buckets.get(sink);
+                if (bucket === undefined) {
+                    buckets.set(sink, [entry.record]);
+                    continue;
+                }
+                bucket.push(entry.record);
+            }
+        }
+        for (const [sink, batch] of buckets) {
             try {
-                sink(outgoing);
+                sink(batch);
             }
             catch (error) {
                 reportSinkError(error);
@@ -145,7 +158,7 @@ function buildLogger(options, state) {
         const record = 
         // Stryker disable next-line ConditionalExpression,EqualityOperator: 空固定字段时展开成新对象只是多一次拷贝，记录内容与 identity 都不对外暴露（等价变体）
         Object.keys(fixedFields).length > 0 ? { ...fixedFields, ...built } : built;
-        state.buffer.push(record);
+        state.buffer.push({ record, sinks });
         // warn/error：先把积压的全部写出去，再写这一条。error 之后进程可能就没了，
         // 不能让之前的 info 卡在缓冲里。
         if (LEVELS[recordLevel] >= LEVELS.warn) {
@@ -171,13 +184,14 @@ function buildLogger(options, state) {
         info: (...args) => emit("info", args),
         warn: (...args) => emit("warn", args),
         error: (...args) => emit("error", args),
-        child(fields) {
+        child(fields, childOptions = {}) {
             const { name, ...rest } = fields;
             return buildLogger({
                 level,
                 name: name ?? options.name,
-                // 快照父级 sink：之后父级增删 sink 不影响已存在的子 logger。
-                sinks: [...sinks],
+                // 没给 sinks 就快照父级：之后父级增删 sink 不影响已存在的子 logger。
+                // 给了就整个替换——子只落这些 sink。
+                sinks: childOptions.sinks === undefined ? [...sinks] : childOptions.sinks,
                 now,
                 flushIntervalMs,
                 maxBuffer,
@@ -185,6 +199,10 @@ function buildLogger(options, state) {
                 batch,
                 fields: { ...fixedFields, ...rest },
             }, state);
+        },
+        // 副本：调用方 push / splice 改不到内部列表，增删只走 addSink / removeSink。
+        get sinks() {
+            return [...sinks];
         },
         addSink(sink) {
             sinks.push(sink);

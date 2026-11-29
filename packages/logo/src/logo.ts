@@ -106,6 +106,15 @@ export interface LoggerOptions {
   fields?: Record<string, unknown>;
 }
 
+export interface ChildOptions {
+  /**
+   * 显式给出时**替换**继承的 sink 列表；不给则沿用父级快照。
+   *
+   * 叠加不是这里的职责：需要「父的 sink + 自己的」时用 `logger.sinks` 自己拼。
+   */
+  sinks?: Sink[];
+}
+
 export interface Logger {
   /** 记一条 debug。参数规则见 {@link Logger.info}。 */
   debug(...args: unknown[]): void;
@@ -128,10 +137,12 @@ export interface Logger {
    * 派生一个 logger：`fields` 里的固定字段带进它的每条记录，`name` 单独写进
    * 记录的 name 字段。
    *
-   * 子 logger 在创建时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
-   * 收不到。要统一落点，就在启动早期建 child，或直接给 child 挂 sink。
+   * 不给 `options.sinks` 时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
+   * 收不到。给了就替换继承的列表：子只落这些 sink，父完全不受影响。
    */
-  child(fields: Record<string, unknown> & { name?: string }): Logger;
+  child(fields: Record<string, unknown> & { name?: string }, options?: ChildOptions): Logger;
+  /** 本实例当前 sink 列表的副本。给 `child` 拼叠加列表用，改它不影响内部列表。 */
+  readonly sinks: readonly Sink[];
   /** 挂一个 sink。sink 一次收到一批记录，不是一条一条。 */
   addSink(sink: Sink): void;
   /** 摘掉一个 sink。 */
@@ -163,8 +174,20 @@ export interface Logger {
  */
 interface LoggerState {
   disposed: boolean;
-  buffer: LogRecord[];
+  buffer: BufferedRecord[];
   timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+/**
+ * 缓冲项记下**入缓冲那一刻**该实例的 sink 列表。
+ *
+ * 父子共用缓冲，但 sink 各自一份：落点必须跟着记录走，不能由「谁先 flush」
+ * 决定。存引用而不是拷贝——`addSink` / `removeSink` 改的是本实例的列表，
+ * 效果落在本实例缓冲里的记录上。
+ */
+interface BufferedRecord {
+  record: LogRecord;
+  sinks: readonly Sink[];
 }
 
 export function newLogger(options: LoggerOptions = {}): Logger {
@@ -216,9 +239,24 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
     const outgoing = state.buffer;
     state.buffer = [];
 
-    for (const sink of sinks) {
+    // 按 sink 身份分组：同一条记录进它归属的每个 sink 的桶，每个 sink 每次 flush
+    // 只被调一次。批次内顺序 = 记录写入顺序；sink 之间的调用顺序 = 首次出现顺序。
+    const buckets = new Map<Sink, LogRecord[]>();
+    for (const entry of outgoing) {
+      for (const sink of entry.sinks) {
+        const bucket = buckets.get(sink);
+        if (bucket === undefined) {
+          buckets.set(sink, [entry.record]);
+          continue;
+        }
+
+        bucket.push(entry.record);
+      }
+    }
+
+    for (const [sink, batch] of buckets) {
       try {
-        sink(outgoing);
+        sink(batch);
       } catch (error) {
         reportSinkError(error);
       }
@@ -265,7 +303,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
       // Stryker disable next-line ConditionalExpression,EqualityOperator: 空固定字段时展开成新对象只是多一次拷贝，记录内容与 identity 都不对外暴露（等价变体）
       Object.keys(fixedFields).length > 0 ? { ...fixedFields, ...built } : built;
 
-    state.buffer.push(record);
+    state.buffer.push({ record, sinks });
 
     // warn/error：先把积压的全部写出去，再写这一条。error 之后进程可能就没了，
     // 不能让之前的 info 卡在缓冲里。
@@ -297,13 +335,14 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
     warn: (...args) => emit("warn", args),
     error: (...args) => emit("error", args),
 
-    child(fields) {
+    child(fields, childOptions = {}) {
       const { name, ...rest } = fields;
       return buildLogger({
         level,
         name: (name as string | undefined) ?? options.name,
-        // 快照父级 sink：之后父级增删 sink 不影响已存在的子 logger。
-        sinks: [...sinks],
+        // 没给 sinks 就快照父级：之后父级增删 sink 不影响已存在的子 logger。
+        // 给了就整个替换——子只落这些 sink。
+        sinks: childOptions.sinks === undefined ? [...sinks] : childOptions.sinks,
         now,
         flushIntervalMs,
         maxBuffer,
@@ -311,6 +350,11 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
         batch,
         fields: { ...fixedFields, ...rest },
       }, state);
+    },
+
+    // 副本：调用方 push / splice 改不到内部列表，增删只走 addSink / removeSink。
+    get sinks() {
+      return [...sinks];
     },
 
     addSink(sink) {
