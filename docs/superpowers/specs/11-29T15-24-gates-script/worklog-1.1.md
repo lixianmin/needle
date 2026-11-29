@@ -15,6 +15,10 @@
 
 没做成的事与原因：`docs/01.memory.md` 的条目未补（上述受保护路径），需要在主仓手工加一句。
 
+补充（评审 nit 3）：这句已由编排者在同一分支的第 2 笔提交 `a5a33ef docs(memory): 编排门禁入口改为 bun run gates / gates:fast` 写入，
+不是 worker 绕过保护路径——编排者对该路径有写权限，worker 面没有。此后评审 nit 1/2 又修正了这句的措辞：
+快档口令是 `gates:fast`，且本机契约暂用 `.pi/gates.sh` 包装（契约入口尚未切到 `bun run gates`）。
+
 门禁与测试结果：
 
 | 命令                                                  | 退出码 | 耗时                                                                       |
