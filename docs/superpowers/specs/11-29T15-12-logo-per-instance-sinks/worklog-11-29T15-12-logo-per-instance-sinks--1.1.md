@@ -110,25 +110,36 @@ addSink/removeSink 语义）、去掉多余 `as LogRecord[]`；新增「写入�
 ### 门禁与测试结果
 
 - `bash .pi/gates.sh --fast`（= `bun install` + `bun run example:install` + 根 `bun test`）：
-  **728 pass / 1 fail**，失败是 `test/examples-app.test.ts > 示例登录 > 参数类型不对回 400`，与本单无关（见下）。
-- 根 `bun test`：同上（729 tests / 67 files）。其中 `test/build-fresh.test.ts` 8 例全绿（dist 覆盖源码、
-  不比源码旧、内联 UI 脚本不过期）、`test/version-lock.test.ts` 全绿（0.3.96 与各包 / lockfile 一致）。
+  729 pass / 0 fail（曾绿过；随后别的 session 改写共享 node_modules 软链使
+  `test/examples-app.test.ts` 变为 728/1，见下「环境问题」）。
+- 根 `bun test`：729 tests / 67 files；最终复跑 **728 pass / 1 fail**（那 1 条是环境问题，见下）。
+  其中 `test/build-fresh.test.ts` 8 例全绿（dist 覆盖源码、不比源码旧、内联 UI 脚本不过期）、
+  `test/version-lock.test.ts` 全绿（0.3.96 与各包 / lockfile 一致）。
 - `bun test packages/shell packages/honox test/version-lock.test.ts test/build-fresh.test.ts`：
   446 pass / 0 fail（42 files，shell 与 honox 用例全盖到）。
 - `bun run test packages/logo/test`：**230 pass / 0 fail**（16 files，比上一轮 +1 = 新增的 removeSink 用例）。
 - `bun run build:logo`：rc=0。
+- 提交后复跑：`bun run test packages/logo/test` → 230 pass / 0 fail；根 `bun test` → 729 pass / 0 fail；
+  `bunx prettier --check` 本文档 → 通过。
 
 ### 环境问题（范围外，与代码无关）
 
-`test/examples-app.test.ts > 参数类型不对回 400` 失败（得到 500）：
+根 `bun test` 的最终结果：**728 pass / 1 fail**，唯一失败是
+`test/examples-app.test.ts > 示例登录 > 参数类型不对回 400`（实际收到 500）。定位如下：
 
-- 根因：同一条 `@needle/honox` 经两个说明符（包名 vs `examples/honox-app/node_modules` 软链）加载，
-  `bun test` 当成两个模块实例，`isRequestError()` 的 `instanceof` 因此认不得抛出的 `RequestError`，
-  `onError` 落到 500。实测 `viaRoot.RequestError === viaApp.RequestError` → `false`。
-- 同一流程用 `bun run` 跑脚本（非 bun test）得到 400，说明不是业务逻辑回归；它也不在本单写域
-  （未动 `packages/honox`、未动 `test/`）。
-- 副产物：本轮 `gates.sh --fast` 的 `bun install` 曾把根 `node_modules/@needle/*` 重链到同级另一个 worktree
-  （`cute-elk`）；重新 `bun install` 后链接已指回本 worktree，此后再无跨 worktree 解析。
+- 本 worktree 的 `node_modules` 是 provisioning 建的软链，指到主仓
+  `/Users/xmli/me/code/needle/node_modules`；软链里的 `@needle/*` 被多 session 的 `bun install` 反复改写
+  （本轮实测出现过 `cute-elk/packages/*`、`.git/review-trees/11-29T15-24-gates-script--1.1-…/packages/*`）。
+- 于是 `test/examples-app.test.ts` 里的 `@needle/honox`（共享 node_modules）与 example app 自己
+  `examples/honox-app/node_modules/@needle/honox`（指回本 worktree）成了两个模块实例，
+  `isRequestError()` 的 `instanceof` 认不得抛出的 `RequestError`，`onError` 落到 500。
+  实测 `viaRoot.RequestError === viaApp.RequestError` → `false`。
+- 同一流程用 `bun run` 跑脚本（不经两套软链）得到 400，说明不是业务回归。
+- 与本次 diff 无关：`git diff main -- packages/honox test/` 只有版本号一行。
+
+与本单相关、不受共享软链影响的部分（bun 走 workspace 解析）全绿：
+`bun run test packages/logo/test` → 230 pass / 0 fail；
+`bun test packages/shell packages/honox test/version-lock.test.ts test/build-fresh.test.ts` → 446 pass / 0 fail。
 
 ## nit
 
@@ -144,4 +155,5 @@ addSink/removeSink 语义）、去掉多余 `as LogRecord[]`；新增「写入�
 
 ### 交付 HEAD 短 sha
 
-本轮提交（`582ebb1` → `a39255a` 之后第三条），`.delivered` 记为同一 sha。
+代码与 nit 修复：`fdb5ef3`（`582ebb1` → `a39255a` 之后第三条提交）。本条 worklog 修正（环境结论、
+门禁明细）随其后一条 worklog 提交落地，`.delivered` 记最终 HEAD。
