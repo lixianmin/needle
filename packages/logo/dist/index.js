@@ -2,6 +2,7 @@ import { newLogger } from "./logo.js";
 import { stdoutSink } from "./sinks/stdout.js";
 export { newLogger } from "./logo.js";
 export { stdoutSink, hasStdout } from "./sinks/stdout.js";
+export { stderrSink } from "./sinks/stderr.js";
 export { createIndexedDbStore } from "./sinks/idb.js";
 export { createLarkSink } from "./sinks/lark.js";
 export { buildRecord, safeStringify } from "./record.js";

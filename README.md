@@ -214,7 +214,7 @@ process.on("SIGTERM", () => logo.dispose());                                    
 - **`logo` 没有 `name`。** 记录里就没有 `name` 字段；`newLogger({ name })` 与 `child({ name })` 才有。想按来源过滤就自己加业务字段。
 - **信封字段会被丢弃。** `info("x", { level: "error", time: 1, msg: "fake", name: "y" })` 记成 `{level:"info", msg:"x", time:<now>}`——业务对象伪造不了 `time` / `level` / `msg` / `name`。
 - **非纯对象进 `msg`，不进字段。** 数组、`Date`、`Map`、类实例都会序列化后拼进 `msg`；要可查询的字段就传纯对象。
-- **`child()` 会快照 sink。** 建 child 之后再给父级 `addSink`，子实例收不到。要统一落点就在启动早期建 child，或直接给 child 挂。
+- **`child()` 会快照 sink。** 建 child 之后再给父级 `addSink`，子实例收不到。要统一落点就在启动早期建 child，或直接给 child 挂；只想给某个实例额外加落点就用 `child({}, { sinks: [...logger.sinks, extra] })`（`sinks` 是**替换**语义，不给才快照父级）。
 - **`dispose()` 之后日志静默丢弃。** 父级 dispose 连带子级一起停（共用状态）；退出前调一次即可，别在长生命周期进程里早调。
 - **`./node` 不能进浏览器 / Workers 打包。** 它专放 `node:` 能力（文件 sink、日志目录）；根入口 `.` 不碰 `node:`。
 - **一个包拆成三个后，git 依赖装不了。** 根包 `needle` 是 `private: true` 且无 exports，`github:lixianmin/needle` 只能装到那个私有根包（`import "@needle/logo"` 报 `ERR_MODULE_NOT_FOUND`）；git 子目录语法（`#path:/packages/logo` 之类）bun 不支持。多项目只能本地 `bun link`，或等发布 npm。`link:` 会进 lockfile 并指向本机绝对路径——用 `github:<sha>` 装下游包的消费者也必须先 link，否则解析失败。

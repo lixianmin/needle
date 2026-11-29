@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { newLogger } from "../src/logo.js";
-import type { LogRecord } from "../src/types.js";
+import type { LogRecord, Sink } from "../src/types.js";
 
 /** 收集 sink 的调用，用来断言"调了几次""每次几条"。保留原始 batch 引用。 */
 function collector() {
@@ -81,7 +81,7 @@ describe("newLogger", () => {
     expect(calls[0]?.[0]?.msg).toBe("kept");
   });
 
-  test("多个 sink 收到同一个 batch", () => {
+  test("每个 sink 各收到一份内容相同的 batch", () => {
     const first = collector();
     const second = collector();
     const logger = newLogger({ ...base, sinks: [first.sink, second.sink] });
@@ -89,7 +89,8 @@ describe("newLogger", () => {
     logger.info("x");
     logger.flush();
 
-    expect(first.calls[0]).toBe(second.calls[0] as LogRecord[]);
+    // 分组后每个 sink 拿到自己的桶：同一条记录进了两个数组，内容一致即可。
+    expect(first.calls[0]).toEqual(second.calls[0]);
   });
 
   test("一个 sink 抛错不影响其他 sink", () => {
@@ -125,7 +126,7 @@ describe("newLogger", () => {
     expect(calls[1]?.[0]?.traceId).toBeUndefined();
   });
 
-  test("addSink / removeSink 只影响之后的批次", () => {
+  test("addSink / removeSink 改的是本实例的 sink 列表（含已缓冲的记录）", () => {
     const { calls, sink } = collector();
     const logger = newLogger(base);
 
@@ -138,6 +139,19 @@ describe("newLogger", () => {
     logger.info("y");
     logger.flush();
     expect(calls).toHaveLength(1);
+  });
+
+  // 缓冲项存的是 sink 数组的引用，不是入缓冲时的快照：搅掉 sink 之后，已经躺在
+  // 缓冲里的记录也不再写给它（与单实例一直以来的行为一致）。
+  test("写入缓冲后再 removeSink：该 sink 收不到这批记录", () => {
+    const { calls, sink } = collector();
+    const logger = newLogger({ ...base, sinks: [sink] });
+
+    logger.info("buffered");
+    logger.removeSink(sink);
+    logger.flush();
+
+    expect(calls).toHaveLength(0);
   });
 
   test("子 logger 加 sink 不影响父 logger", () => {
@@ -256,6 +270,87 @@ describe("batch:false", () => {
 
     expect(calls.map((batch) => batch.map((record) => record.msg))).toEqual([["a"], ["b"]]);
     logger.dispose();
+  });
+});
+
+describe("按实例选 sink", () => {
+  // 同一进程的不同调用点要不同落点。params 只替换 sink 列表，叠加由调用方用
+  // `logger.sinks` 自己拼——派生实例不该有进程级副作用。
+  test("child(fields, { sinks }) 替换继承的列表：父子互不串台", () => {
+    const parent = collector();
+    const own = collector();
+    const logger = newLogger({ ...base, sinks: [parent.sink] });
+    const child = logger.child({ name: "c" }, { sinks: [own.sink] });
+
+    child.info("from-child");
+    logger.info("from-parent");
+    // 父子共用缓冲：一次 flush 把两边一起写出去。
+    child.flush();
+
+    expect(own.calls.flat().map((record) => record.msg)).toEqual(["from-child"]);
+    expect(parent.calls.flat().map((record) => record.msg)).toEqual(["from-parent"]);
+  });
+
+  test("叠加：用 logger.sinks 拼列表，extra 只收到子记录", () => {
+    const parent = collector();
+    const extra = collector();
+    const logger = newLogger({ ...base, sinks: [parent.sink] });
+    const child = logger.child({}, { sinks: [...logger.sinks, extra.sink] });
+
+    child.info("c");
+    child.flush();
+
+    expect(extra.calls.flat().map((record) => record.msg)).toEqual(["c"]);
+    expect(parent.calls.flat().map((record) => record.msg)).toEqual(["c"]);
+
+    // 父实例不受子的派生影响。
+    logger.info("p");
+    logger.flush();
+    expect(extra.calls.flat().map((record) => record.msg)).toEqual(["c"]);
+  });
+
+  test("交错 flush：父 sink 一次收到父+子，子独占 sink 一次只收到子", () => {
+    const parent = collector();
+    const own = collector();
+    const logger = newLogger({ ...base, sinks: [parent.sink] });
+    const child = logger.child({}, { sinks: [parent.sink, own.sink] });
+
+    logger.info("p");
+    child.info("c");
+    child.flush();
+
+    expect(parent.calls).toHaveLength(1);
+    expect(parent.calls[0]?.map((record) => record.msg)).toEqual(["p", "c"]);
+    expect(own.calls).toHaveLength(1);
+    expect(own.calls[0]?.map((record) => record.msg)).toEqual(["c"]);
+  });
+
+  test("子摘掉父 sink 后，父已经缓冲的记录不被吞", () => {
+    const parent = collector();
+    const own = collector();
+    const logger = newLogger({ ...base, sinks: [parent.sink] });
+    const child = logger.child({ name: "c" }, { sinks: [parent.sink, own.sink] });
+
+    child.removeSink(parent.sink);
+    logger.info("p");
+    child.info("c");
+    child.flush();
+
+    expect(parent.calls.flat().map((record) => record.msg)).toEqual(["p"]);
+    expect(own.calls.flat().map((record) => record.msg)).toEqual(["c"]);
+  });
+
+  test("logger.sinks 是副本：改它不影响内部列表", () => {
+    const { calls, sink } = collector();
+    const extra = collector();
+    const logger = newLogger({ ...base, sinks: [sink] });
+
+    (logger.sinks as Sink[]).push(extra.sink);
+    logger.info("x");
+    logger.flush();
+
+    expect(calls).toHaveLength(1);
+    expect(extra.calls).toHaveLength(0);
   });
 });
 

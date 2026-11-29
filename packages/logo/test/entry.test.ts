@@ -16,6 +16,8 @@ describe("@needle/logo 的入口边界", () => {
     expect(typeof logoEntry.createIndexedDbStore).toBe("function");
     expect(typeof logoEntry.formatLine).toBe("function");
     expect(typeof logoEntry.toHuman).toBe("function");
+    // 覆盖同进程里另一条落点：宿主把 stdout 当协议通道时靠它。
+    expect(typeof logoEntry.stderrSink).toBe("function");
 
     expect("createServerShell" in logoEntry).toBe(false);
     expect("mountShell" in logoEntry).toBe(false);

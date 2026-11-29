@@ -40,6 +40,15 @@ export interface LoggerOptions {
     /** 内部用：child 携带的固定字段。 */
     fields?: Record<string, unknown>;
 }
+export interface ChildOptions {
+    /**
+     * 显式给出时**替换**继承的 sink 列表；不给则沿用父级快照。
+     *
+     * 可以直接传 `logger.sinks`（只想要父列表时就等于显式快照）。
+     * 叠加不是这里的职责：需要「父的 sink + 自己的」时用 `logger.sinks` 自己拼。
+     */
+    sinks?: readonly Sink[];
+}
 export interface Logger {
     /** 记一条 debug。参数规则见 {@link Logger.info}。 */
     debug(...args: unknown[]): void;
@@ -62,12 +71,14 @@ export interface Logger {
      * 派生一个 logger：`fields` 里的固定字段带进它的每条记录，`name` 单独写进
      * 记录的 name 字段。
      *
-     * 子 logger 在创建时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
-     * 收不到。要统一落点，就在启动早期建 child，或直接给 child 挂 sink。
+     * 不给 `options.sinks` 时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
+     * 收不到。给了就替换继承的列表：子只落这些 sink，父完全不受影响。
      */
     child(fields: Record<string, unknown> & {
         name?: string;
-    }): Logger;
+    }, options?: ChildOptions): Logger;
+    /** 本实例当前 sink 列表的副本。给 `child` 拼叠加列表用，改它不影响内部列表。 */
+    readonly sinks: readonly Sink[];
     /** 挂一个 sink。sink 一次收到一批记录，不是一条一条。 */
     addSink(sink: Sink): void;
     /** 摘掉一个 sink。 */
