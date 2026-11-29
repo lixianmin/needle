@@ -53,3 +53,38 @@ UI 脚本，logo 的 bundle 变了它就必须跟着变（`.githooks/pre-commit`
 ## 交付 HEAD 短 sha
 
 本轮单条提交（`git log --oneline -1`），`.delivered` 记为同一 sha。
+
+## 第 2 轮（任务组 2：stderrSink + 根入口导出 + 版本号）
+
+### 本轮做了什么
+
+新增 `src/sinks/stderr.ts`（`stderrSink`），从根入口导出 `stderrSink` 与 `ChildOptions`，补
+`test/stderr-sink.test.ts`（3 例）与 `test/entry.test.ts` 的根入口断言；根 `package.json` patch +1 到
+`0.3.96` 并 `bun run version:sync`（4 个包同步）。
+
+### 关键判断与理由
+
+- **先红后绿**：先写测试 → `Cannot find module '../src/sinks/stderr.js'` 红；实现后 3 例全绿。
+- **能力探测内联在 sink 里，不导出 `hasStderr`**：与 `hasStdout` 不同，logger 不依赖它做批量决策，
+  没有第二个调用点就不加导出（§2）。
+- **不 import `node:`**：stderr 只用 `process.stderr.write` 的能力探测与 `console.error` 兜底，
+  根入口仍可进浏览器包（`browser-safety.test.ts` 覆盖）。
+- **未动 `docs/` 下的 `spec.md` / `tasks.md`**；worklog 继承同一 taskRef 继续追加。
+
+### 没做成的事与原因
+
+- `test/entry.test.ts` 走包名（解析到 `dist`），所以跑它之前必须先 `bun run build:logo`；
+  已在本地按此顺序验证，pre-commit hook 会保证提交时的 `dist` 与源码一致。
+
+### 门禁与测试结果
+
+- `bun run test packages/logo/test/stderr-sink.test.ts`：实现前红（模块缺失）；实现后 3 pass / 0 fail。
+- `bun run test packages/logo/test/stderr-sink.test.ts packages/logo/test/entry.test.ts`：5 pass / 0 fail。
+- `bun run test packages/logo/test`：229 pass / 0 fail（16 文件）。
+- `bun run build:logo`：rc=0。
+- `bun run version:sync`：rc=0，4 个包同步到 0.3.96。
+- `bunx prettier --check` 本文档：通过。
+
+### 交付 HEAD 短 sha
+
+本轮提交（第 1 轮提交之上的第二条），`.delivered` 记为同一 sha。
