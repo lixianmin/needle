@@ -14,8 +14,8 @@
     "build:honox": "tsc -p packages/honox/tsconfig.build.json",
     "build": "rm -rf packages/*/dist && bun run build:got && bun run build:logo && bun run build:ui && bun run build:shell && bun run build:honox",
     "shell:demo": "bun run build:logo && bun examples/shell-demo.ts",
-    "test": "bun test",
-    "gates": "bun install && bun run example:install && bun run build && bunx tsc --noEmit && bun test && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
+    "test": "bun test --smol",
+    "gates": "bun install && bun run example:install && bun run build && bunx tsc --noEmit && bun test --smol && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
     "gates:fast": "bun install && bun run example:install && bun test",
     "typecheck": "tsc --noEmit",
     "size": "bun build scripts/size-log-only.ts --minify --target=browser | gzip -c | wc -c && bun build packages/shell/dist/index.js --minify --target=browser | gzip -c | wc -c",
@@ -26,7 +26,7 @@
     "example:typecheck": "cd examples/honox-app && bunx tsc --noEmit",
     "mutate": "bunx stryker run --inPlace && bunx stryker run --inPlace stryker.logo.conf.json",
     "mutate:full": "bunx stryker run --inPlace --force && bunx stryker run --inPlace stryker.logo.conf.json --force",
-    "coverage": "bun test --coverage-reporter=lcov --coverage-dir=coverage && bun scripts/check-coverage.ts",
+    "coverage": "bun test --smol --coverage-reporter=lcov --coverage-dir=coverage && bun scripts/check-coverage.ts",
     "mutate:diff": "bun scripts/mutate-diff.ts"
   },
   "devDependencies": {
