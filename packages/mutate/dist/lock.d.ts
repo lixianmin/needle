@@ -23,6 +23,8 @@ export declare function mutationLeaseUrl(host: Host): string;
  * 那样的 `mutation.lock` 不会自己消失——`kick` 会永久退出 0、diff 车道会永久每秒轮询。
  */
 export declare function leaseRemedyLine(host: Host): string;
+/** 心跳线程的 KV 端点：从宿主的 KV 口子取两个 URL（都必须是字符串，函数过不了结构化克隆）。 */
+export declare function heartbeatUrlsOf(kv: KvPort): HeartbeatKvUrls;
 /** 一把刚出生的租约：`startedAt` 只用来认「是不是同一把」，存活由 TTL 与 pid 判定。 */
 export declare function leaseOwnerNow(pid?: number, now?: number, host?: string): LeaseOwner;
 /** 进程还活着吗：`EPERM` 说明进程在、只是不归我管，也算活。 */
@@ -58,11 +60,28 @@ export declare function waitForMutationLease(host: Host, owner: LeaseOwner, opti
 export declare function releaseMutationLease(host: Host, owner: LeaseOwner, options?: LeaseOptions): Promise<string>;
 /** 心跳线程要的全部输入（`postMessage` 走一遍结构化克隆，只能用可序列化的值）。 */
 export interface HeartbeatJob {
-    /** 父进程解析好的 KV 口子：线程不读配置文件、也不靠 cwd。 */
-    readonly kv: KvPort;
+    /**
+     * 锁所在的 KV 端点：**只能是字符串**。
+     *
+     * 这里曾经直接传宿主给的 `KvPort`——它的方法都是闭包，`postMessage` 的结构化克隆拒绝函数，
+     * 一启动心跳就抛 `DataCloneError`（2026-12-06 实测）。心跳只需要「读一次 / 续一次」，
+     * 所以传两个 URL，线程内用 `fetch` 自己发。
+     */
+    readonly urls: HeartbeatKvUrls;
     readonly owner: LeaseOwner;
     readonly logPath: string;
 }
+/** 心跳要用的两个端点（可结构化克隆；`key` 与 TTL 由包里定）。 */
+export interface HeartbeatKvUrls {
+    readonly read: string;
+    readonly set: string;
+}
+/**
+ * 心跳线程自己的 KV 口子：用 `fetch` 打 foreman 的通用 KV（`kv_get` / `kv_set`）。
+ *
+ * 只实现 `read` 与 `renew` 用的 `set`；`take` / `release` 不该被心跳调用，调用即抛（写错代码要立刻看得见）。
+ */
+export declare function heartbeatLeasePort(urls: HeartbeatKvUrls): LeasePort;
 /**
  * 心跳循环（跑在心跳线程里）：每 {@link LEASE_HEARTBEAT_INTERVAL_MS} 秒续一次 TTL，租约一丢就停手。
  *

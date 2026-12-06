@@ -75,6 +75,16 @@ export function leaseRemedyLine(host: Host): string {
   return `删掉 KV 的 ${LEASE_KEY}：curl -s -X POST ${host.kv.deleteUrl} -H 'content-type: application/json' -d '{"key":"${LEASE_KEY}"}'`;
 }
 
+/** 错误对象的一句话：线程里只用来拼日志。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 心跳线程的 KV 端点：从宿主的 KV 口子取两个 URL（都必须是字符串，函数过不了结构化克隆）。 */
+export function heartbeatUrlsOf(kv: KvPort): HeartbeatKvUrls {
+  return { read: kv.readUrl(LEASE_KEY), set: kv.setUrl };
+}
+
 /** 一把刚出生的租约：`startedAt` 只用来认「是不是同一把」，存活由 TTL 与 pid 判定。 */
 export function leaseOwnerNow(
   pid: number = process.pid,
@@ -195,10 +205,83 @@ export async function releaseMutationLease(
 
 /** 心跳线程要的全部输入（`postMessage` 走一遍结构化克隆，只能用可序列化的值）。 */
 export interface HeartbeatJob {
-  /** 父进程解析好的 KV 口子：线程不读配置文件、也不靠 cwd。 */
-  readonly kv: KvPort;
+  /**
+   * 锁所在的 KV 端点：**只能是字符串**。
+   *
+   * 这里曾经直接传宿主给的 `KvPort`——它的方法都是闭包，`postMessage` 的结构化克隆拒绝函数，
+   * 一启动心跳就抛 `DataCloneError`（2026-12-06 实测）。心跳只需要「读一次 / 续一次」，
+   * 所以传两个 URL，线程内用 `fetch` 自己发。
+   */
+  readonly urls: HeartbeatKvUrls;
   readonly owner: LeaseOwner;
   readonly logPath: string;
+}
+
+/** 心跳要用的两个端点（可结构化克隆；`key` 与 TTL 由包里定）。 */
+export interface HeartbeatKvUrls {
+  readonly read: string;
+  readonly set: string;
+}
+
+/** 心跳请求的超时：与宿主的 KV 口子同量级，卡住的网络不该把线程挂住。 */
+const HEARTBEAT_HTTP_TIMEOUT_MS = 5_000;
+
+/**
+ * 心跳线程自己的 KV 口子：用 `fetch` 打 foreman 的通用 KV（`kv_get` / `kv_set`）。
+ *
+ * 只实现 `read` 与 `renew` 用的 `set`；`take` / `release` 不该被心跳调用，调用即抛（写错代码要立刻看得见）。
+ */
+export function heartbeatLeasePort(urls: HeartbeatKvUrls): LeasePort {
+  const setBody = (value: string): string =>
+    JSON.stringify({ key: LEASE_KEY, value, ttlSeconds: LEASE_TTL_SECONDS });
+
+  return {
+    read: async () => {
+      try {
+        const response = await fetch(urls.read, {
+          signal: AbortSignal.timeout(HEARTBEAT_HTTP_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          return { ok: false, reason: `kv_get 回 HTTP ${String(response.status)}` };
+        }
+
+        const body = (await response.json()) as { readonly value?: unknown };
+        const value = typeof body.value === "string" ? body.value : null;
+
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, reason: `kv_get 失败：${messageOf(error)}` };
+      }
+    },
+
+    take: () => {
+      throw new Error("心跳不抢锁：take 不该被调用");
+    },
+
+    renew: async (value) => {
+      try {
+        const response = await fetch(urls.set, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: setBody(value),
+          signal: AbortSignal.timeout(HEARTBEAT_HTTP_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          return { ok: false, reason: `kv_set 回 HTTP ${String(response.status)}` };
+        }
+
+        const body = (await response.json()) as { readonly written?: unknown };
+
+        return { ok: true, value: body.written === true };
+      } catch (error) {
+        return { ok: false, reason: `kv_set 失败：${messageOf(error)}` };
+      }
+    },
+
+    release: () => {
+      throw new Error("心跳不释放锁：release 不该被调用");
+    },
+  };
 }
 
 /** 往 `lease.log` 追加一行；写不进去就算了（心跳是旁路，不能让日志故障把作业弄挂）。 */
@@ -229,7 +312,7 @@ export async function startHeartbeatLoop(
   job: HeartbeatJob,
   options: { readonly port?: LeasePort; readonly sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<void> {
-  const port = options.port ?? kvLeasePort(job.kv);
+  const port = options.port ?? heartbeatLeasePort(job.urls);
   const sleep = options.sleep ?? sleepFor;
   let lastFailure = "";
   let repeats = 0;

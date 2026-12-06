@@ -191,7 +191,7 @@ describe("runRound", () => {
     expect(outcome.facts.fullLane).toBe(true);
     expect(outcome.facts.reason).toContain("退化全量");
     expect(lanes).toStrictEqual([{ only: undefined, lane: undefined }]);
-    expect(pushed).toBe(`mutation.base=${HEAD}`);
+    expect(pushed).toBe(`mutation.base.p-test=${HEAD}`);
     expect(outcome.verdict).toBe("passed");
     expect(outcome.code).toBe(0);
     rmSync(root, { recursive: true, force: true });

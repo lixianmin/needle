@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { newestToPrune } from "./gate-log-files.js";
-import { startLeaseHeartbeat } from "./lock.js";
+import { heartbeatUrlsOf, startLeaseHeartbeat, } from "./lock.js";
 import { acquireMutationLease, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutationLeaseUrl, releaseMutationLease, } from "./lock.js";
 import { parseArgs, reportStamp, strykerArgs } from "./mutate-args.js";
 import { readDigest, unattributedFailureText, unattributedFailures, } from "./mutation-log-digest.js";
@@ -239,7 +239,7 @@ export async function mutateMain(host, deps = {}) {
             return 1;
         }
         const stopHeartbeat = (deps.heartbeat ?? startLeaseHeartbeat)({
-            kv: host.kv,
+            urls: heartbeatUrlsOf(host.kv),
             owner,
             logPath: leaseLogPath(host),
         });

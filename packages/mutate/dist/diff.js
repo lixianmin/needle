@@ -6,7 +6,7 @@
  * 锁与全量轮是同一把（KV 的 `mutation.lock`），拿不到就每秒轮询、不设超时；锁服务不可达退出 1。
  */
 import { join } from "node:path";
-import { leaseLogPath, leaseOwnerNow, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, waitForMutationLease, } from "./lock.js";
+import { heartbeatUrlsOf, leaseLogPath, leaseOwnerNow, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, waitForMutationLease, } from "./lock.js";
 import { diffReceipt, NOT_COMMITTED_NOTE, selectScopedFiles } from "./mutation-diff.js";
 /** 生产默认：真时钟、真阻塞等待、写 stdout。 */
 const DEFAULT_ENV = {
@@ -56,7 +56,7 @@ export async function runScoped(host, options) {
         env.write(line);
     }
     const stopHeartbeat = (env.heartbeat ?? startLeaseHeartbeat)({
-        kv: host.kv,
+        urls: heartbeatUrlsOf(host.kv),
         owner,
         logPath: leaseLogPath(host),
     });

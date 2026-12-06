@@ -7,13 +7,14 @@
  * 没跑成（stryker 没产出报告 / 建树失败）不是「未过」：只留根因，不开「分数低」那种单。
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { Host } from "./host.js";
 import {
   acquireMutationLease,
   type HeartbeatJob,
+  heartbeatUrlsOf,
   leaseBusyLine,
   leaseLogPath,
   leaseOwnerNow,
@@ -46,8 +47,19 @@ import { unattributedFailureText } from "./mutation-log-digest.js";
 /** 看护者自己的流水：`stdio: "ignore"` 之下 stdout 没人收，状态必须落到这里。 */
 const LOG_FILE = "kick.log";
 
-/** KV 里存基线的键名。 */
+/** KV 里存基线的键名前缀。完整键带工程 id：一个 foreman 服务上多个仓共用同一份 KV。 */
 export const BASE_KEY = "mutation.base";
+
+/**
+ * 某个仓的基线键：`mutation.base.<project>`。
+ *
+ * 为什么必须隔离：键是全局的，teacher 与 foreman 同用一个 foreman-server 时，
+ * 互相读到对方的 sha，`git diff <别人的 sha>...HEAD` 直接抛「Invalid symmetric difference」，
+ * 每轮都退化全量（2026-12-06 实测）。
+ */
+export function baseKeyOf(project: string): string {
+  return `${BASE_KEY}.${project}`;
+}
 
 /** 一轮最多跑几次：main 在本轮期间前进就续跑，连续 3 轮仍落后交人。 */
 export const MAX_ROUNDS = 3;
@@ -83,20 +95,19 @@ interface BaseRead {
 }
 
 async function readBase(host: Host): Promise<BaseRead> {
-  const reply = await host.kv.read(BASE_KEY);
+  const key = baseKeyOf(host.ledger.project);
+  const reply = await host.kv.read(key);
   if (!reply.ok) {
     return { value: null, failure: reply.reason };
   }
 
   const value = reply.value?.trim() ?? "";
 
-  return value === ""
-    ? { value: null, failure: "mutation.base 为空" }
-    : { value, failure: null };
+  return value === "" ? { value: null, failure: `${key} 为空` } : { value, failure: null };
 }
 
 async function writeBase(host: Host, sha: string): Promise<string | null> {
-  const reply = await host.kv.set(BASE_KEY, sha, {});
+  const reply = await host.kv.set(baseKeyOf(host.ledger.project), sha, {});
   if (!reply.ok) {
     return reply.reason;
   }
@@ -221,6 +232,32 @@ async function pushBase(options: RoundOptions, head: string): Promise<BasePush> 
   return { pushed: true, failure: null };
 }
 
+/** 变异树里的 `node_modules`：缺省把主仓的那份软链过去。 */
+const NODE_MODULES = "node_modules";
+
+/**
+ * 缺省的建树准备：主仓有 `node_modules`、变异树没有时，软链过去。
+ *
+ * 为什么需要：`git worktree add` 出来的树没有 `node_modules`（它在 `.gitignore` 里），
+ * 一轮 `bun test` 里凡是按包名 import 或用浏览器的用例都会整批失败，dry run 直接报
+ * 「46 failing test(s)」并整轮不产出报告（2026-12-06 实测）。软链而不是装一遍：
+ * 依赖已经存在于主仓，装一遍既慢又可能因为 `link:` 相对路径解析不到而失败。
+ */
+export function linkNodeModules(options: RoundOptions, worktreePath: string): void {
+  const source = join(options.host.root, NODE_MODULES);
+  const target = join(worktreePath, NODE_MODULES);
+  if (!existsSync(source) || existsSync(target)) {
+    return;
+  }
+
+  try {
+    symlinkSync(source, target, "dir");
+  } catch (error) {
+    // 软链不上就让 dry run 自己报错：这里抛会把「没跑成」念成「看护者挂了」。
+    options.note(`软链 ${NODE_MODULES} 失败：${messageOf(error)}`);
+  }
+}
+
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
   const head = options.host.git.head(options.host.root);
@@ -311,7 +348,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
 
   try {
     options.worktree.add(worktreePath, head);
-    options.host.prepareTree?.(worktreePath);
+    (options.host.prepareTree ?? ((path: string) => linkNodeModules(options, path)))(worktreePath);
     // 收窄轮就是 diff 车道：口径一起走 `--ignoreStatic`，否则分数不可比；退化全量时不带。
     outcome = options.mutate({
       root: worktreePath,
@@ -513,7 +550,7 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
 
   noteLine(`看护者启动（pid ${String(process.pid)}，锁 KV ${mutationLeaseUrl(host)}）`);
   const stopHeartbeat = (deps.heartbeat ?? startLeaseHeartbeat)({
-    kv: host.kv,
+    urls: heartbeatUrlsOf(host.kv),
     owner,
     logPath: leaseLogPath(host),
   });

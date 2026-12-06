@@ -19,7 +19,12 @@ import { fileURLToPath } from "node:url";
 
 import { newestToPrune } from "./gate-log-files.js";
 import type { Host } from "./host.js";
-import { startLeaseHeartbeat, type HeartbeatJob, type LeasePort } from "./lock.js";
+import {
+  heartbeatUrlsOf,
+  startLeaseHeartbeat,
+  type HeartbeatJob,
+  type LeasePort,
+} from "./lock.js";
 import {
   acquireMutationLease,
   leaseBusyLine,
@@ -403,7 +408,7 @@ export async function mutateMain(host: Host, deps: MutateDeps = {}): Promise<num
     }
 
     const stopHeartbeat = (deps.heartbeat ?? startLeaseHeartbeat)({
-      kv: host.kv,
+      urls: heartbeatUrlsOf(host.kv),
       owner,
       logPath: leaseLogPath(host),
     });

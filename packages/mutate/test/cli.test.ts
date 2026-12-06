@@ -206,7 +206,7 @@ describe("runRound", () => {
     });
 
     expect(outcome.verdict).toBe("passed");
-    expect(pushed).toBe(`mutation.base=${HEAD}`);
+    expect(pushed).toBe(`mutation.base.p-test=${HEAD}`);
     rmSync(root, { recursive: true, force: true });
   });
 });

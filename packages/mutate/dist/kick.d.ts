@@ -3,8 +3,16 @@ import { type HeartbeatJob, type LeasePort } from "./lock.js";
 import { type RoundFacts, type RoundVerdict } from "./mutation-summary.js";
 import { type MutationOutcome } from "./run.js";
 import { type TicketPorts } from "./tickets.js";
-/** KV 里存基线的键名。 */
+/** KV 里存基线的键名前缀。完整键带工程 id：一个 foreman 服务上多个仓共用同一份 KV。 */
 export declare const BASE_KEY = "mutation.base";
+/**
+ * 某个仓的基线键：`mutation.base.<project>`。
+ *
+ * 为什么必须隔离：键是全局的，teacher 与 foreman 同用一个 foreman-server 时，
+ * 互相读到对方的 sha，`git diff <别人的 sha>...HEAD` 直接抛「Invalid symmetric difference」，
+ * 每轮都退化全量（2026-12-06 实测）。
+ */
+export declare function baseKeyOf(project: string): string;
 /** 一轮最多跑几次：main 在本轮期间前进就续跑，连续 3 轮仍落后交人。 */
 export declare const MAX_ROUNDS = 3;
 /** 一行状态：打到 stdout，同时追加进 `kick.log`。 */
@@ -46,6 +54,15 @@ export interface RoundOptions {
     readonly note: (line: string) => void;
     readonly clock?: () => number;
 }
+/**
+ * 缺省的建树准备：主仓有 `node_modules`、变异树没有时，软链过去。
+ *
+ * 为什么需要：`git worktree add` 出来的树没有 `node_modules`（它在 `.gitignore` 里），
+ * 一轮 `bun test` 里凡是按包名 import 或用浏览器的用例都会整批失败，dry run 直接报
+ * 「46 failing test(s)」并整轮不产出报告（2026-12-06 实测）。软链而不是装一遍：
+ * 依赖已经存在于主仓，装一遍既慢又可能因为 `link:` 相对路径解析不到而失败。
+ */
+export declare function linkNodeModules(options: RoundOptions, worktreePath: string): void;
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export declare function runRound(options: RoundOptions): Promise<RoundOutcome>;
 /** 摘要追加一行（续跑掐断的那种「交人」事实）：md 与 kick.log 都要有。 */

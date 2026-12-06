@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Host } from "./host.js";
 import {
   type HeartbeatJob,
+  heartbeatUrlsOf,
   leaseLogPath,
   leaseOwnerNow,
   type LeasePort,
@@ -102,7 +103,7 @@ export async function runScoped(host: Host, options: ScopedRun): Promise<number>
   }
 
   const stopHeartbeat = (env.heartbeat ?? startLeaseHeartbeat)({
-    kv: host.kv,
+    urls: heartbeatUrlsOf(host.kv),
     owner,
     logPath: leaseLogPath(host),
   });

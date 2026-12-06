@@ -22,6 +22,8 @@ import {
   acquireMutationLease,
   kvLeasePort,
   leaseLogPath,
+  heartbeatLeasePort,
+  heartbeatUrlsOf,
   leaseOwnerNow,
   leaseRemedyLine,
   mutateCacheDir,
@@ -179,7 +181,7 @@ describe("lock", () => {
     const logPath = join(dir, "lease.log");
 
     await startHeartbeatLoop(
-      { kv: kvOf(), owner, logPath },
+      { urls: heartbeatUrlsOf(kvOf()), owner, logPath },
       { port, sleep: async () => undefined },
     );
 
@@ -187,12 +189,11 @@ describe("lock", () => {
     expect(readdirSync(dir)).toContain("lease.log");
   });
 
-  test("心跳线程：起不来时留一行，stop() 结束线程", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
+  test("心跳线程：起不来时留一行，stop() 结束线程", async () => {    const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
     const logPath = join(dir, "lease.log");
     let terminated = false;
     const stop = startLeaseHeartbeat(
-      { kv: kvOf(), owner: leaseOwnerNow(1), logPath },
+      { urls: heartbeatUrlsOf(kvOf()), owner: leaseOwnerNow(1), logPath },
       () => ({
         onerror: null as never,
         postMessage: () => undefined,
@@ -208,6 +209,27 @@ describe("lock", () => {
 
   test("LEASE_TTL_SECONDS 是个正数（抢锁带 TTL，不是永久键）", () => {
     expect(LEASE_TTL_SECONDS).toBeGreaterThan(0);
+  });
+});
+
+describe("HeartbeatJob 的形状", () => {
+  test("整个 job 能被结构化克隆（postMessage 传的就是它）", () => {
+    const job = {
+      urls: heartbeatUrlsOf(kvOf()),
+      owner: leaseOwnerNow(1),
+      logPath: "/tmp/lease.log",
+    };
+
+    // 2026-12-06 的 bug：job 里塞了含闭包的 KvPort，`postMessage` 抛 DataCloneError。
+    expect(() => structuredClone(job)).not.toThrow();
+  });
+
+  test("heartbeatLeasePort：只读与续期；抢锁 / 释放被调用即抛", () => {
+    const port = heartbeatLeasePort({ read: "http://kv.test/get", set: "http://kv.test/set" });
+
+    // 两个方法都是同步抛（不是返回 rejected promise）：心跳线程里写错代码要当场炸，不是悄悄挂住。
+    expect(() => port.take("x")).toThrow(/take 不该被调用/u);
+    expect(() => port.release()).toThrow(/release 不该被调用/u);
   });
 });
 
@@ -436,7 +458,7 @@ describe("锁的缺省注入", () => {
 
     // 日志落在不可创建的目录里：只验「写不进去也不影响判定」。
     await startHeartbeatLoop(
-      { kv: kvOf(), owner, logPath: join("/dev/null", "nope", "lease.log") },
+      { urls: heartbeatUrlsOf(kvOf()), owner, logPath: join("/dev/null", "nope", "lease.log") },
       { port, sleep: async () => undefined },
     );
 
@@ -451,7 +473,7 @@ describe("锁的缺省注入", () => {
       postMessage: () => undefined,
       terminate: async () => undefined,
     };
-    const stop = startLeaseHeartbeat({ kv: kvOf(), owner: leaseOwnerNow(1), logPath }, () => worker);
+    const stop = startLeaseHeartbeat({ urls: heartbeatUrlsOf(kvOf()), owner: leaseOwnerNow(1), logPath }, () => worker);
 
     worker.onerror?.({ message: "boom\n  at heartbeat.ts:1" });
     worker.onerror?.({});
