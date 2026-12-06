@@ -1,0 +1,52 @@
+/**
+ * CLI 入口：`needle-mutate <mutate|kick> [参数]`。
+ *
+ * 宿主用 `--host <文件>` 指一个模块：默认导出一个 `makeHost(): Promise<Host>` 或 `Host`。
+ * 不传就用 cwd 作仓库根、内置的 HTTP KV / git / 台账适配（读 `.pi/orch.json`）。
+ */
+import { pathToFileURL } from "node:url";
+
+import type { Host } from "./host.js";
+import { kickMain } from "./kick.js";
+import { mutateMain } from "./run.js";
+
+/** 参数里取出 `--host` 的值；没有返回 `undefined`。 */
+function hostPathOf(argv: readonly string[]): string | undefined {
+  const index = argv.indexOf("--host");
+  const value = index < 0 ? undefined : argv[index + 1];
+
+  return value === undefined || value.startsWith("--") ? undefined : value;
+}
+
+/** 动态加载宿主模块：`default` 可以是 `Host` 或返回 `Host` 的函数。 */
+async function loadHost(path: string): Promise<Host> {
+  const module = (await import(pathToFileURL(path).href)) as { default: unknown };
+  const factory = module.default;
+  const host =
+    typeof factory === "function" ? await (factory as () => Promise<Host> | Host)() : factory;
+
+  return host as Host;
+}
+
+/**
+ * 跑一条子命令。
+ *
+ * `argv[0]` 是子命令（`mutate` / `kick`），其余按各自的解析器走（`mutate` 认 `--only` / `--diff`）。
+ */
+export async function cli(host: Host, argv: readonly string[]): Promise<number> {
+  const [command, ...rest] = argv;
+
+  if (command === "kick") {
+    return kickMain(host);
+  }
+
+  if (command === "mutate" || command === undefined) {
+    return mutateMain(host, { argv: rest });
+  }
+
+  process.stderr.write(`✗ 不认识的子命令：${command}（只有 mutate / kick）\n`);
+
+  return 1;
+}
+
+export { hostPathOf, loadHost };

@@ -1,0 +1,82 @@
+/**
+ * 宿主口子：包里只放判定、文案与 CLI 流程，碰外部世界的那点事从这里进。
+ *
+ * 三个口子对应三种事实：KV 里那把单槽锁与基线、仓里的 git 状态、台账里的条目。
+ * 为什么是口子而不是包里自己连 foreman：包要同时被 foreman 与 teacher 用，
+ * 两者的传输层（`webx` / fetch）与身份来源不一样；流程留在包里，传输留给宿主。
+ */
+/** 一次 KV 动作的回执：要么带值，要么带一句能照抄排查的原因。不抛。 */
+export type KvReply<T> = {
+    readonly ok: true;
+    readonly value: T;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+/** KV 的最小面：读、写（可选 nx / ttl）、删。地址只用于回执里的排查提示。 */
+export interface KvPort {
+    /** foreman KV 的根地址；`null` = 读不到（`.pi/orch.json` 没有 `foreman.url`，也没有环境变量）。 */
+    readonly baseUrl: string | null;
+    readonly setUrl: string;
+    readonly deleteUrl: string;
+    readUrl(key: string): string;
+    read(key: string): Promise<KvReply<string | null>>;
+    set(key: string, value: string, options: {
+        readonly nx?: boolean;
+        readonly ttlSeconds?: number;
+    }): Promise<KvReply<boolean>>;
+    del(key: string): Promise<KvReply<boolean>>;
+}
+/** git 的最小面：公共目录、HEAD、基线校验、是不是主工作树、相对基线改过的文件。 */
+export interface GitPort {
+    commonDir(root: string): string;
+    head(root: string): string;
+    /** `git rev-parse --verify <ref>`；读不出来返回空串。 */
+    revParse(root: string, ref: string): string;
+    isMainWorktree(root: string): boolean;
+    changedFiles(root: string, base: string): string[];
+}
+/** 一条链路日志事件：宿主的 sink 决定落到哪里（文件 / spool / no-op）。 */
+export interface EventLogPort {
+    emit(proc: string, event: {
+        readonly lane: string;
+    } & Readonly<Record<string, unknown>>): void;
+}
+/** 台账操作的回执：失败带原因，不抛。 */
+export type LedgerReply<T> = {
+    readonly ok: true;
+    readonly value: T;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+/** 台账的最小面：按去重键查、开条目、读状态、追加一轮。 */
+export interface LedgerPort {
+    /** 本仓在 foreman 上的工程 id；回执与幂等键要用。 */
+    readonly project: string;
+    /** 同一去重键已经开过条目时返回它的 id（未关闭的才算），没有返回 `null`。 */
+    findByDedupe(dedupeKey: string): Promise<LedgerReply<string | null>>;
+    addTask(input: {
+        readonly title: string;
+        readonly body: string;
+        readonly priority: string;
+        readonly tags: readonly string[];
+        readonly specRef: string | null;
+        readonly dedupeKey?: string;
+    }): Promise<LedgerReply<string>>;
+    statusOf(id: string): Promise<LedgerReply<string | null>>;
+    appendRound(id: string, line: string): Promise<LedgerReply<void>>;
+}
+/** 包要的全部宿主能力。 */
+export interface Host {
+    /** 仓库根（绝对路径）。 */
+    readonly root: string;
+    readonly kv: KvPort;
+    readonly git: GitPort;
+    readonly ledger: LedgerPort;
+    readonly log: EventLogPort;
+    /** 建变异树之后的准备步骤（foreman 要装插件依赖；别的仓没有这一步）。缺省什么都不做。 */
+    readonly prepareTree?: (worktreePath: string) => void;
+    /** 一轮变异的护栏脚本（超时 + 内存上限）；缺省不套护栏，直接 `bunx`。 */
+    readonly guardScript?: string;
+}

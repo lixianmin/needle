@@ -1,0 +1,23 @@
+{
+  "name": "@needle/mutate",
+  "version": "0.3.98",
+  "description": "变异测试看护：Stryker 车道、单槽锁、干跑开单文案与提交摘要",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "needle-mutate": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@needle/logo": "workspace:*"
+  }
+}

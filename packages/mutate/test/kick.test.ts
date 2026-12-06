@@ -1,0 +1,755 @@
+/**
+ * 看护者一轮与续跑的用例：宿主 / worktree / stryker / 开单口子全部注入替身。
+ *
+ * 这里钉的是分支与文案，不是 stryker 的行为——真跑一轮要几十分钟，那是落地后的实测。
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { describe, expect, test } from "bun:test";
+
+import type { Host, KvPort } from "../src/host.js";
+import type { LeasePort } from "../src/mutate-lease.js";
+import {
+  defaultRoot,
+  gitWorktrees,
+  kickMain,
+  note,
+  runRound,
+  type RoundOptions,
+  runKick,
+  watch,
+  type WorktreePort,
+} from "../src/kick.js";
+import type { MutationOutcome } from "../src/run.js";
+import type { RoundFacts } from "../src/mutation-summary.js";
+import type { TicketPorts } from "../src/tickets.js";
+
+const HEAD = "a".repeat(40);
+const OTHER = "b".repeat(40);
+
+function tempRoot(): string {
+  return mkdtempSync(join(tmpdir(), "needle-kick-"));
+}
+
+/** 内存 KV：`read` / `write` 各自决定成败，基线值由用例给。 */
+function kvOf(input: {
+  readonly read?: KvPort["read"];
+  readonly set?: KvPort["set"];
+} = {}): KvPort {
+  return {
+    baseUrl: "http://kv.test",
+    setUrl: "http://kv.test/set",
+    deleteUrl: "http://kv.test/del",
+    readUrl: (key) => `http://kv.test/get?key=${key}`,
+    read: input.read ?? (async () => ({ ok: true as const, value: null })),
+    set: input.set ?? (async () => ({ ok: true as const, value: true })),
+    del: async () => ({ ok: true, value: true }),
+  };
+}
+
+function hostOf(root: string, overrides: Partial<Host> = {}): Host {
+  const host: Host = {
+    root,
+    kv: kvOf(),
+    git: {
+      commonDir: () => join(root, ".git"),
+      head: () => HEAD,
+      revParse: () => HEAD,
+      isMainWorktree: () => true,
+      changedFiles: () => [],
+    },
+    ledger: {
+      project: "p-test",
+      findByDedupe: async () => ({ ok: true, value: null }),
+      addTask: async () => ({ ok: true, value: "t-1" }),
+      statusOf: async () => ({ ok: true, value: null }),
+      appendRound: async () => ({ ok: true, value: undefined }),
+    },
+    log: { emit: () => undefined },
+  };
+
+  return { ...host, ...overrides };
+}
+
+/** 抢得到的锁口子。 */
+const LEASED: LeasePort = {
+  read: async () => ({ ok: true, value: null }),
+  take: async () => ({ ok: true, value: true }),
+  renew: async () => ({ ok: true, value: true }),
+  release: async () => ({ ok: true, value: true }),
+};
+
+/** 一份跑成了的 stryker 结论；`code` 决定通过与否。 */
+function outcomeOf(overrides: Partial<MutationOutcome> = {}): MutationOutcome {
+  return {
+    code: 1,
+    tally: { killed: 1, timeout: 0, survived: 1, noCoverage: 0, runtimeError: 0, compileError: 0 },
+    score: 50,
+    survivedFiles: ["core/a.ts"],
+    survivedLocations: { "core/a.ts": 3 },
+    survivedCounts: { "core/a.ts": 1 },
+    noCoverageFiles: [],
+    reportPath: "reports/x/mutation.json",
+    logPath: "reports/x/stryker.log",
+    spawnError: null,
+    ...overrides,
+  };
+}
+
+const silentWorktree: WorktreePort = {
+  add: () => undefined,
+  remove: () => undefined,
+};
+
+function optionsOf(root: string, overrides: Partial<RoundOptions> = {}): RoundOptions {
+  return {
+    host: hostOf(root),
+    startAt: Date.UTC(2026, 10, 24, 3, 30, 0),
+    cacheDir: join(root, "cache"),
+    logPath: join(root, "cache", "kick.log"),
+    patterns: ["core/**/*.ts"],
+    breaking: 85,
+    worktree: silentWorktree,
+    mutate: () => outcomeOf(),
+    note: () => undefined,
+    ...overrides,
+  };
+}
+
+describe("note", () => {
+  test("一行状态打到 stdout，同时追加进 kick.log", () => {
+    const root = tempRoot();
+    const logPath = join(root, "cache", "kick.log");
+
+    note(logPath, "看护者启动", 0);
+
+    expect(readFileSync(logPath, "utf8")).toContain("1970-01-01T00:00:00.000Z 看护者启动");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("日志写不进去：只往 stderr 留一行，不抛", () => {
+    const root = tempRoot();
+    const blocker = join(root, "blocker");
+    writeFileSync(blocker, "");
+    const lines: string[] = [];
+    const original = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string) => {
+      lines.push(String(chunk));
+
+      return true;
+    }) as typeof process.stderr.write;
+
+    try {
+      note(join(blocker, "kick.log"), "写不进去", 0);
+    } finally {
+      process.stderr.write = original;
+    }
+
+    expect(lines.join("")).toContain("看护者日志写不进去");
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("gitWorktrees", () => {
+  test("不是 git 仓：add 抛错，remove 不抛", () => {
+    const root = tempRoot();
+    const port = gitWorktrees(root);
+
+    expect(() => port.add(join(root, "tree"), HEAD)).toThrow(/git worktree add 失败/u);
+    expect(() => port.remove(join(root, "tree"))).not.toThrow();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("runRound", () => {
+  test("读不到 base：退化全量，仍真跑一轮（不判通过）", async () => {
+    const root = tempRoot();
+    const lanes: { only?: string; lane?: "diff" }[] = [];
+    let pushed = "";
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({
+            read: async () => ({ ok: false, reason: "KV 不可达" }),
+            set: async (key, value) => {
+              pushed = `${key}=${value}`;
+
+              return { ok: true, value: true };
+            },
+          }),
+        }),
+        mutate: (run) => {
+          lanes.push({ only: run.only, lane: run.lane });
+
+          return outcomeOf({ code: 0 });
+        },
+      }),
+    );
+
+    expect(outcome.facts.fullLane).toBe(true);
+    expect(outcome.facts.reason).toContain("退化全量");
+    expect(lanes).toStrictEqual([{ only: undefined, lane: undefined }]);
+    expect(pushed).toBe(`mutation.base=${HEAD}`);
+    expect(outcome.verdict).toBe("passed");
+    expect(outcome.code).toBe(0);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("有 base 与候选：收窄车道带 only/lane，红了不推基线", async () => {
+    const root = tempRoot();
+    const lanes: { only?: string; lane?: "diff" }[] = [];
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: {
+            ...hostOf(root).git,
+            changedFiles: () => ["core/a.ts", "other/b.ts"],
+          },
+        }),
+        mutate: (run) => {
+          lanes.push({ only: run.only, lane: run.lane });
+
+          return outcomeOf();
+        },
+      }),
+    );
+
+    expect(outcome.facts.candidates).toStrictEqual(["core/a.ts"]);
+    expect(lanes).toStrictEqual([{ only: "core/a.ts", lane: "diff" }]);
+    expect(outcome.verdict).toBe("failed");
+    expect(outcome.pushed).toBe(false);
+    expect(outcome.facts.reportPath).toBe(
+      join("reports", "2026-11-24T11-30-00", "mutation.json"),
+    );
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("列不出改动：退化全量（列不出来不等于没有改动）", async () => {
+    const root = tempRoot();
+    let lane: "diff" | undefined = "diff";
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: {
+            ...hostOf(root).git,
+            changedFiles: () => {
+              throw new Error("git diff 失败");
+            },
+          },
+        }),
+        mutate: (run) => {
+          lane = run.lane;
+
+          return outcomeOf({ code: 0 });
+        },
+      }),
+    );
+
+    expect(outcome.facts.fullLane).toBe(true);
+    expect(outcome.facts.reason).toContain("列不出");
+    expect(outcome.facts.reason).toContain("git diff 失败");
+    expect(lane).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("建树失败：verdict error、报告标未产生、树照样删", async () => {
+    const root = tempRoot();
+    const removed: string[] = [];
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        worktree: {
+          add: () => {
+            throw new Error("worktree add 挂了");
+          },
+          remove: (path) => removed.push(path),
+        },
+      }),
+    );
+
+    expect(outcome.verdict).toBe("error");
+    expect(outcome.code).toBe(1);
+    expect(outcome.facts.error).toContain("worktree add 挂了");
+    expect(outcome.facts.reportPath).toBe("（未产生）");
+    expect(removed).toHaveLength(1);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("stryker 没产出报告：error，原因指向日志", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () => outcomeOf({ tally: null, score: null, code: 1 }),
+      }),
+    );
+
+    expect(outcome.verdict).toBe("error");
+    expect(outcome.facts.error).toContain("没有产出报告");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("stryker 起不来：error 里带 spawnError", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () =>
+          outcomeOf({ tally: null, score: null, code: 1, spawnError: "ENOENT bunx" }),
+      }),
+    );
+
+    expect(outcome.verdict).toBe("error");
+    expect(outcome.facts.error).toContain("ENOENT bunx");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("通过但基线没写进去：passed 且照实记原因", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({
+            read: async () => ({ ok: true, value: OTHER }),
+            set: async () => ({ ok: true, value: false }),
+          }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () => outcomeOf({ code: 0 }),
+      }),
+    );
+
+    expect(outcome.verdict).toBe("passed");
+    expect(outcome.pushed).toBe(false);
+    expect(outcome.facts.pushFailure).toBe("foreman KV 没写进去");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("通过但 KV 写挂了：passed 且记下回执原因", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({
+            read: async () => ({ ok: true, value: OTHER }),
+            set: async () => ({ ok: false, reason: "KV 不可达" }),
+          }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () => outcomeOf({ code: 0 }),
+      }),
+    );
+
+    expect(outcome.verdict).toBe("passed");
+    expect(outcome.facts.pushFailure).toBe("KV 不可达");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("幽灵失败：摘要多一行警告，计数照实进 facts", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () => outcomeOf({ code: 0, unattributedFailures: 2 }),
+      }),
+    );
+
+    expect(outcome.facts.unattributedFailures).toBe(2);
+    expect(outcome.summary).toContain("警告");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("基线是空白串：按「没有 base」退化全量", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        host: hostOf(root, { kv: kvOf({ read: async () => ({ ok: true, value: "   " }) }) }),
+        mutate: () => outcomeOf({ code: 0 }),
+      }),
+    );
+
+    expect(outcome.facts.fullLane).toBe(true);
+    expect(outcome.facts.reason).toContain("为空");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("没有 clock：endAt 走真实时钟（endAt >= startAt）", async () => {
+    const root = tempRoot();
+    const startAt = Date.now();
+    const outcome = await runRound(
+      optionsOf(root, {
+        startAt,
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        mutate: () => outcomeOf({ code: 0 }),
+      }),
+    );
+
+    expect(outcome.facts.endAt).toBeGreaterThanOrEqual(startAt);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+function roundOf(overrides: Partial<RoundFacts> = {}): RoundFacts {
+  const facts: RoundFacts = {
+    startAt: 0,
+    endAt: 1,
+    base: OTHER,
+    head: HEAD,
+    candidates: ["core/a.ts"],
+    fullLane: false,
+    reason: null,
+    error: null,
+    score: 50,
+    breaking: 85,
+    tally: { killed: 1, timeout: 0, survived: 1, noCoverage: 0, runtimeError: 0, compileError: 0 },
+    survivedFiles: ["core/a.ts"],
+    survivedLocations: { "core/a.ts": 3 },
+    survivedCounts: { "core/a.ts": 1 },
+    noCoverageFiles: [],
+    verdict: "failed",
+    pushed: false,
+    pushFailure: null,
+    reportPath: join("reports", "x", "mutation.json"),
+    ...overrides,
+  };
+
+  return facts;
+}
+
+function roundOutcomeOf(facts: RoundFacts): Awaited<ReturnType<typeof runRound>> {
+  return {
+    verdict: facts.verdict,
+    code: facts.verdict === "passed" ? 0 : 1,
+    base: facts.base,
+    head: facts.head,
+    pushed: facts.pushed,
+    summary: "摘要",
+    facts,
+  };
+}
+
+function ticketPortsOf(overrides: Partial<TicketPorts> = {}): TicketPorts {
+  return {
+    seenKey: async () => null,
+    writeDocs: () => null,
+    createLedger: async () => ({ id: "t-1" }),
+    appendRound: async () => ({ ok: true }),
+    notify: () => null,
+    ...overrides,
+  };
+}
+
+describe("watch", () => {
+  test("main 前进就续跑，跟上了就停", async () => {
+    const root = tempRoot();
+    const heads = [HEAD, OTHER, OTHER];
+    const notes: string[] = [];
+    const rounds: string[] = [];
+    const result = await watch({
+      round: async () => {
+        const head = heads[Math.min(rounds.length, heads.length - 1)] ?? HEAD;
+        rounds.push(head);
+
+        return roundOutcomeOf(roundOf({ head, verdict: "passed" }));
+      },
+      headNow: () => OTHER,
+      clock: () => 0,
+      note: (line) => notes.push(line),
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf(),
+      agentId: null,
+    });
+
+    expect(result.rounds).toBe(2);
+    expect(notes.some((line) => line.includes("续跑下一轮"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("连续 maxRounds 仍落后：写一行「交人」并停手", async () => {
+    const root = tempRoot();
+    let counter = 0;
+    const result = await watch({
+      round: async () => {
+        counter += 1;
+
+        return roundOutcomeOf(roundOf({ head: `${String(counter)}`.padStart(40, "a") }));
+      },
+      headNow: () => `${String(counter + 1)}`.padStart(40, "b"),
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf(),
+      agentId: null,
+      maxRounds: 2,
+    });
+
+    expect(result.rounds).toBe(2);
+    expect(readFileSync(join(root, "cache", "last-round.md"), "utf8")).toContain("交人");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("读不到 HEAD（空串）：不当成 main 前进，不续跑", async () => {
+    const root = tempRoot();
+    const result = await watch({
+      round: async () => roundOutcomeOf(roundOf({ head: HEAD, verdict: "passed" })),
+      headNow: () => "",
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf(),
+      agentId: null,
+    });
+
+    expect(result.rounds).toBe(1);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("红了就开单（同一批存活的去重键）", async () => {
+    const root = tempRoot();
+    const created: string[] = [];
+    const result = await watch({
+      round: async () => roundOutcomeOf(roundOf()),
+      headNow: () => HEAD,
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({
+        createLedger: async (input) => {
+          created.push(input.title);
+
+          return { id: "t-1" };
+        },
+      }),
+      agentId: null,
+    });
+
+    expect(created).toHaveLength(1);
+    expect(result.code).toBe(1);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("开单卡住：摘要追加「开单未完成」这一行", async () => {
+    const root = tempRoot();
+    await watch({
+      round: async () => roundOutcomeOf(roundOf()),
+      headNow: () => HEAD,
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({ createLedger: async () => ({ id: null, failure: "台账不可达" }) }),
+      agentId: null,
+    });
+
+    expect(readFileSync(join(root, "cache", "last-round.md"), "utf8")).toContain("开单未完成");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("通过：不开单、不通知", async () => {
+    const root = tempRoot();
+    let opened = 0;
+    const result = await watch({
+      round: async () => roundOutcomeOf(roundOf({ verdict: "passed", pushed: true })),
+      headNow: () => HEAD,
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({
+        createLedger: async () => {
+          opened += 1;
+
+          return { id: "t-1" };
+        },
+      }),
+      agentId: "agent-1",
+    });
+
+    expect(opened).toBe(0);
+    expect(result.code).toBe(0);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("kickMain", () => {
+  test("完整一轮：读配置 → 看护 → 返回码", async () => {
+    const root = tempRoot();
+    writeFileSync(join(root, "stryker.conf.json"), JSON.stringify({ mutate: ["core/**/*.ts"] }));
+    const lines: string[] = [];
+    const code = await kickMain(hostOf(root), {
+      now: 0,
+      clock: () => 1,
+      leasePort: LEASED,
+      heartbeat: () => async () => undefined,
+      worktrees: () => silentWorktree,
+      ticket: () => ticketPortsOf(),
+      env: { PASEO_AGENT_ID: "agent-1" },
+      emit: (_root, line) => lines.push(line),
+      mutate: () => outcomeOf(),
+    });
+
+    expect(code).toBe(1);
+    expect(lines.some((line) => line.includes("看护者启动"))).toBe(true);
+    expect(existsSync(join(root, ".git", "mutate-cache", "kick.log"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("配置读不到：按「没跑成」开单并返回 1", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    const titles: string[] = [];
+    const code = await kickMain(hostOf(root), {
+      now: 0,
+      clock: () => 1,
+      leasePort: LEASED,
+      heartbeat: () => async () => undefined,
+      ticket: () =>
+        ticketPortsOf({
+          createLedger: async (input) => {
+            titles.push(input.title);
+
+            return { id: "t-1" };
+          },
+        }),
+      env: { PASEO_AGENT_ID: "agent-1" },
+      emit: (_root, line) => lines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(titles).toHaveLength(1);
+    expect(lines.some((line) => line.includes("看护者未完成"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("配置读不到且 HEAD 读不到：只留痕，不建半截单", async () => {
+    const root = tempRoot();
+    const lines: string[] = [];
+    let opened = 0;
+    const code = await kickMain(
+      hostOf(root, { git: { ...hostOf(root).git, head: () => "" } }),
+      {
+        now: 0,
+        clock: () => 1,
+        leasePort: LEASED,
+        heartbeat: () => async () => undefined,
+        ticket: () =>
+          ticketPortsOf({
+            createLedger: async () => {
+              opened += 1;
+
+              return { id: "t-1" };
+            },
+          }),
+        env: {},
+        emit: (_root, line) => lines.push(line),
+      },
+    );
+
+    expect(code).toBe(1);
+    expect(opened).toBe(0);
+    expect(lines.some((line) => line.includes("读不到 HEAD"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("没给 emit：默认走宿主的日路口子", async () => {
+    const root = tempRoot();
+    const emitted: string[] = [];
+    const code = await kickMain(
+      hostOf(root, {
+        log: {
+          emit: (_proc, event) => {
+            const data = event["data"] as { readonly line?: string } | undefined;
+            emitted.push(data?.line ?? "");
+          },
+        },
+      }),
+      {
+        leasePort: LEASED,
+        heartbeat: () => async () => undefined,
+        now: 0,
+        // 开单口子必须注入：缺省实现会真跑 `paseo send`，而 agentId 缺省读 `process.env`——
+        // 跑测试的会话本身带着 PASEO_AGENT_ID，于是测试会给真人发通知（2026-12-06 实测发了 12 条）。
+        ticket: () => ticketPortsOf(),
+        env: {},
+      },
+    );
+
+    expect(code).toBe(1);
+    expect(emitted.some((line) => line.includes("看护者启动"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("defaultRoot：调用方的 cwd", () => {
+    expect(defaultRoot()).toBe(resolve(process.cwd()));
+  });
+
+  test("runKick：给了 maxRounds 就按它收口（无候选不跑变异）", async () => {
+    const root = tempRoot();
+    const code = await runKick(
+      hostOf(root, { kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }) }),
+      {
+        startAt: 0,
+        clock: () => 1,
+        config: { break: 85, mutate: ["core/**/*.ts"] },
+        worktree: silentWorktree,
+        ticket: ticketPortsOf(),
+        agentId: null,
+        cacheDir: join(root, "cache"),
+        logPath: join(root, "cache", "kick.log"),
+        note: () => undefined,
+        maxRounds: 1,
+      },
+    );
+
+    expect(code).toBe(0);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("runKick：没注入 mutate 时走生产的 stryker 跑道", async () => {
+    const root = tempRoot();
+    const code = await runKick(
+      hostOf(root, {
+        kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+        git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+      }),
+      {
+        startAt: 0,
+        clock: () => 1,
+        config: { break: 85, mutate: ["core/**/*.ts"] },
+        worktree: silentWorktree,
+        ticket: ticketPortsOf(),
+        agentId: null,
+        cacheDir: join(root, "cache"),
+        logPath: join(root, "cache", "kick.log"),
+        note: () => undefined,
+      },
+    );
+
+    // 临时仓没有 stryker.conf.json：生产跑道抛在装配那一步，本轮按「没跑成」收口。
+    expect(code).toBe(1);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
