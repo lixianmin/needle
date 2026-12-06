@@ -1,5 +1,5 @@
 /**
- * 看护者一轮与续跑的用例：宿主 / worktree / stryker / 开单口子全部注入替身。
+ * 看护者一轮与续跑的用例：宿主 / stryker / 开单口子全部注入替身。
  *
  * 这里钉的是分支与文案，不是 stryker 的行为——真跑一轮要几十分钟，那是落地后的实测。
  */
@@ -13,14 +13,12 @@ import type { Host, KvPort } from "../src/host.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import {
   defaultRoot,
-  gitWorktrees,
   kickMain,
   note,
   runRound,
   type RoundOptions,
   runKick,
   watch,
-  type WorktreePort,
 } from "../src/kick.js";
 import type { MutationOutcome } from "../src/run.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
@@ -98,11 +96,6 @@ function outcomeOf(overrides: Partial<MutationOutcome> = {}): MutationOutcome {
   };
 }
 
-const silentWorktree: WorktreePort = {
-  add: () => undefined,
-  remove: () => undefined,
-};
-
 function optionsOf(root: string, overrides: Partial<RoundOptions> = {}): RoundOptions {
   return {
     host: hostOf(root),
@@ -111,7 +104,6 @@ function optionsOf(root: string, overrides: Partial<RoundOptions> = {}): RoundOp
     logPath: join(root, "cache", "kick.log"),
     patterns: ["core/**/*.ts"],
     breaking: 85,
-    worktree: silentWorktree,
     mutate: () => outcomeOf(),
     note: () => undefined,
     ...overrides,
@@ -148,17 +140,6 @@ describe("note", () => {
     }
 
     expect(lines.join("")).toContain("看护者日志写不进去");
-    rmSync(root, { recursive: true, force: true });
-  });
-});
-
-describe("gitWorktrees", () => {
-  test("不是 git 仓：add 抛错，remove 不抛", () => {
-    const root = tempRoot();
-    const port = gitWorktrees(root);
-
-    expect(() => port.add(join(root, "tree"), HEAD)).toThrow(/git worktree add 失败/u);
-    expect(() => port.remove(join(root, "tree"))).not.toThrow();
     rmSync(root, { recursive: true, force: true });
   });
 });
@@ -253,32 +234,6 @@ describe("runRound", () => {
     expect(outcome.facts.reason).toContain("列不出");
     expect(outcome.facts.reason).toContain("git diff 失败");
     expect(lane).toBeUndefined();
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("建树失败：verdict error、报告标未产生、树照样删", async () => {
-    const root = tempRoot();
-    const removed: string[] = [];
-    const outcome = await runRound(
-      optionsOf(root, {
-        host: hostOf(root, {
-          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
-          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
-        }),
-        worktree: {
-          add: () => {
-            throw new Error("worktree add 挂了");
-          },
-          remove: (path) => removed.push(path),
-        },
-      }),
-    );
-
-    expect(outcome.verdict).toBe("error");
-    expect(outcome.code).toBe(1);
-    expect(outcome.facts.error).toContain("worktree add 挂了");
-    expect(outcome.facts.reportPath).toBe("（未产生）");
-    expect(removed).toHaveLength(1);
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -604,7 +559,6 @@ describe("kickMain", () => {
       clock: () => 1,
       leasePort: LEASED,
       heartbeat: () => async () => undefined,
-      worktrees: () => silentWorktree,
       ticket: () => ticketPortsOf(),
       env: { PASEO_AGENT_ID: "agent-1" },
       emit: (_root, line) => lines.push(line),
@@ -714,7 +668,6 @@ describe("kickMain", () => {
         startAt: 0,
         clock: () => 1,
         config: { break: 85, mutate: ["core/**/*.ts"] },
-        worktree: silentWorktree,
         ticket: ticketPortsOf(),
         agentId: null,
         cacheDir: join(root, "cache"),
@@ -739,7 +692,6 @@ describe("kickMain", () => {
         startAt: 0,
         clock: () => 1,
         config: { break: 85, mutate: ["core/**/*.ts"] },
-        worktree: silentWorktree,
         ticket: ticketPortsOf(),
         agentId: null,
         cacheDir: join(root, "cache"),

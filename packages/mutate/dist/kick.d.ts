@@ -17,13 +17,6 @@ export declare function baseKeyOf(project: string): string;
 export declare const MAX_ROUNDS = 3;
 /** 一行状态：打到 stdout，同时追加进 `kick.log`。 */
 export declare function note(logPath: string, line: string, now: number): void;
-/** 独立 worktree 的建 / 删；用例注入假的以钉住调用序列。 */
-export interface WorktreePort {
-    add(path: string, head: string): void;
-    remove(path: string): void;
-}
-/** 生产实现：`git worktree add --detach` / `git worktree remove --force`（删失败不抛）。 */
-export declare function gitWorktrees(root: string): WorktreePort;
 /** 跑一轮变异：入参是 worktree 根、报告落点、可选的车道与范围。 */
 export type MutationPort = (options: {
     readonly root: string;
@@ -49,29 +42,10 @@ export interface RoundOptions {
     readonly logPath: string;
     readonly patterns: readonly string[];
     readonly breaking: number | null;
-    readonly worktree: WorktreePort;
     readonly mutate: MutationPort;
     readonly note: (line: string) => void;
     readonly clock?: () => number;
 }
-/**
- * 变异树建在哪：**系统临时目录**，不建在 `<git-common-dir>/mutate-cache` 下。
- *
- * 为什么不放缓存目录（2026-12-06 实测）：缓存目录在 `.git/` 里面，`git worktree add` 出来的树
- * 于是也落在 `.git/` 内——一轮 `bun test` 里凡是起真浏览器、按包名 import 的用例整批失败
- * （46 个，17ms 就挂，dry run 归不到任何用例），而在系统临时目录里同一棵树全绿。
- * 缓存目录仍放 `kick.log` / `last-round.md`：那些是给人看的流水，不参与构建。
- */
-export declare function mutationWorktreePath(options: RoundOptions): string;
-/**
- * 缺省的建树准备：主仓有 `node_modules`、变异树没有时，软链过去。
- *
- * 为什么需要：`git worktree add` 出来的树没有 `node_modules`（它在 `.gitignore` 里），
- * 一轮 `bun test` 里凡是按包名 import 或用浏览器的用例都会整批失败，dry run 直接报
- * 「46 failing test(s)」并整轮不产出报告（2026-12-06 实测）。软链而不是装一遍：
- * 依赖已经存在于主仓，装一遍既慢又可能因为 `link:` 相对路径解析不到而失败。
- */
-export declare function linkNodeModules(options: RoundOptions, worktreePath: string): void;
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export declare function runRound(options: RoundOptions): Promise<RoundOutcome>;
 /** 摘要追加一行（续跑掐断的那种「交人」事实）：md 与 kick.log 都要有。 */
@@ -104,7 +78,6 @@ export declare function watch(deps: WatchDeps): Promise<WatchResult>;
 export interface KickDeps {
     readonly now?: number;
     readonly clock?: () => number;
-    readonly worktrees?: (root: string) => WorktreePort;
     readonly mutate?: MutationPort;
     readonly env?: NodeJS.ProcessEnv;
     readonly ticket?: (cacheDir: string) => TicketPorts;
@@ -126,7 +99,6 @@ interface KickOptions {
         readonly break: number | null;
         readonly mutate: readonly string[];
     };
-    readonly worktree: WorktreePort;
     readonly ticket: TicketPorts;
     readonly agentId: string | null;
     readonly cacheDir: string;

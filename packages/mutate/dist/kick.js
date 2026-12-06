@@ -6,10 +6,7 @@
  *
  * 没跑成（stryker 没产出报告 / 建树失败）不是「未过」：只留根因，不开「分数低」那种单。
  */
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { acquireMutationLease, heartbeatUrlsOf, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutateCacheDir, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, } from "./lock.js";
 import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFailure, verdictCodeOf, } from "./mutation-kick.js";
@@ -73,23 +70,6 @@ async function writeBase(host, sha) {
     return reply.value ? null : "foreman KV 没写进去";
 }
 const NO_PUSH = { pushed: false, failure: null };
-/** 生产实现：`git worktree add --detach` / `git worktree remove --force`（删失败不抛）。 */
-export function gitWorktrees(root) {
-    return {
-        add(path, head) {
-            const result = spawnSync("git", ["worktree", "add", "--detach", path, head], {
-                cwd: root,
-                encoding: "utf8",
-            });
-            if (result.status !== 0) {
-                throw new Error(`git worktree add 失败：${(result.stderr ?? "").trim()}`);
-            }
-        },
-        remove(path) {
-            spawnSync("git", ["worktree", "remove", "--force", path], { cwd: root, encoding: "utf8" });
-        },
-    };
-}
 /** 摘要落两处（`last-round.md` + `kick.log`），并打到 stdout。 */
 function saveRoundSummary(cacheDir, logPath, summary) {
     mkdirSync(cacheDir, { recursive: true });
@@ -128,44 +108,6 @@ async function pushBase(options, head) {
     }
     options.note(`mutation.base → ${head}`);
     return { pushed: true, failure: null };
-}
-/** 变异树目录名前缀：放在系统临时目录里，见 {@link mutationWorktreePath}。 */
-const WORKTREE_PREFIX = "needle-mutate-worktree-";
-/**
- * 变异树建在哪：**系统临时目录**，不建在 `<git-common-dir>/mutate-cache` 下。
- *
- * 为什么不放缓存目录（2026-12-06 实测）：缓存目录在 `.git/` 里面，`git worktree add` 出来的树
- * 于是也落在 `.git/` 内——一轮 `bun test` 里凡是起真浏览器、按包名 import 的用例整批失败
- * （46 个，17ms 就挂，dry run 归不到任何用例），而在系统临时目录里同一棵树全绿。
- * 缓存目录仍放 `kick.log` / `last-round.md`：那些是给人看的流水，不参与构建。
- */
-export function mutationWorktreePath(options) {
-    const id = createHash("sha1").update(options.host.root).digest("hex").slice(0, 8);
-    return join(tmpdir(), `${WORKTREE_PREFIX}${id}`);
-}
-/** 变异树里的 `node_modules`：缺省把主仓的那份软链过去。 */
-const NODE_MODULES = "node_modules";
-/**
- * 缺省的建树准备：主仓有 `node_modules`、变异树没有时，软链过去。
- *
- * 为什么需要：`git worktree add` 出来的树没有 `node_modules`（它在 `.gitignore` 里），
- * 一轮 `bun test` 里凡是按包名 import 或用浏览器的用例都会整批失败，dry run 直接报
- * 「46 failing test(s)」并整轮不产出报告（2026-12-06 实测）。软链而不是装一遍：
- * 依赖已经存在于主仓，装一遍既慢又可能因为 `link:` 相对路径解析不到而失败。
- */
-export function linkNodeModules(options, worktreePath) {
-    const source = join(options.host.root, NODE_MODULES);
-    const target = join(worktreePath, NODE_MODULES);
-    if (!existsSync(source) || existsSync(target)) {
-        return;
-    }
-    try {
-        symlinkSync(source, target, "dir");
-    }
-    catch (error) {
-        // 软链不上就让 dry run 自己报错：这里抛会把「没跑成」念成「看护者挂了」。
-        options.note(`软链 ${NODE_MODULES} 失败：${messageOf(error)}`);
-    }
 }
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export async function runRound(options) {
@@ -234,15 +176,13 @@ export async function runRound(options) {
             verdict: "passed",
         }, "（未产生）", push);
     }
-    const worktreePath = mutationWorktreePath(options);
     let outcome = null;
     let error = null;
     try {
-        options.worktree.add(worktreePath, head);
-        (options.host.prepareTree ?? ((path) => linkNodeModules(options, path)))(worktreePath);
+        options.host.prepareTree?.(options.host.root);
         // 收窄轮就是 diff 车道：口径一起走 `--ignoreStatic`，否则分数不可比；退化全量时不带。
         outcome = options.mutate({
-            root: worktreePath,
+            root: options.host.root,
             reportDir: join(options.host.root, "reports", stamp),
             ...(fullLane ? {} : { only: candidates.join(","), lane: "diff" }),
         });
@@ -250,10 +190,6 @@ export async function runRound(options) {
     catch (caught) {
         error = messageOf(caught);
         options.note(`本轮没跑成：${error}`);
-    }
-    finally {
-        // 失败也要删：留下的树会让下一轮 `worktree add` 直接撞上。
-        options.worktree.remove(worktreePath);
     }
     let verdict;
     if (outcome === null) {
@@ -387,14 +323,12 @@ export async function kickMain(host, deps = {}) {
     try {
         const config = readStrykerConfig(root);
         stage = "装配（worktree / 开单口）";
-        const worktree = (deps.worktrees ?? gitWorktrees)(root);
         const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);
         stage = "跑轮 / 写摘要";
         return await runKick(host, {
             startAt: now,
             clock,
             config,
-            worktree,
             ticket,
             agentId,
             cacheDir,
@@ -437,7 +371,6 @@ export async function runKick(host, options) {
             logPath: options.logPath,
             patterns: options.config.mutate,
             breaking: options.config.break,
-            worktree: options.worktree,
             mutate: options.mutate ??
                 ((run) => runMutationOutcome({ ...run, root: run.root }, host.guardScript)),
             note: options.note,
