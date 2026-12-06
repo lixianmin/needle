@@ -7,7 +7,9 @@
  * 没跑成（stryker 没产出报告 / 建树失败）不是「未过」：只留根因，不开「分数低」那种单。
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { acquireMutationLease, heartbeatUrlsOf, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutateCacheDir, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, } from "./lock.js";
 import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFailure, verdictCodeOf, } from "./mutation-kick.js";
@@ -127,6 +129,20 @@ async function pushBase(options, head) {
     options.note(`mutation.base → ${head}`);
     return { pushed: true, failure: null };
 }
+/** 变异树目录名前缀：放在系统临时目录里，见 {@link mutationWorktreePath}。 */
+const WORKTREE_PREFIX = "needle-mutate-worktree-";
+/**
+ * 变异树建在哪：**系统临时目录**，不建在 `<git-common-dir>/mutate-cache` 下。
+ *
+ * 为什么不放缓存目录（2026-12-06 实测）：缓存目录在 `.git/` 里面，`git worktree add` 出来的树
+ * 于是也落在 `.git/` 内——一轮 `bun test` 里凡是起真浏览器、按包名 import 的用例整批失败
+ * （46 个，17ms 就挂，dry run 归不到任何用例），而在系统临时目录里同一棵树全绿。
+ * 缓存目录仍放 `kick.log` / `last-round.md`：那些是给人看的流水，不参与构建。
+ */
+export function mutationWorktreePath(options) {
+    const id = createHash("sha1").update(options.host.root).digest("hex").slice(0, 8);
+    return join(tmpdir(), `${WORKTREE_PREFIX}${id}`);
+}
 /** 变异树里的 `node_modules`：缺省把主仓的那份软链过去。 */
 const NODE_MODULES = "node_modules";
 /**
@@ -218,7 +234,7 @@ export async function runRound(options) {
             verdict: "passed",
         }, "（未产生）", push);
     }
-    const worktreePath = join(options.cacheDir, "mutate-worktree");
+    const worktreePath = mutationWorktreePath(options);
     let outcome = null;
     let error = null;
     try {

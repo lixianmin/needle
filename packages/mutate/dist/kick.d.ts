@@ -55,6 +55,15 @@ export interface RoundOptions {
     readonly clock?: () => number;
 }
 /**
+ * 变异树建在哪：**系统临时目录**，不建在 `<git-common-dir>/mutate-cache` 下。
+ *
+ * 为什么不放缓存目录（2026-12-06 实测）：缓存目录在 `.git/` 里面，`git worktree add` 出来的树
+ * 于是也落在 `.git/` 内——一轮 `bun test` 里凡是起真浏览器、按包名 import 的用例整批失败
+ * （46 个，17ms 就挂，dry run 归不到任何用例），而在系统临时目录里同一棵树全绿。
+ * 缓存目录仍放 `kick.log` / `last-round.md`：那些是给人看的流水，不参与构建。
+ */
+export declare function mutationWorktreePath(options: RoundOptions): string;
+/**
  * 缺省的建树准备：主仓有 `node_modules`、变异树没有时，软链过去。
  *
  * 为什么需要：`git worktree add` 出来的树没有 `node_modules`（它在 `.gitignore` 里），
