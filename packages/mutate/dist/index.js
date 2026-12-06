@@ -1,0 +1,21 @@
+/**
+ * `@needle/mutate` 的对外面：变异看护的判定、文案与 CLI 流程，加三个宿主口子。
+ *
+ * 包里没有传输层：KV / git / 台账都由宿主按 {@link Host} 注入，两个仓共用同一份判定。
+ */
+export * from "./host.js";
+export { LEASE_HEARTBEAT_INTERVAL_MS, LEASE_KEY, LEASE_TTL_SECONDS, LEASE_WAIT_INTERVAL_MS, leaseBusyLine, leaseOwnerLine, parseLeaseOwner, serializeLeaseOwner, } from "./mutate-lease.js";
+export { leaseLogPath, leaseOwnerNow, mutateCacheDir, mutationLeaseUrl, startLeaseHeartbeat, } from "./lock.js";
+export { cli, hostPathOf, loadHost } from "./cli.js";
+export { diffReceipt, selectScopedFiles, NOT_COMMITTED_NOTE } from "./mutation-diff.js";
+export { DRYRUN_DISCIPLINE } from "./mutation-discipline.js";
+export { abnormalTicketFacts, dedupeKeyOf, notifyPromptOf, roundLineOf, specTextOf, tasksTextOf, TICKET_TASK_REF, ticketBodyOf, ticketFactsOf, ticketPriorityOf, ticketSlugOf, ticketTagsOf, ticketTitleOf, } from "./mutation-ticket.js";
+export { kickMain, runKick, runRound } from "./kick.js";
+export { openTicket, ticketPorts } from "./tickets.js";
+export { mutateMain, readStrykerConfig, runMutation, runMutationOutcome, } from "./run.js";
+export { baseDegradeReason, passedWithoutRun, scopeDegradeReason } from "./mutation-kick.js";
+export { renderRoundSummary } from "./mutation-summary.js";
+export { unattributedFailureText, unattributedFailures } from "./mutation-log-digest.js";
+export { mutationScore, tallyMutants } from "./mutation-report.js";
+export { parseArgs, reportStamp } from "./mutate-args.js";
+export { GUARD_DEFAULT_PLAN, MUTATE_TIMEOUT_MS } from "./watchdog.js";

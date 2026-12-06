@@ -3,7 +3,15 @@
  *
  * 这里验的是分支与文案，不是 stryker 的行为——真跑一轮要几十分钟，那是落地后的实测。
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,13 +30,17 @@ import {
   releaseMutationLease,
   startHeartbeatLoop,
   startLeaseHeartbeat,
+  waitForMutationLease,
 } from "../src/lock.js";
 import { LEASE_KEY, LEASE_TTL_SECONDS, serializeLeaseOwner } from "../src/mutate-lease.js";
 import {
   mutateMain,
+  packagedGuard,
   pruneStrykerLogs,
   readStrykerConfig,
+  runMutation,
   runMutationOutcome,
+  runStryker,
   spawnFailure,
   summarize,
 } from "../src/run.js";
@@ -230,6 +242,7 @@ describe("spawnFailure 与 summarize", () => {
     expect(
       spawnFailure({ error: Object.assign(new Error("buffer"), { code: "ENOBUFS" }), signal: null }),
     ).toContain("ENOBUFS");
+    expect(spawnFailure({ error: new Error("boom"), signal: null })).toContain("spawnSync 失败：boom");
     expect(spawnFailure({ signal: "SIGKILL" })).toContain("SIGKILL");
   });
 
@@ -380,5 +393,247 @@ describe("mutateMain", () => {
     });
 
     expect(code).toBe(1);
+  });
+});
+
+describe("锁的缺省注入", () => {
+  test("waitForMutationLease：没给端口时走宿主 KV，拿到就返回", async () => {
+    const result = await waitForMutationLease(hostOf(kvOf("ok", null)), leaseOwnerNow(process.pid), {
+      alive: () => true,
+      host: "here",
+    });
+
+    expect(result).toStrictEqual({ kind: "acquired", waitedMs: 0 });
+  });
+
+  test("releaseMutationLease：不是自己的不动，读不懂的锁值说属主未知", async () => {
+    const mine = leaseOwnerNow(process.pid);
+    const other = serializeLeaseOwner(leaseOwnerNow(999, 0, "other"));
+
+    expect(await releaseMutationLease(hostOf(kvOf("ok", other)), mine)).toContain("锁已换人");
+    expect(await releaseMutationLease(hostOf(kvOf("ok", other)), mine)).toContain("pid 999@other");
+    expect(await releaseMutationLease(hostOf(kvOf("ok", "not-json")), mine)).toContain("属主未知");
+    expect(await releaseMutationLease(hostOf(kvOf("fail")), mine)).toContain("锁没释放掉");
+  });
+
+  test("心跳循环：续租一直失败时连打有限行，换了个原因重新计数", async () => {
+    const owner = leaseOwnerNow(1);
+    let reads = 0;
+    const port = {
+      read: async () => {
+        reads += 1;
+        // 前 5 次读都是 unavailable；第 6 次读空 → lost，循环必须停手。
+        if (reads <= 5) {
+          return { ok: false as const, reason: reads <= 3 ? "KV 挂了" : "KV 换了个挂法" };
+        }
+
+        return { ok: true as const, value: null };
+      },
+      take: async () => ({ ok: true as const, value: true }),
+      renew: async () => ({ ok: true as const, value: true }),
+      release: async () => ({ ok: true as const, value: true }),
+    };
+
+    // 日志落在不可创建的目录里：只验「写不进去也不影响判定」。
+    await startHeartbeatLoop(
+      { kv: kvOf(), owner, logPath: join("/dev/null", "nope", "lease.log") },
+      { port, sleep: async () => undefined },
+    );
+
+    expect(reads).toBe(6);
+  });
+
+  test("心跳线程出错：留一行，stop() 结束线程，错误信息压成一行", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
+    const logPath = join(dir, "lease.log");
+    const worker = {
+      onerror: null as ((event: unknown) => void) | null,
+      postMessage: () => undefined,
+      terminate: async () => undefined,
+    };
+    const stop = startLeaseHeartbeat({ kv: kvOf(), owner: leaseOwnerNow(1), logPath }, () => worker);
+
+    worker.onerror?.({ message: "boom\n  at heartbeat.ts:1" });
+    worker.onerror?.({});
+    await stop();
+
+    const written = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+    expect(written).toContain("心跳线程出错（boom at heartbeat.ts:1）");
+    expect(written).toContain("心跳线程出错（原因不明）");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("runStryker 与 packagedGuard", () => {
+  test("runStryker：套护栏脚本跑一次（假 guard 立刻退 0）", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const guard = join(dir, "guard.ts");
+    writeFileSync(guard, "process.exit(0);\n");
+
+    const run = runStryker(dir, ["--version"], guard);
+
+    expect(run.status).toBe(0);
+    expect(run.spawnError).toBeNull();
+    expect(run.stdout).toBe("");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("packagedGuard：给出的路径真实存在", () => {
+    const guard = packagedGuard();
+
+    expect(existsSync(guard)).toBe(true);
+    expect(guard).toMatch(/guard\.(?:ts|js)$/u);
+  });
+});
+
+describe("pruneStrykerLogs 的边界", () => {
+  test("还没有 reports/：什么都不做，不抛", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-prune-"));
+
+    expect(() => pruneStrykerLogs(join(dir, "nope"), "x")).not.toThrow();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("成功轮超过 5 份：最旧的日志被删掉", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-prune-"));
+    const names = ["01", "02", "03", "04", "05", "06"];
+    for (const name of names) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, "stryker.log"), "");
+      writeFileSync(join(dir, name, "mutation.json"), "{}");
+    }
+
+    pruneStrykerLogs(dir, "06");
+
+    expect(existsSync(join(dir, "01", "stryker.log"))).toBe(false);
+    expect(existsSync(join(dir, "06", "stryker.log"))).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("runMutation 与 runMutationOutcome 的边角", () => {
+  test("runMutation：包装一层只返回退出码", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-mutate-"));
+    writeFileSync(
+      join(dir, "stryker.conf.json"),
+      JSON.stringify({ mutate: ["core/**/*.ts"] }),
+    );
+
+    expect(
+      runMutation({
+        root: dir,
+        reportDir: "reports/x",
+        stryker: () => ({ status: 1, stdout: "", stderr: "", spawnError: null }),
+      }),
+    ).toBe(1);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("spawn 失败：退回 1 并把 spawnError 打进日志", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-mutate-"));
+    writeFileSync(
+      join(dir, "stryker.conf.json"),
+      JSON.stringify({ mutate: ["core/**/*.ts"] }),
+    );
+
+    const outcome = runMutationOutcome({
+      root: dir,
+      reportDir: "reports/x",
+      stryker: () => ({ status: null, stdout: "", stderr: "", spawnError: "ENOENT bunx" }),
+    });
+
+    expect(outcome.code).toBe(1);
+    expect(outcome.spawnError).toBe("ENOENT bunx");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("没有报告但有 digest：stderr 多念一行真因", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-mutate-"));
+    writeFileSync(
+      join(dir, "stryker.conf.json"),
+      JSON.stringify({ mutate: ["core/**/*.ts"] }),
+    );
+
+    const outcome = runMutationOutcome({
+      root: dir,
+      reportDir: "reports/x",
+      stryker: () => ({
+        status: 1,
+        stdout: "",
+        stderr: "ERROR: 起不来\n  at main (stryker.js:1)",
+        spawnError: null,
+      }),
+    });
+
+    expect(outcome.failureDigest).toContain("ERROR: 起不来");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("幽灵失败：stderr 念一句警告", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-mutate-"));
+    writeFileSync(
+      join(dir, "stryker.conf.json"),
+      JSON.stringify({ mutate: ["core/**/*.ts"] }),
+    );
+    const target = join(dir, "reports", "mutation", "mutation.json");
+    mkdirSync(join(dir, "reports", "mutation"), { recursive: true });
+
+    const outcome = runMutationOutcome({
+      root: dir,
+      reportDir: "reports/x",
+      stryker: () => {
+        writeFileSync(target, JSON.stringify({ files: {} }));
+
+        return {
+          status: 0,
+          stdout: "Bun exited with code 0 and its console output reported 2 failed test(s)",
+          stderr: "",
+          spawnError: null,
+        };
+      },
+    });
+
+    expect(outcome.unattributedFailures).toBe(2);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("mutateMain 的其余分支", () => {
+  test("--diff 的基线读不出来：抛到入口，退出 1", async () => {
+    const code = await mutateMain(hostOf(), {
+      argv: ["--diff", "--wait"],
+      write: () => undefined,
+    });
+
+    expect(code).toBe(1);
+  });
+
+  test("参数写错：退出 1，不跑", async () => {
+    const code = await mutateMain(hostOf(), { argv: ["--wait"], write: () => undefined });
+
+    expect(code).toBe(1);
+  });
+
+  test("全量：拿到锁 → 跑 → 释放，退出码跟着 run 走", async () => {
+    const lines: string[] = [];
+    let stopped = false;
+    const code = await mutateMain(hostOf(), {
+      argv: [],
+      leasePort: {
+        read: async () => ({ ok: true, value: null }),
+        take: async () => ({ ok: true, value: true }),
+        renew: async () => ({ ok: true, value: true }),
+        release: async () => ({ ok: true, value: true }),
+      },
+      heartbeat: () => async () => {
+        stopped = true;
+      },
+      run: () => 0,
+      write: (line) => lines.push(line),
+    });
+
+    expect(code).toBe(0);
+    expect(stopped).toBe(true);
+    expect(lines.some((line) => line.includes("锁已释放"))).toBe(true);
   });
 });

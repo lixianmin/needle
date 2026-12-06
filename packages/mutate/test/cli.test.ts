@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { cli, hostPathOf } from "../src/cli.js";
+import { cli, hostPathOf, loadHost } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
 import type { Host } from "../src/host.js";
 import { kickMain, runRound, type WorktreePort } from "../src/kick.js";
@@ -118,6 +118,22 @@ describe("cli", () => {
     expect(
       await cli(fakeHost({ git: { ...host.git, isMainWorktree: () => false } }), ["kick"]),
     ).toBe(0);
+  });
+
+  test("cli：mutate 子命令走 mutateMain（--only 不需要锁）", async () => {
+    expect(await cli(fakeHost(), ["mutate", "--only", "core/a.ts"])).toBe(1);
+  });
+
+  test("loadHost：default 既可以是 Host，也可以是返回 Host 的函数", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-host-"));
+    const plain = join(dir, "plain.ts");
+    const factory = join(dir, "factory.ts");
+    writeFileSync(plain, "export default { root: '/plain' };\n");
+    writeFileSync(factory, "export default async () => ({ root: '/factory' });\n");
+
+    expect((await loadHost(plain)).root).toBe("/plain");
+    expect((await loadHost(factory)).root).toBe("/factory");
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

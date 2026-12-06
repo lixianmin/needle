@@ -4,10 +4,10 @@ import { describe, expect, test } from "bun:test";
 
 import { MAX_TITLE_CHARS } from "../src/ledger-limits.js";
 import { changeIdOf, markedIdOf } from "../src/change-id.js";
-import { describeInvalid } from "../src/naming.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
 import {
   abnormalTicketFacts,
+  conclusionOf,
   dedupeKeyOf,
   fingerprintOf,
   notifyPromptOf,
@@ -423,6 +423,13 @@ describe("标题与结论", () => {
     expect(roundLineOf(facts({ survivedCounts: {} }), NOW)).toBe(
       "- 2026-11-24T11:30:00.000+08:00 分数 70.00%（门槛 break 85），存活文件 2 个",
     );
+    expect(conclusionOf(facts({ survivedCounts: { "core/a.ts": 3 } }))).toBe(
+      "分数 70.00%（门槛 break 85），存活文件 2 个",
+    );
+    // 零存活文件时写「存活 0 个文件」：这一支只出现在结论句里（标题另有「存活文件 0 个」的写法）。
+    expect(conclusionOf(facts({ survivedFiles: [], survivedCounts: {} }))).toBe(
+      "分数 70.00%（门槛 break 85），存活 0 个文件",
+    );
   });
 
   test("分数是 NaN / 没设门槛：不印 NaN", () => {
@@ -715,8 +722,9 @@ describe("台账正文与通知一行", () => {
 });
 
 describe("新铸的 tasks.md 能直接派单（需求 6）", () => {
-  test("taskRef 用组号，能过 describeInvalid 的两道校验", () => {
-    expect(describeInvalid(ID, TICKET_TASK_REF)).toBeUndefined();
+  test("taskRef 用组号，能过派单的两道校验", () => {
+    expect(ID).toMatch(/^\d{2}-\d{2}T\d{2}-\d{2}-[a-z0-9][a-z0-9-]*$/u);
+    expect(TICKET_TASK_REF).toMatch(/^\d+(?:\.\d+)*$/u);
   });
 
   test("tasks.md 每条任务都带 `1.n` 编号，组标题带组号", () => {

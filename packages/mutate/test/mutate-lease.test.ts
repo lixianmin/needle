@@ -4,6 +4,7 @@ import {
   acquireLease,
   type AcquireResult,
   judgeLease,
+  leaseBusyLine,
   LEASE_WAIT_INTERVAL_MS,
   type LeaseOwner,
   leaseOwnerLine,
@@ -151,6 +152,11 @@ describe("sameLeaseOwner", () => {
 test("leaseOwnerLine：人话里带 host，跨机时能看出是别人", () => {
   expect(leaseOwnerLine(MINE)).toBe("pid 4242@box-a");
   expect(leaseOwnerLine(null)).toBe("属主未知");
+});
+
+test("leaseBusyLine：读得出属主就说谁在跑，读不懂就给可执行处置", () => {
+  expect(leaseBusyLine(MINE, "remedy")).toBe("已有作业在跑（pid 4242@box-a）");
+  expect(leaseBusyLine(null, "remedy")).toBe("锁值读不懂（属主未知）：remedy");
 });
 
 describe("judgeLease", () => {
