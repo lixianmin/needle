@@ -22,6 +22,7 @@ import {
 } from "../src/kick.js";
 import type { MutationOutcome } from "../src/run.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
+import { conclusionOf, ticketFactsOf } from "../src/mutation-ticket.js";
 import type { TicketPorts } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
@@ -331,6 +332,42 @@ describe("runRound", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  test("多配置 + --only 只命中 logo 配置：门槛用该配置自己的，不印「未设」", async () => {
+    const root = tempRoot();
+    const outcome = await runRound(
+      optionsOf(root, {
+        // 两份配置并存：mergedScope() 恒给 null，门槛的真值只在 scope 里。
+        patterns: ["core/**/*.ts", "logo/**/*.ts"],
+        breaking: null,
+        host: hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["logo/b.ts"] },
+        }),
+        mutate: (run) => {
+          expect(run.only).toBe("logo/b.ts");
+
+          return outcomeOf({
+            score: 85.5,
+            scopes: [{ file: "stryker.logo.conf.json", score: 85.5, breaking: 88, code: 1 }],
+          });
+        },
+      }),
+    );
+
+    expect(outcome.facts.breaking).toBe(88);
+    expect(outcome.summary).toContain("分数：85.50%（门槛 break 88）");
+    expect(outcome.summary).not.toContain("未设");
+
+    const facts = ticketFactsOf(outcome.facts);
+    if (facts === null) {
+      throw new Error("未过的一轮应该能开单");
+    }
+
+    expect(conclusionOf(facts)).toContain("门槛 break 88");
+    expect(conclusionOf(facts)).not.toContain("未设");
+    rmSync(root, { recursive: true, force: true });
+  });
+
   test("基线是空白串：按「没有 base」退化全量", async () => {
     const root = tempRoot();
     const outcome = await runRound(
@@ -365,6 +402,8 @@ describe("runRound", () => {
 });
 
 function roundOf(overrides: Partial<RoundFacts> = {}): RoundFacts {
+  // 收窄轮只命中一份配置时的形状：门槛的真值在那个 scope 里，与 `breaking` 一致。
+  const only = { file: "stryker.logo.conf.json", score: 50, breaking: 85, code: 1 };
   const facts: RoundFacts = {
     startAt: 0,
     endAt: 1,
@@ -374,8 +413,9 @@ function roundOf(overrides: Partial<RoundFacts> = {}): RoundFacts {
     fullLane: false,
     reason: null,
     error: null,
-    score: 50,
-    breaking: 85,
+    score: only.score,
+    breaking: only.breaking,
+    scopes: [only],
     tally: { killed: 1, timeout: 0, survived: 1, noCoverage: 0, runtimeError: 0, compileError: 0 },
     survivedFiles: ["core/a.ts"],
     survivedLocations: { "core/a.ts": 3 },

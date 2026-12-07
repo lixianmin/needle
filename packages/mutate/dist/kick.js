@@ -109,6 +109,15 @@ async function pushBase(options, head) {
     options.note(`mutation.base → ${head}`);
     return { pushed: true, failure: null };
 }
+/**
+ * 这一轮的门槛：收窄轮只命中一份配置时 `mergedScope()` 给的是 `null`（多配置恒为 null），
+ * 门槛的真值就在那条 scope 里——不覆盖的话摘要与开单会印「门槛 break 未设」+「未过」，自相矛盾。
+ */
+function breakingOf(fallback, outcome) {
+    const scopes = outcome?.scopes ?? [];
+    const only = scopes.length === 1 ? scopes[0] : undefined;
+    return only === undefined ? fallback : only.breaking;
+}
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export async function runRound(options) {
     const head = options.host.git.head(options.host.root);
@@ -218,6 +227,7 @@ export async function runRound(options) {
         ...(unattributed === undefined ? {} : { unattributedFailures: unattributed }),
         score: outcome?.score ?? null,
         ...(outcome === null ? {} : { scopes: outcome.scopes }),
+        breaking: breakingOf(options.breaking, outcome),
         tally: outcome?.tally ?? null,
         survivedFiles: outcome?.survivedFiles ?? [],
         survivedLocations: outcome?.survivedLocations ?? {},
