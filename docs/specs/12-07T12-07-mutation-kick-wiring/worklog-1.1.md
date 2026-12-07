@@ -171,7 +171,8 @@ rebase 说明：开发期间 `main` 前进了两个提交（honox overlay + 本�
 本 worktree 的 `node_modules` 是指向主仓 `node_modules` 的符号链接，里面 `@needle/*` 的链接还指着
 已被清掉的评审树（`review-trees/…--1.1-60bc3669`）。`bun install` 重建链接后转绿，与本单改动无关。
 
-交付 `HEAD` 短 sha：见 `.delivered`（新提交的 HEAD）。
+交付 `HEAD` 短 sha：`bf5cb97`（代码提交；worklog 这行本身在它后面的一条提交里，`.delivered`
+写的是最新 `HEAD` 的完整 sha）。
 
 ## nit
 
