@@ -35,18 +35,59 @@
 - `prepareTree` 并发装依赖（同一台机器两个 worktree 同时 `bun install examples/honox-app`）
   按派单要求留给 2.2，本轮不修。
 
-门禁与测试结果：
+门禁与测试结果（退出码全为 0）：
 
-| 命令                                                                                 | 退出码 | 结果                                |
-| ------------------------------------------------------------------------------------ | ------ | ----------------------------------- |
-| `bunx tsc --noEmit`                                                                  | 0      | 无输出（先 `bun install` 修好链接） |
-| `bun run test …summary …ticket …mutate-args …stryker-configs …kick test/mutate-host` | 0      | 147 pass / 0 fail，6 files          |
-| `bun run gates:fast`                                                                 | 0      | 1096 pass / 0 fail，85 files        |
-| `bunx prettier --check …/worklog-1.1.md`                                             | 0      | Code style 一致                     |
-| `bunx prettier --check …/worklog-1.2.md`                                             | 0      | Code style 一致                     |
+- `bunx tsc --noEmit`：无输出（开工时先 `bun install` 修好链接）。
+- 本轮相关单测（147 pass / 0 fail，6 files）：
+
+  ```sh
+  bun run test packages/mutate/test/mutation-summary.test.ts \
+    packages/mutate/test/mutation-ticket.test.ts \
+    packages/mutate/test/mutate-args.test.ts \
+    packages/mutate/test/stryker-configs.test.ts \
+    packages/mutate/test/kick.test.ts \
+    test/mutate-host.test.ts
+  ```
+
+- `bun run gates:fast`：1096 pass / 0 fail，85 files。
+- `bunx prettier --check docs/specs/12-07T12-07-mutation-kick-wiring/worklog-1.1.md`：Code style 一致。
+- `bunx prettier --check docs/specs/12-07T12-07-mutation-kick-wiring/worklog-1.2.md`：Code style 一致。
 
 环境记录：开工时 `bunx tsc --noEmit` 报一堆 `Cannot find module 'hono'`——本 worktree 的
 `node_modules` 是指向主仓的符号链接，链接失效；`bun install` 之后转绿（`gates:fast` 第一步
 就是它）。与本次改动无关。
 
 交付 `HEAD` 短 sha：`c583d1f`（代码提交；本行所在的 worklog 提交在它之后）。
+
+## 第 2 轮（2026-12-07，评审 FAIL 后）
+
+做了什么：`runRound` 在「只命中一份配置」时用 `outcome.scopes[0].breaking` 覆盖
+`options.breaking`；补一条「多配置 + `--only` 只命中 logo 配置」的用例；worklog 里的门禁命令
+换成完整路径。
+
+关键判断与理由：
+
+- **blocking 的成因**：`mergedScope()` 在多配置时恒给 `break: null`（这是对的：合并分不能对任何
+  单份门槛），但收窄轮只命中一份配置时 `outcome.scopes` 长度就是 1，门槛的真值就在那一条里。
+  不覆盖的话，摘要印「分数 85.50%（门槛 break 未设）」+「结论：未过」，开单正文照抄又配
+  「分数 ≥ 门槛即通过」——同一张单自相矛盾。
+- **修法只改一处**：新增 `breakingOf(fallback, outcome)`，`scopes.length === 1` 时取那一条的
+  `breaking`，否则原样用 `options.breaking`。多条时仍保持 `null`（逐份印，两数不可比），
+  单配置本来就传对，行为不变。
+- **fixture 改成能暴露 bug 的形状**：`roundOf()` 现在是「收窄轮只命中一份配置」的形状——
+  单条 `scopes` 与 `breaking` 都来自同一个 `only` 对象，不再手填两个可能自相矛盾的值。
+  新用例直接走 `runRound`：`patterns` 两份、`breaking: null`、`--only` 的候选只命中
+  `logo/b.ts`，断言 `facts.breaking === 88`、摘要印「分数：85.50%（门槛 break 88）」且不含「未设」，
+  开单结论同样带 `门槛 break 88`。这条用例在旧代码上会失败（会印「未设」）。
+
+门禁与测试结果（退出码全为 0）：
+
+- `bunx tsc --noEmit`：无输出。
+- 本轮相关单测：148 pass / 0 fail，6 files（上一条命令原样重跑）。
+- `bun run gates:fast`：1097 pass / 0 fail，85 files。
+
+交付 `HEAD` 短 sha：`f66d640`（代码提交；本行所在的 worklog 提交在它之后）。
+
+## nit
+
+- 评审第 2 条：worklog-1.2 门禁命令的省略号缩写已改成完整路径（本轮已修，不是不修）。
