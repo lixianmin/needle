@@ -18,4 +18,6 @@ export { renderRoundSummary } from "./mutation-summary.js";
 export { unattributedFailureText, unattributedFailures } from "./mutation-log-digest.js";
 export { mutationScore, tallyMutants } from "./mutation-report.js";
 export { parseArgs, reportStamp } from "./mutate-args.js";
-export { GUARD_DEFAULT_PLAN, GUARD_KILL_EXIT, GUARD_RSS_KILL_EXIT, GUARD_TIMEOUT_EXIT, guardArgv, MUTATE_TIMEOUT_MS, } from "./watchdog.js";
+// watchdog.js 全量转出：foreman 的 orch/host/{gates,guard-main}.ts 要用到这里的
+// 判定、表解析与文案（13 个符号），逐个列容易漏；它不导出任何宿主专属的东西。
+export * from "./watchdog.js";
