@@ -13,6 +13,14 @@ export interface LoadConfigOptions {
     envPrefix?: string;
     /** 必填的点分路径，如 ["auth.secret"]。 */
     required?: readonly string[];
+    /**
+     * 叠加层文件（相对 `dir`）：存在就合并进去，位置在 `app_<env>.yml` 之后、`APP_*` 覆盖之前。
+     *
+     * 用途是「真密钥不进库」：公共配置照旧写在 `common.yml` / `app_<env>.yml`（值是空串或假值），
+     * 本机那份 `secrets.local.yml` 由 `.gitignore` 挡在库外。文件不存在时**跳过，不报错**——
+     * 新克隆的仓没有它也要能起来（缺 key 由业务侧按「没配」处理）。
+     */
+    overlay?: string;
 }
 /**
  * 加载顺序：`<dir>/common.yml` → `<dir>/app_<env>.yml` → `APP_*` 环境变量 → 必填检查。

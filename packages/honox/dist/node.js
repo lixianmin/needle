@@ -15,6 +15,18 @@ function parseYamlFile(path) {
     }
     return parsed;
 }
+/** 叠加层缺失是常态（真密钥只在有它的机器上），存在才读。 */
+function parseYamlFileOptional(path) {
+    try {
+        return parseYamlFile(path);
+    }
+    catch (error) {
+        if (error.code === "ENOENT") {
+            return {};
+        }
+        throw error;
+    }
+}
 /** 通用配置缺失是常态（新项目只写环境文件），环境文件缺失则是配置错。 */
 function readCommon(path) {
     try {
@@ -56,7 +68,10 @@ export function loadConfig(options = {}) {
         throw error;
     }
     const merged = deepMerge(common, envConfig);
-    const withEnv = applyEnv(merged, options.envVars ?? process.env, options.envPrefix ?? "APP_");
+    const withOverlay = options.overlay === undefined
+        ? merged
+        : deepMerge(merged, parseYamlFileOptional(join(dir, options.overlay)));
+    const withEnv = applyEnv(withOverlay, options.envVars ?? process.env, options.envPrefix ?? "APP_");
     assertRequired(withEnv, options.required ?? []);
     return createConfig(withEnv, env);
 }

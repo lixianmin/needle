@@ -33,6 +33,34 @@ describe("loadConfig：文件与环境", () => {
     expect(config.getInt("server.web_port")).toBe(3001);
   });
 
+  test("overlay：存在就合并（盖过环境文件），不存在跳过；APP_ 仍能盖过它", () => {
+    const dir = configDir({
+      "common.yml": "llm:\n  api_key: ''\nserver:\n  web_port: 3000\n",
+      "app_dev.yml": "server:\n  web_port: 3001\n",
+      "secrets.local.yml": "llm:\n  api_key: sk-local\n",
+    });
+    const config = loadConfig({ dir, env: "dev", overlay: "secrets.local.yml", envVars: {} });
+    expect(config.getString("llm.api_key")).toBe("sk-local");
+    expect(config.getInt("server.web_port")).toBe(3001);
+
+    // 没有叠加层文件：不报错，公共配置原样生效
+    const bare = configDir({ "common.yml": "llm:\n  api_key: ''\n", "app_dev.yml": "" });
+    expect(
+      loadConfig({ dir: bare, env: "dev", overlay: "secrets.local.yml", envVars: {} }).getString(
+        "llm.api_key",
+      ),
+    ).toBe("");
+
+    // APP_ 覆盖在叠加层之后，仍能盖过它
+    const overridden = loadConfig({
+      dir,
+      env: "dev",
+      overlay: "secrets.local.yml",
+      envVars: { APP_LLM__API_KEY: "sk-env" },
+    });
+    expect(overridden.getString("llm.api_key")).toBe("sk-env");
+  });
+
   test("common.yml 可缺；app_<env>.yml 缺失报错带路径与 ENV", () => {
     const dir = configDir({ "app_dev.yml": "a: 1\n" });
     expect(loadConfig({ dir, env: "dev" }).getInt("a")).toBe(1);
