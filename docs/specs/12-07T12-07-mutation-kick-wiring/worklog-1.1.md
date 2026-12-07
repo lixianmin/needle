@@ -78,7 +78,8 @@ rebase 说明：开发期间 `main` 前进了两个提交（honox overlay + 本�
 无冲突。rebase 后 `test/build-fresh.test.ts` 的 mtime 判据报了一次 `packages/honox/dist` 比源码旧
 （重写文件带来的 mtime 变化，与本单改动无关），`bun run build:honox` 重跑后该项转绿，内容无变化。
 
-交付 `HEAD` 短 sha：见 `.delivered`（压成一条提交后写入）。
+交付 `HEAD` 短 sha：`3014889`（当时压成一条提交后的 HEAD；第 4 轮评审指出这里写成「见
+`.delivered`」而交付里没有该文件，已改成实际 sha）。
 
 ## 第 2 轮（2026-12-07）
 
@@ -96,7 +97,7 @@ rebase 说明：开发期间 `main` 前进了两个提交（honox overlay + 本�
 | `bun run version:sync` | 0      | 更新 5 个包，全部 `0.3.100`               |
 | `bun run gates:fast`   | 0      | 1089 pass / 0 fail，2474 expect，85 files |
 
-交付 `HEAD` 短 sha：见 `.delivered`。
+交付 `HEAD` 短 sha：`3014889`（同上：第 4 轮把「见 `.delivered`」改成实际 sha）。
 
 ## 第 3 轮（2026-12-07）
 
@@ -134,4 +135,53 @@ rebase 说明：开发期间 `main` 前进了两个提交（honox overlay + 本�
 | `bun run gates:fast`                                                              | 0      | 1089 pass / 0 fail，2474 expect，85 files |
 | `bun run test packages/mutate test/mutate-host.test.ts test/version-lock.test.ts` | 0      | 365 pass / 0 fail，756 expect，20 files   |
 
-交付 `HEAD` 短 sha：`3014889`（worklog 并进同一提交，sha 不变）。
+交付 `HEAD` 短 sha：`60bc366`（第 3 轮把 worklog 并进同一提交，sha 从 `3014889` 变为 `60bc366`；
+这里先前误写 `3014889`，第 4 轮改正）。
+
+## 第 4 轮（2026-12-07，评审 FAIL 后修 blocking + nit）
+
+做了什么：修掉 blocking（`--only` 分支丢 `force`）与三条低成本 nit（`mutation-diff.ts` 头注释、
+`incrementalFile` 撞车按解析后的路径比、worklog 两处「见 `.delivered`」改成实际 sha），各配一条用例。
+
+关键判断与理由：
+
+- **blocking 选「带上 force」而不是「拒掉 `--only` + `--force`」**：`--only` 是单文件短跑，最常见的用法
+  正是「只改了测试文件、要重跑这一个文件」，这时最需要的就是不命中增量缓存；拒掉会把开关从最有用
+  的场景里拿走，还要改掉 `test/mutate-args.test.ts` 里已有的期望。改动是 `mutateMain` 的 `--only`
+  分支多传一个 `force`，`parseArgs` 不动。
+- **`incrementalFile` 撞车按 `resolve(root, file)` 比**：`./reports/inc.json` 与 `reports/inc.json`
+  是同一个文件，按原文比会放过它，等于留了第二条静默串缓存的路。报错文案仍打配置里写的原文，
+  点名的还是人写的那串字符，不改。
+- **defer 那条（多配置下非主配置的 `reportPath` / `logPath` / `pruneStrykerLogs` 判据）本轮没动**：
+  评审已把它交给后续单（2.1 加三份配置后才会真的触发），worklog 第 3 轮那条记录保留。
+- **版本号没动**：已是 `0.3.100`，本 change 只 +1 一次。
+
+门禁与测试结果：
+
+| 命令                                                                  | 退出码 | 结果                                         |
+| --------------------------------------------------------------------- | ------ | -------------------------------------------- |
+| `bun run test packages/mutate/test/lock-run.test.ts …stryker-configs` | 0      | 58 pass / 0 fail，131 expect，2 files        |
+| `bun run test packages/mutate test/mutate-host.test.ts`               | 0      | 364 pass / 0 fail，747 expect，19 files      |
+| `bun run build:mutate`                                                | 0      | `dist` 重编译（`mutation-diff.*`、`run.js`） |
+| `bunx tsc --noEmit`                                                   | 0      | 无输出                                       |
+| `bun run gates:fast`                                                  | 0      | 1091 pass / 0 fail，85 files                 |
+| `bunx prettier --check …/worklog-1.1.md`                              | 0      | Code style 一致                              |
+
+环境记录：`bun run build:mutate` 之后 `bunx tsc --noEmit` 一度报 `Cannot find module '@needle/mutate'`——
+本 worktree 的 `node_modules` 是指向主仓 `node_modules` 的符号链接，里面 `@needle/*` 的链接还指着
+已被清掉的评审树（`review-trees/…--1.1-60bc3669`）。`bun install` 重建链接后转绿，与本单改动无关。
+
+交付 `HEAD` 短 sha：见 `.delivered`（新提交的 HEAD）。
+
+## nit
+
+评审 `### nit` 里本轮不修的两条，登记在此（不修、不登账）：
+
+- **nit（评审第 5 条）**：`run.ts` 的 diff 车道并集带 `!` 排除项时，一份配置的排除会误伤另一份
+  配置的范围。今天两份配置的范围不重叠，不触发；真要修得把「并集求交」换成「按配置各自求交再合并」，
+  属于车道语义改动，不在本轮低成本范围内。
+- **nit（评审第 7 条）**：`prepareExampleDeps` 的「装不上就抛」与真正调 `bun install` 那条路径没有用例
+  （现有两条只测「没 lockfile」「已装过」）。补它要跑真的包管理器或把 spawn 抽成可注入的口子，
+  前者进测试套件太慢，后者是接口改动，留给后续单。
+- 已修的三条（评审第 3、4、6 条）见上一节：`mutation-diff.ts` 头注释、`incrementalFile` 归一化比较、
+  worklog 里两处「见 `.delivered`」改成实际 sha。

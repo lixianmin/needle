@@ -162,14 +162,17 @@ export function readStrykerConfigs(root: string): StrykerConfig[] {
       continue;
     }
 
-    const other = owners.get(config.incrementalFile);
+    // 按解析后的绝对路径比：`./reports/inc.json` 与 `reports/inc.json` 是同一个文件，
+    // 按原文比会放过它，等于把「静默串缓存」留给 stryker 的缺省增量文件之外的第二条路。
+    const key = resolve(root, config.incrementalFile);
+    const other = owners.get(key);
     if (other !== undefined) {
       throw new Error(
         `incrementalFile 撞车：${other} 与 ${config.file} 都写 ${config.incrementalFile}`,
       );
     }
 
-    owners.set(config.incrementalFile, config.file);
+    owners.set(key, config.file);
   }
 
   return configs;
@@ -625,7 +628,14 @@ export async function mutateMain(host: Host, deps: MutateDeps = {}): Promise<num
     }
 
     if (args.only !== undefined) {
-      return run({ root, reportDir, only: args.only });
+      // `--force` 必须跟着走：丢掉它的话 `--only x.ts --force` 照旧命中增量缓存，
+      // 只改测试文件时吐回上一轮的分数（正是这个开关存在的理由）。
+      return run({
+        root,
+        reportDir,
+        only: args.only,
+        ...(args.force === true ? { force: true } : {}),
+      });
     }
 
     const owner = leaseOwnerNow(process.pid, now());

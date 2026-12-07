@@ -46,6 +46,7 @@ import {
   spawnFailure,
   summarize,
 } from "../src/run.js";
+import type { MutationRun } from "../src/run.js";
 
 const HEAD = "a".repeat(40);
 
@@ -657,6 +658,24 @@ describe("mutateMain 的其余分支", () => {
     const code = await mutateMain(hostOf(), { argv: ["--wait"], write: () => undefined });
 
     expect(code).toBe(1);
+  });
+
+  test("--only 带上 --force：force 传到 run（不命中增量缓存）、不拿锁", async () => {
+    const runs: MutationRun[] = [];
+    const code = await mutateMain(hostOf(), {
+      argv: ["--only", "core/a.ts", "--force"],
+      run: (options) => {
+        runs.push(options);
+
+        return 0;
+      },
+      write: () => undefined,
+    });
+
+    expect(code).toBe(0);
+    expect(runs.map((options) => ({ only: options.only, force: options.force }))).toStrictEqual([
+      { only: "core/a.ts", force: true },
+    ]);
   });
 
   test("全量：拿到锁 → 跑 → 释放，退出码跟着 run 走", async () => {

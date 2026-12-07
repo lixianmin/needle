@@ -126,6 +126,23 @@ describe("strykerConfigFiles 与 readStrykerConfigs", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  test("同一个 incrementalFile 写成不同字面（.\/reports/ vs reports/）：也算撞车", () => {
+    const dir = tempRoot();
+    writeConfig(dir, "stryker.conf.json", {
+      mutate: ["core/**/*.ts"],
+      incremental: true,
+      incrementalFile: "./reports/inc.json",
+    });
+    writeConfig(dir, "stryker.logo.conf.json", {
+      mutate: ["logo/**/*.ts"],
+      incremental: true,
+      incrementalFile: "reports/inc.json",
+    });
+
+    expect(() => readStrykerConfigs(dir)).toThrow(/incrementalFile 撞车/u);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   test("每份配置独立的 incrementalFile：通过", () => {
     const dir = tempRoot();
     writeConfig(dir, "stryker.conf.json", {
