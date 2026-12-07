@@ -14,6 +14,7 @@ import { acquireMutationLease, leaseBusyLine, leaseLogPath, leaseOwnerNow, lease
 import { parseArgs, reportStamp, strykerArgs } from "./mutate-args.js";
 import { readDigest, unattributedFailureText, unattributedFailures, } from "./mutation-log-digest.js";
 import { runScoped } from "./diff.js";
+import { selectScopedFiles } from "./mutation-diff.js";
 import { mutationScore, noCoverageFileNames, survivedCounts, survivedFileNames, survivedLines, survivedLocations, tallyMutants, verdictOf, verdictText, } from "./mutation-report.js";
 import {} from "./mutation-tally.js";
 import { GUARD_DEFAULT_PLAN, guardArgv } from "./watchdog.js";
@@ -26,8 +27,13 @@ const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 export const REPORTS_DIR = "reports";
 /** stryker 自己的输出（stdout + stderr）：失败的真因只在这里。 */
 export const STRYKER_LOG_NAME = "stryker.log";
-export function readStrykerConfig(root) {
-    const text = readFileSync(join(root, "stryker.conf.json"), "utf8");
+/** 缺省配置文件名：`--only` 短跑与非多配置场景仍以它为准。 */
+export const DEFAULT_CONFIG_FILE = "stryker.conf.json";
+/** 根目录下认作 stryker 配置的文件名形状。 */
+const CONFIG_FILE_PATTERN = /^stryker.*\.conf\.json$/u;
+/** 读一份配置。`file` 缺省是 `stryker.conf.json`（多配置时由 {@link readStrykerConfigs} 逐个给）。 */
+export function readStrykerConfig(root, file = DEFAULT_CONFIG_FILE) {
+    const text = readFileSync(join(root, file), "utf8");
     const parsed = JSON.parse(text);
     const breaking = parsed.thresholds?.break;
     const fileName = parsed.jsonReporter?.fileName;
@@ -36,13 +42,85 @@ export function readStrykerConfig(root) {
         mutate.length === 0 ||
         !mutate.every((item) => typeof item === "string")) {
         // 空范围会把 diff 车道的空交集念成「没有改动」，与「配置读坏了」分不开。
-        throw new Error("stryker.conf.json 的 mutate 必须是非空字符串数组");
+        throw new Error(`${file} 的 mutate 必须是非空字符串数组`);
+    }
+    const incrementalFile = typeof parsed.incrementalFile === "string" ? parsed.incrementalFile : null;
+    if (parsed.incremental === true && incrementalFile === null) {
+        // 多份配置共用 stryker 的缺省增量文件，缓存会互相覆盖；silent 命中错缓存比不增量更糟。
+        throw new Error(`${file}：incremental 为 true 时必须写 incrementalFile`);
     }
     return {
+        file,
         break: typeof breaking === "number" ? breaking : null,
         reportFile: typeof fileName === "string" ? fileName : "reports/mutation/mutation.json",
         mutate: mutate,
+        inPlace: parsed.inPlace === true,
+        incrementalFile,
     };
+}
+/** 根目录的配置文件清单（字典序，`stryker.conf.json` 排在前面）。一份都没有就抛。 */
+export function strykerConfigFiles(root) {
+    const files = readdirSync(root)
+        .filter((name) => CONFIG_FILE_PATTERN.test(name))
+        .sort();
+    if (files.length === 0) {
+        throw new Error(`根目录没有 stryker*.conf.json：${root}`);
+    }
+    return files;
+}
+/**
+ * 读根目录的全部配置：多配置逐个跑（spec `12-07T12-07-mutation-kick-wiring` A.2）。
+ *
+ * 两份配置指向同一个 `incrementalFile` 时抛错：那是静默串缓存的唯一来源，读到就该当场拒。
+ */
+export function readStrykerConfigs(root) {
+    const configs = strykerConfigFiles(root).map((file) => readStrykerConfig(root, file));
+    const owners = new Map();
+    for (const config of configs) {
+        if (config.incrementalFile === null) {
+            continue;
+        }
+        // 按解析后的绝对路径比：`./reports/inc.json` 与 `reports/inc.json` 是同一个文件，
+        // 按原文比会放过它，等于把「静默串缓存」留给 stryker 的缺省增量文件之外的第二条路。
+        const key = resolve(root, config.incrementalFile);
+        const other = owners.get(key);
+        if (other !== undefined) {
+            throw new Error(`incrementalFile 撞车：${other} 与 ${config.file} 都写 ${config.incrementalFile}`);
+        }
+        owners.set(key, config.file);
+    }
+    return configs;
+}
+/**
+ * 多配置合并出的范围：`mutate` 取并集，`break` 只在单配置时给出。
+ *
+ * 多配置时合并分是各配置分桶相加，与任何一份配置的门槛都不可比：honox 93.7 / logo 85.5
+ * 这种「一份过一份不过」正是反例，印「93% 对门槛 85.5」会让读者把真单当工具故障关掉。
+ * 判定看每份配置自己的退出码，摘要与开单逐份印（{@link ScopeScore}）。
+ */
+export function mergedScope(configs) {
+    const only = configs.length === 1 ? configs[0] : undefined;
+    return {
+        break: only === undefined ? null : only.break,
+        mutate: [...new Set(configs.flatMap((config) => config.mutate))],
+    };
+}
+/** 配置名中间那段：`stryker.conf.json` → `""`，`stryker.logo.conf.json` → `"logo"`。 */
+function configSuffix(file) {
+    return file.replace(/^stryker/u, "").replace(/\.conf\.json$/u, "").replace(/^\./u, "");
+}
+/**
+ * 该配置的报告落点名：主配置仍是 `mutation.json`（kick 的 `reports/<时刻>/mutation.json` 不变），
+ * 其余配置带后缀，多份报告在同一目录里互不覆盖。
+ */
+export function reportNameOf(file) {
+    const suffix = configSuffix(file);
+    return suffix === "" ? "mutation.json" : `mutation.${suffix}.json`;
+}
+/** 该配置的 stryker 日志名：与报告同一套后缀，多配置的现场各留一份。 */
+export function strykerLogNameOf(file) {
+    const suffix = configSuffix(file);
+    return suffix === "" ? STRYKER_LOG_NAME : `stryker.${suffix}.log`;
 }
 /** `spawnSync` 自身失败的一句话（没失败回 `null`）。 */
 export function spawnFailure(spawned) {
@@ -92,9 +170,11 @@ export function packagedGuard() {
     return fileURLToPath(new URL("./guard.ts", import.meta.url));
 }
 /** stryker 日志的落点：与报告同一个 `reports/<时刻>/`。 */
-export function strykerLogPath(reportDir) {
-    return join(reportDir, STRYKER_LOG_NAME);
+export function strykerLogPath(reportDir, name = STRYKER_LOG_NAME) {
+    return join(reportDir, name);
 }
+/** 旧轮次的 stryker 日志（`stryker.log` 与多配置的 `stryker.<后缀>.log`）。 */
+const LOG_FILE_PATTERN = /^stryker.*\.log$/u;
 /**
  * 清掉旧的 stryker 日志（只清成功轮次）：成功留最近 5 份，失败全留。
  *
@@ -113,7 +193,18 @@ export function pruneStrykerLogs(reportsDir, keepDir) {
     }
     const succeeded = names.filter((name) => existsSync(join(reportsDir, name, "mutation.json")));
     for (const name of newestToPrune(succeeded, { keepFile: keepDir })) {
-        rmSync(join(reportsDir, name, STRYKER_LOG_NAME), { force: true });
+        for (const file of strykerLogsIn(join(reportsDir, name))) {
+            rmSync(join(reportsDir, name, file), { force: true });
+        }
+    }
+}
+/** 一个轮次目录里的 stryker 日志清单；目录读不出来就当没有。 */
+function strykerLogsIn(dir) {
+    try {
+        return readdirSync(dir).filter((name) => LOG_FILE_PATTERN.test(name));
+    }
+    catch {
+        return [];
     }
 }
 /** 把报告与分数打出来，返回退出码（低于 break 即 1）。 */
@@ -131,16 +222,108 @@ export function summarize(tally, breaking, reportPath) {
     ].join("\n"));
     return verdictOf(tally, breaking);
 }
-/** 跑一轮变异并返回结构化结论（kick 用它渲染摘要）；没有报告时 `tally = null`。 */
+/** 该配置要吃下的文件：`only` 逗号列表按本配置的 `mutate` 范围过滤。 */
+export function scopedFilesOf(config, only) {
+    return only
+        .split(",")
+        .filter((file) => file !== "" && selectScopedFiles([file], config.mutate).length > 0);
+}
+/**
+ * 这一轮要跑的配置：多配置逐个跑；给了 `only` 就只留给命中自己范围的那几份。
+ *
+ * `only` 一份配置都不命中就抛：静默当「跑完了」会把一次拼错的路径念成一次通过。
+ */
+export function configTargetsOf(run) {
+    const only = run.only;
+    const configs = readStrykerConfigs(run.root);
+    if (only === undefined) {
+        return configs.map((config) => ({ config }));
+    }
+    const targets = configs.flatMap((config) => {
+        const files = scopedFilesOf(config, only);
+        return files.length === 0 ? [] : [{ config, only: files.join(",") }];
+    });
+    if (targets.length === 0) {
+        throw new Error(`--only 的文件不在任何 stryker 配置的 mutate 范围里：${only}`);
+    }
+    return targets;
+}
+/** 多份配置的分数筒相加：分的口径不变，一个文件只会落在一份配置里。 */
+function sumTally(tallies) {
+    return tallies.reduce((sum, tally) => ({
+        killed: sum.killed + tally.killed,
+        timeout: sum.timeout + tally.timeout,
+        survived: sum.survived + tally.survived,
+        noCoverage: sum.noCoverage + tally.noCoverage,
+        runtimeError: sum.runtimeError + tally.runtimeError,
+        compileError: sum.compileError + tally.compileError,
+    }), { killed: 0, timeout: 0, survived: 0, noCoverage: 0, runtimeError: 0, compileError: 0 });
+}
+/**
+ * 多配置的结论合并成一份：退出码取最差的，桶相加，存活清单取并集。
+ *
+ * 合并分是分桶相加，与任何一份配置的门槛都不可比：`scopes` 留着每份自己的分数与门槛，
+ * 判定的真源是各配置自己的退出码。任一份没跑成（`tally = null`）时合并后也是 `null`。
+ */
+function mergeOutcomes(outcomes) {
+    const [primary, ...rest] = outcomes;
+    if (primary === undefined) {
+        throw new Error("没有要跑的 stryker 配置");
+    }
+    if (rest.length === 0) {
+        return primary;
+    }
+    const all = outcomes;
+    const ran = all.filter((outcome) => outcome.tally !== null);
+    const tallies = ran.flatMap((outcome) => (outcome.tally === null ? [] : [outcome.tally]));
+    const tally = ran.length === all.length ? sumTally(tallies) : null;
+    const survivedLocations = Object.assign({}, ...ran.map((outcome) => outcome.survivedLocations));
+    const survivedCounts = {};
+    for (const outcome of ran) {
+        for (const [file, count] of Object.entries(outcome.survivedCounts)) {
+            survivedCounts[file] = (survivedCounts[file] ?? 0) + count;
+        }
+    }
+    const spawnErrors = [
+        ...new Set(all.flatMap((outcome) => (outcome.spawnError === null ? [] : [outcome.spawnError]))),
+    ];
+    const digest = all.find((outcome) => outcome.failureDigest !== undefined)?.failureDigest;
+    const unattributed = all.reduce((sum, outcome) => sum + (outcome.unattributedFailures ?? 0), 0);
+    return {
+        code: Math.max(...all.map((outcome) => outcome.code)),
+        scopes: all.flatMap((outcome) => outcome.scopes),
+        tally,
+        score: tally === null ? null : mutationScore(tally),
+        survivedFiles: [...new Set(ran.flatMap((outcome) => outcome.survivedFiles))],
+        survivedLocations,
+        survivedCounts,
+        noCoverageFiles: [...new Set(ran.flatMap((outcome) => outcome.noCoverageFiles))],
+        reportPath: primary.reportPath,
+        logPath: primary.logPath,
+        spawnError: spawnErrors.length === 0 ? null : spawnErrors.join("；"),
+        ...(digest === undefined ? {} : { failureDigest: digest }),
+        ...(unattributed === 0 ? {} : { unattributedFailures: unattributed }),
+    };
+}
+/** 跑一轮变异（多配置逐个跑）并返回结构化结论；没有报告的那份配置会让 `tally = null`。 */
 export function runMutationOutcome(run, guardScript) {
-    const config = readStrykerConfig(run.root);
+    return mergeOutcomes(configTargetsOf(run).map((target) => runConfig(run, target, guardScript)));
+}
+/** 跑一份配置：报告按配置名落盘，日志同理，多份之间互不覆盖。 */
+function runConfig(run, target, guardScript) {
+    const { config } = target;
     const reportFile = resolve(run.root, config.reportFile);
     const reportDir = resolve(run.root, run.reportDir);
-    const reportPath = join(reportDir, "mutation.json");
-    const logPath = strykerLogPath(reportDir);
+    const reportPath = join(reportDir, reportNameOf(config.file));
+    const logPath = strykerLogPath(reportDir, strykerLogNameOf(config.file));
     // 上一轮的报告必须删掉：否则这一轮 stryker 起不来时，会把旧分数当成新结论念出来。
     rmSync(reportFile, { force: true });
-    const spawned = (run.stryker ?? ((root, args) => runStryker(root, args, guardScript)))(run.root, strykerArgs(run));
+    const spawned = (run.stryker ?? ((root, args) => runStryker(root, args, guardScript)))(run.root, strykerArgs({
+        configFile: config.file,
+        inPlace: config.inPlace,
+        ...(run.force === true ? { force: true } : {}),
+        ...(target.only === undefined ? {} : { only: target.only }),
+    }));
     mkdirSync(reportDir, { recursive: true });
     const spawnTail = spawned.spawnError === null ? "" : `\n${spawned.spawnError}\n`;
     writeFileSync(logPath, `${spawned.stdout}${spawned.stderr}${spawnTail}`);
@@ -153,13 +336,14 @@ export function runMutationOutcome(run, guardScript) {
         const failureDigest = readDigest(logPath);
         const digestHead = failureDigest?.split("\n")[0];
         if (spawned.spawnError === null) {
-            process.stderr.write(`✗ stryker 没有产出报告（退出码 ${String(spawned.status)}）：日志 ${logPath}\n`);
+            process.stderr.write(`✗ ${config.file} 没有产出报告（退出码 ${String(spawned.status)}）：日志 ${logPath}\n`);
             if (digestHead !== undefined) {
                 process.stderr.write(`  ${digestHead}\n`);
             }
         }
         return {
             code: 1,
+            scopes: [{ file: config.file, score: null, breaking: config.break, code: 1 }],
             tally: null,
             score: null,
             survivedFiles: [],
@@ -188,10 +372,13 @@ export function runMutationOutcome(run, guardScript) {
     }
     // 成功才清：失败那一轮刚写的日志是现场，一份都不删。
     pruneStrykerLogs(dirname(reportDir), basename(reportDir));
+    const code = summarize(tally, config.break, reportPath);
+    const score = mutationScore(tally);
     return {
-        code: summarize(tally, config.break, reportPath),
+        code,
+        scopes: [{ file: config.file, score, breaking: config.break, code }],
         tally,
-        score: mutationScore(tally),
+        score,
         survivedFiles: survivedFileNames(report),
         survivedLocations: survivedLocations(report),
         survivedCounts: survivedCounts(report),
@@ -221,12 +408,22 @@ export async function mutateMain(host, deps = {}) {
     try {
         const args = parseArgs(deps.argv ?? process.argv.slice(2));
         const reportDir = args.reportDir ?? join(REPORTS_DIR, reportStamp(now()));
+        // 多配置循环前的准备（示例 app 的依赖，见 host.prepareTree）：装不上就当场失败。
+        host.prepareTree?.(root);
         if (args.diff !== undefined) {
-            const { mutate } = readStrykerConfig(root);
+            // 多配置：范围取所有配置的并集（spec A.3），具体哪份配置吃哪些文件由 `configTargetsOf` 分。
+            const { mutate } = mergedScope(readStrykerConfigs(root));
             return runScoped(host, { base: args.diff.base, patterns: mutate, reportDir, run });
         }
         if (args.only !== undefined) {
-            return run({ root, reportDir, only: args.only });
+            // `--force` 必须跟着走：丢掉它的话 `--only x.ts --force` 照旧命中增量缓存，
+            // 只改测试文件时吐回上一轮的分数（正是这个开关存在的理由）。
+            return run({
+                root,
+                reportDir,
+                only: args.only,
+                ...(args.force === true ? { force: true } : {}),
+            });
         }
         const owner = leaseOwnerNow(process.pid, now());
         const lock = await acquireMutationLease(host, owner, { port: deps.leasePort });
@@ -244,7 +441,11 @@ export async function mutateMain(host, deps = {}) {
             logPath: leaseLogPath(host),
         });
         try {
-            return run({ root, reportDir });
+            return run({
+                root,
+                reportDir,
+                ...(args.force === true ? { force: true } : {}),
+            });
         }
         finally {
             await stopHeartbeat();

@@ -38,7 +38,7 @@ import {
 } from "./mutation-summary.js";
 import { ticketFactsOf } from "./mutation-ticket.js";
 import { reportStamp } from "./mutate-args.js";
-import { type MutationOutcome, readStrykerConfig, runMutationOutcome } from "./run.js";
+import { type MutationOutcome, mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { selectScopedFiles } from "./mutation-diff.js";
 import { openTicket, type TicketPorts, ticketPorts } from "./tickets.js";
 import { unattributedFailureText } from "./mutation-log-digest.js";
@@ -205,6 +205,17 @@ async function pushBase(options: RoundOptions, head: string): Promise<BasePush> 
   return { pushed: true, failure: null };
 }
 
+/**
+ * 这一轮的门槛：收窄轮只命中一份配置时 `mergedScope()` 给的是 `null`（多配置恒为 null），
+ * 门槛的真值就在那条 scope 里——不覆盖的话摘要与开单会印「门槛 break 未设」+「未过」，自相矛盾。
+ */
+function breakingOf(fallback: number | null, outcome: MutationOutcome | null): number | null {
+  const scopes = outcome?.scopes ?? [];
+  const only = scopes.length === 1 ? scopes[0] : undefined;
+
+  return only === undefined ? fallback : only.breaking;
+}
+
 /** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
 export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
   const head = options.host.git.head(options.host.root);
@@ -294,7 +305,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
 
   try {
     options.host.prepareTree?.(options.host.root);
-    // 收窄轮就是 diff 车道：口径一起走 `--ignoreStatic`，否则分数不可比；退化全量时不带。
+    // 收窄轮就是 diff 车道：只是标记，不再拼 `--ignoreStatic`（与 command runner 冲突）。
     outcome = options.mutate({
       root: options.host.root,
       reportDir: join(options.host.root, "reports", stamp),
@@ -334,6 +345,8 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
       failureDigest: outcome?.failureDigest,
       ...(unattributed === undefined ? {} : { unattributedFailures: unattributed }),
       score: outcome?.score ?? null,
+      ...(outcome === null ? {} : { scopes: outcome.scopes }),
+      breaking: breakingOf(options.breaking, outcome),
       tally: outcome?.tally ?? null,
       survivedFiles: outcome?.survivedFiles ?? [],
       survivedLocations: outcome?.survivedLocations ?? {},
@@ -501,7 +514,8 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   let stage = "读 stryker.conf.json";
 
   try {
-    const config = readStrykerConfig(root);
+    // 多配置：候选范围取所有配置的并集；门槛不合并（合并分与单份门槛不可比，摘要逐份印）。
+    const config = mergedScope(readStrykerConfigs(root));
     stage = "装配（worktree / 开单口）";
     const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);
 

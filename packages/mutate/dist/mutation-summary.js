@@ -54,18 +54,36 @@ function baseLine(facts) {
 function scoreLine(facts) {
     if (facts.error !== null) {
         const digestHead = facts.failureDigest?.split("\n")[0];
-        return digestHead === undefined
-            ? `- 分数：没跑成（${facts.error}）`
-            : `- 分数：没跑成（${facts.error}：${digestHead}）`;
+        return [
+            digestHead === undefined
+                ? `- 分数：没跑成（${facts.error}）`
+                : `- 分数：没跑成（${facts.error}：${digestHead}）`,
+        ];
+    }
+    const scopes = facts.scopes ?? [];
+    if (scopes.length > 1) {
+        return scopes.map((scope) => `- 分数：${scopeScoreText(scope)}`);
     }
     if (facts.score === null) {
-        return `- 分数：未跑（${facts.reason ?? "没有跑"}）`;
+        return [`- 分数：未跑（${facts.reason ?? "没有跑"}）`];
     }
     if (Number.isNaN(facts.score)) {
-        return "- 分数：n/a";
+        return ["- 分数：n/a"];
     }
     const threshold = facts.breaking === null ? "未设" : String(facts.breaking);
-    return `- 分数：${facts.score.toFixed(2)}%（门槛 break ${threshold}）`;
+    return [`- 分数：${facts.score.toFixed(2)}%（门槛 break ${threshold}）`];
+}
+/**
+ * 一份配置自己的分数行：`<配置名> 分数 X / 门槛 break Y / 结论`。
+ *
+ * 合并分是各配置分桶相加，不能对任何一份配置的门槛：多配置时摘要与开单只印这行。
+ * 结论看这份配置自己的退出码（`code`），不看合并分。
+ */
+export function scopeScoreText(scope) {
+    const score = scope.score === null || Number.isNaN(scope.score) ? "n/a" : `${scope.score.toFixed(2)}%`;
+    const breaking = scope.breaking === null ? "未设" : String(scope.breaking);
+    const verdict = scope.code === 0 ? "通过" : "未过";
+    return `${scope.file} 分数 ${score} / 门槛 break ${breaking} / ${verdict}`;
 }
 function tallyLine(tally) {
     return (`- killed ${String(tally.killed)} / timeout ${String(tally.timeout)} / ` +
@@ -86,7 +104,7 @@ function render(facts, candidateLimit, survivedLimit) {
     if (hiddenCandidates > 0) {
         lines.push(`  - …还有 ${String(hiddenCandidates)} 个（见报告）`);
     }
-    lines.push(scoreLine(facts));
+    lines.push(...scoreLine(facts));
     if (facts.tally !== null) {
         lines.push(tallyLine(facts.tally));
     }

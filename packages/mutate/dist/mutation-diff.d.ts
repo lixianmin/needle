@@ -2,8 +2,9 @@
  * `mutate:diff` 车道的**纯判定**：改动集合与 `mutate` 范围的交集、回执的文本。
  *
  * 从 `scripts/mutate-diff.ts` 切进 `orch/core/`（台账 `t-m5hym13w`）：`scripts/**` 不在
- * `stryker.conf.json` 的 `mutate` 范围里，留在那里就永远没有分数。跑 git、拿锁、跑 stryker 仍在
- * `scripts/mutate-diff.ts`（装配与 IO 不进 `orch/core`）。
+ * `stryker.conf.json` 的 `mutate` 范围里，留在那里就永远没有分数。跑 git、拿锁、跑 stryker 现在在
+ * 包内的 `src/run.ts` / `src/diff.ts`（装配与 IO 不进 `orch/core`），那份 `scripts/mutate-diff.ts`
+ * 已随 `12-07T12-07-mutation-kick-wiring` A.4 删除。
  */
 /**
  * 改动集合与 stryker `mutate` 范围的交集。

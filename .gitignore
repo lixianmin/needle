@@ -155,5 +155,8 @@ vite.config.ts.timestamp-*
 .stryker/
 reports/
 
+# 变异看护的链路日志（`scripts/mutate-host.ts` 的 log 口子写这里）
+.worktree/
+
 # 生成器测试的临时产物（崩在中间时别让它进仓库、也别进 tsc）
 test/.tmp-gen/

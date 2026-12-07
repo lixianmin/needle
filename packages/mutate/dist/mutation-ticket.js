@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { markerOf } from "./change-id.js";
 import { DRYRUN_DISCIPLINE } from "./mutation-discipline.js";
+import { scopeScoreText } from "./mutation-summary.js";
 import { isoIn8Timezone } from "./time.js";
 /** sha 只显示前 12 位：与摘要同一口径，够定位。 */
 const SHA_HEAD = 12;
@@ -56,6 +57,7 @@ export function ticketFactsOf(facts) {
         head: facts.head,
         score: facts.score,
         breaking: facts.breaking,
+        ...(facts.scopes === undefined ? {} : { scopes: facts.scopes }),
         survivedFiles: facts.survivedFiles,
         survivedLocations: facts.survivedLocations,
         survivedCounts: facts.survivedCounts,
@@ -116,14 +118,40 @@ export function ticketPriorityOf(facts) {
 function reachedText(facts) {
     return facts.base === null ? "（无）" : shortSha(facts.base);
 }
+/** 多配置的逐份结论；单配置（或没有）就是空数组，渲染走原来的单行。 */
+function multiScopesOf(facts) {
+    const scopes = facts.scopes ?? [];
+    return scopes.length > 1 ? scopes : [];
+}
+/** 逐份结论的行（spec / 台账正文共用）：`  - <配置名> 分数 X / 门槛 break Y / 结论`。 */
+function scopeLinesOf(scopes) {
+    return scopes.map((scope) => `  - ${scopeScoreText(scope)}`);
+}
 /** 分数与门槛；没跑成那一支只说原因，不印一个假分数。 */
 function scoreLine(facts) {
     if (facts.verdict === "error") {
         return `没跑成（${facts.error ?? "原因未知"}）`;
     }
+    const scopes = multiScopesOf(facts);
+    if (scopes.length > 0) {
+        return `逐配置：${scopes.map((scope) => scopeScoreText(scope)).join("；")}`;
+    }
     const score = facts.score === null || Number.isNaN(facts.score) ? "n/a" : `${facts.score.toFixed(2)}%`;
     const breaking = facts.breaking === null ? "未设" : String(facts.breaking);
     return `${score}（门槛 break ${breaking}）`;
+}
+/**
+ * 标题里点名的未过配置上限：标题是一行摘要，全量清单在 spec / 台账正文里。
+ *
+ * 多配置的合并分不能对单份门槛（honox 93.7 / logo 85.5 就是一份过一份不过），
+ * 所以标题只说「几份未过」与它们的名字，不给一个会被误读成工具故障的合并分。
+ */
+const FAILED_SCOPE_HEAD = 3;
+function failedScopesOf(scopes) {
+    const failed = scopes.filter((scope) => scope.code !== 0).map((scope) => scope.file);
+    const named = failed.slice(0, FAILED_SCOPE_HEAD).join("、");
+    const more = failed.length > FAILED_SCOPE_HEAD ? ` 等 ${String(failed.length)} 份` : "";
+    return `${String(failed.length)} 份未过（${named}${more}）`;
 }
 /** 一句话结论：标题、spec 一级标题、通知的首句都用它，三处不会漂。 */
 export function conclusionOf(facts) {
@@ -131,6 +159,10 @@ export function conclusionOf(facts) {
         // 没跑成时没有任何存活数据：缀上「存活 0 个文件」会被读成「这一轮没存活突变体」，
         // 于是干跑失败被当作覆盖债处置（台账 `t-p4gpswbx` 就是这么被开出来又取消的）。
         return truncate(facts.error ?? "原因未知", ERROR_REASON_HEAD);
+    }
+    const scopes = multiScopesOf(facts);
+    if (scopes.length > 0) {
+        return `分数逐配置：${failedScopesOf(scopes)}，${survivalOf(facts)}`;
     }
     return `分数 ${scoreLine(facts)}，${survivalOf(facts)}`;
 }
@@ -156,10 +188,14 @@ function survivalOf(facts) {
     const shape = files === 1 ? "该文件内" : "合计";
     return `存活文件 ${String(files)} 个（${shape} ${String(mutants)} 个突变体存活）`;
 }
-/** 台账正文的分数行：没跑成且有 digest 时把真因整段接在原因后面（标题仍用一句话原因）。 */
+/** 台账正文的分数行：多配置逐份印（合并分与单份门槛不可比）。没跑成且有 digest 时把真因接在后面。 */
 function bodyScoreLine(facts) {
     if (facts.verdict === "error" && facts.failureDigest !== undefined) {
         return `没跑成（${facts.error ?? "原因未知"}\n${facts.failureDigest}）`;
+    }
+    const scopes = multiScopesOf(facts);
+    if (scopes.length > 0) {
+        return `逐配置\n${scopeLinesOf(scopes).join("\n")}`;
     }
     return scoreLine(facts);
 }
@@ -315,6 +351,24 @@ function taskLines(facts) {
             : `- [ ] ${TICKET_TASK_REF}.1 补覆盖：本轮没有存活突变体，分数低于门槛来自 noCoverage`,
     ];
 }
+/** spec 的分数行：多配置逐份印，单配置仍是原来的一行。 */
+function specScoreLines(facts) {
+    const scopes = multiScopesOf(facts);
+    if (scopes.length === 0) {
+        return [`- 分数：${scoreLine(facts)}`];
+    }
+    return ["- 分数：逐配置", ...scopeLinesOf(scopes)];
+}
+/**
+ * 判定口径：多配置按每份自己的门槛判（合并分与任何单份门槛都不可比）。
+ *
+ * 单配置那句写死「分数 ≥ 门槛即通过」是对的；多配置沿用会与「合并分 + 未过」自相矛盾。
+ */
+function verdictRuleLines(facts) {
+    return multiScopesOf(facts).length === 0
+        ? ["- 分数 ≥ 门槛 break 即通过；低于门槛或没跑成才开这张单。"]
+        : ["- 每份配置按自己的门槛 break 判定：任一份低于门槛、或没跑成就开这张单。"];
+}
 /** spec.md：本轮事实 + 存活清单 + 复现命令 + 判定口径。 */
 export function specTextOf(input) {
     const { facts, id, now } = input;
@@ -326,7 +380,7 @@ export function specTextOf(input) {
         "## 本轮",
         "",
         `- base → head：${reachedText(facts)} → ${shortSha(facts.head)}`,
-        `- 分数：${scoreLine(facts)}`,
+        ...specScoreLines(facts),
         `- 结论：${VERDICT_TEXT[facts.verdict]}`,
         `- 报告：${facts.reportPath}（机器产物，不要整份读）`,
         "",
@@ -344,7 +398,7 @@ export function specTextOf(input) {
         "",
         "## 判定口径",
         "",
-        "- 分数 ≥ 门槛 break 即通过；低于门槛或没跑成才开这张单。",
+        ...verdictRuleLines(facts),
         "- 存活突变体逐条处置：补断言杀掉，或在原地写 `// Stryker disable next-line <Mutator>: <理由>` 豁免（禁止 `disable all`）。",
         "- 这张单只补测试与豁免，不自动修、不自动关单。",
         "",

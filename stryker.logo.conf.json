@@ -19,12 +19,15 @@
   "reporters": [
     "clear-text",
     "progress",
-    "html"
+    "html",
+    "json"
   ],
   "html": {
     "fileName": "reports/mutation/logo.html"
   },
-  "incremental": false,
+  "inPlace": true,
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.logo.json",
   "tempDirName": ".stryker-tmp",
   "disableTypeChecks": false
 }
