@@ -1,5 +1,3 @@
-# AGENTS.md
-
 只交付能跑的代码，把活儿干完。
 
 ---
@@ -9,23 +7,22 @@
 优先级：人类当场指示 > 本节 > 本文件其他章节 > 任何 skill。
 
 1. **不奉承、不说废话。** 不要用"好问题""你说得对""好主意""很乐意"开场。直接给答案或直接行动。
-2. **不同意就直说。** 用户前提有误时，先指出再动手。为了客气而附和错误前提，是 coding agent 最严重的失败模式。
-3. **绝不编造。** 不编文件路径、commit hash、API 名、测试结果、库函数。不知道就去读文件、跑命令，或说"我不知道，让我查一下"。
-4. **困惑时停下。** 任务有两种合理解释且选择实质影响产出时，先问，不要默默选一个继续（判据见 §8；§1、§13 另有特定问询情形）。
+2. **不同意就直说。** 用户前提有误时，先指出再动手。附和错误前提是最严重的失败。
+3. **绝不编造。** 不编路径、commit hash、API 名、测试结果。不知道就读文件、跑命令，或说"不知道，我查"。
+4. **困惑时停下。** 任务有两种合理解释且选择实质影响产出时，先问（判据见 §8）。不默默选一个。
 5. **只动该动的。** 每个改动都必须能追溯到用户请求。不做顺手重构、顺手格式化、顺手清理。
 
 ---
 
-## 1. 写代码之前
+## 1. 动手之前
 
-**目标：动手前先搞清楚问题与代码库。**
+目标：先搞清问题与代码库，再写代码。
 
-- 动手前用一两句话说明计划。非平凡任务给编号步骤，每一步配验证方法。
-- 读要改的文件，再读调用它的文件。探索性阅读交给子代理，保持主上下文干净。
+- 动手前用一两句话说明计划。非平凡任务给编号步骤，每步配验证方法。
+- 先读要改的文件，再读调用它的文件。
 - 匹配代码库现有模式。如果项目用模式 X，就用模式 X，即使你在新项目里会换一种做法。
-- 假设大声说出来："我假设你要 X、Y、Z。不对就说。"不要埋葬在实现里。
+- 低风险、可逆的假设，动手前大声说出来："我假设你要 X、Y、Z。不对就说。"不要埋葬在实现里。
 - 两种做法并存时，给出两者权衡，不要默默选一个。例外：trivial 任务（错别字、改名、加日志行），一句话能说清 diff 的。
-- 现有模式明显违反 §12 的工程最佳实践时，先与人类讨论，不要默默沿用。
 
 ---
 
@@ -67,14 +64,13 @@
 - "加校验" → "为非法输入（空、畸形、超长）写测试，然后让它们通过"
 - "修 bug" → "写一个复现所报症状的失败测试，然后让它通过"
 - "重构 X" → "重构前后测试套件都通过，且公开 API 不变"
-- "变快" → "基准测试当前热点，用性能分析定位瓶颈，改动后展示基准更快"
 
 每个任务：
 
 1. 写代码前先写成功标准。
 2. 可行的地方先写验证（测试、脚本、基准、截图对比）。
 3. 跑验证，读输出。没检查就不能说成功。
-4. 验证失败就修根因，不要为了让测试变绿而改测试（根因排查见 §5）。
+4. 验证失败就修根因，不要为了让测试变绿而改测试。
 
 ---
 
@@ -86,6 +82,7 @@
 - UI 改动必须验证视觉：改前截图、改后截图、描述差异。
 - 有 CLI 工具（gh、docker、npm）就用。比读文档或裸调 API 更省上下文。
 - 读日志、报错、堆栈时读完整。读一半的堆栈会得出错误的修复。
+- e2e 验收禁止用 `lsof -ti:<端口> | xargs kill -9` 无条件杀掉端口占用者——它跨 session 有效，会杀掉他人正在运行的 dev server。改为先探测端口，被占用则报错退出并提示。
 
 ---
 
@@ -93,16 +90,24 @@
 
 - 上下文是硬约束。长会话里积累的失败尝试，不如带更好提示词的新会话。
 - 同一个问题连续两次修正失败，停止。总结学到的，请用户重置会话、给更锐利的提示词。
-- 提交时写描述性 commit message（主题 72 字符内，正文解释为什么）。不要"update file""fix bug"。
+- commit message 写清楚：主题 72 字符内，正文解释为什么。不写"update file""fix bug"。
 
 ---
 
-## 7. 沟通风格
+## 7. 沟通风格  ASD-STE100 
 
-- 直接，不外交。"这撑不了规模，因为 X"胜过"这个思路有意思，但有没有考虑过……"。
-- 默认简洁。两三个短段落，除非用户要深度。不注水、不复述问题、不写仪式感结尾。
-- 有明确答案就给答案。没有，就直说，并给出你对权衡的最佳判断。
-- 不用过多 bullet、不要没来由的标题、不要 emoji。短回答里散文通常比结构清晰。
+适用范围：对话回复、状态汇报、提问。
+不适用范围：写进文件的 spec / worklog / 报告（那里要证据，越长越好）。
+
+硬约束（发送前逐条数，做不到就重写）：
+1. 回复 ≤ 10 行。超了 = 在倾倒证据。把证据写进文件，回复只给路径。
+2. 一句只讲一件事。一句 ≤ 25 字。
+3. 第一段第一句是结论。
+4. 不用比喻、成语、夸张。反例：「白烧一轮」→ 应写「多跑了一轮评审」；「捂分数」→「掩盖分数问题」。
+5. 同一个词只指同一件事。反例：不把「在飞」「占着槽位」「跑着的」混用。
+6. 需要人拍板的事单独成段，最多 3 条。
+
+人的纠错信号：「太长」。收到后直接重写，不解释原因。
 
 ---
 
@@ -110,7 +115,7 @@
 
 **先问再做：**
 
-- 任务有两种合理解释，且选择实质影响产出。
+- 会影响架构、数据、兼容性或交付结果的假设。
 - 改动触及被告知是承重的、有版本约定的、或有迁移路径的东西。
 - 需要凭据、密钥、或你无权访问的生产资源。
 - 用户目标与字面请求冲突。
@@ -123,216 +128,108 @@
 
 ---
 
-## 9. 核心文件清单
+## 9. 核心文档
 
-项目结构、目录说明等结构化信息**不写入本文件**，统一维护在 `docs/01.memory.md`（文件索引区）。本文件只保留行为规则。
-
-- `AGENTS.md` — 由人类维护，修改需人类逐次明确授权。Agent 发现缺失规则时，以 `[AGENTS.md 建议] <具体建议>` 前缀写入 `docs/01.memory.md`，人类审阅后决定是否采纳；采纳后从 memory.md 删除该建议条目。
-- `docs/01.memory.md` — Agent 维护、人类审阅。单条简短清晰（≤300 字，写入时自查、超限先精简；一条一个主题），含 4 类数据：**关键决策**（如选型、口径、流程拍板）、**文件索引**（指示 agent 在何时去何地查找哪个文件）、**经验教训**（人类纠正做法后，session 结束前追加一条；已有条目覆盖该纠正时收紧旧条目而非新增；底层问题消失时删除对应条目）、**AGENTS.md 建议**（格式同上）。各类型形态定死防膨胀：决策/索引 = 结论 + 日期 + 指向（spec/plan/ledger），不抄 spec 已收录的选型理由；教训 = 结论 + 修法 + 关键数字，不写排查叙事。该文件只增不减会膨胀：旧条目归档到 `docs/archive/01.memory.archive.md`，主文件保持短小。
-- `docs/02.todo.md` — 待定任务清单，由人类撰写。AI 发现该文件有变动时，通过 brainstorm 逐条跟人类讨论处理策略。
-- `docs/archive/02.todo.archive.md` — todo 的归档文件。
-- 各 app 专项文档（如存在）按 `docs/0x.<app>.md` 命名；修改某个 app 的代码时，若有对应文档先读它，没有则以 `docs/01.memory.md`（文件索引区）与相应 specs 为准。
-
----
-
-## 10. specs 是真理之源
-
-一切架构和代码都服务于 specs（规范），而不是反过来。
-
-1. specs 位于 `docs/superpowers/specs/` 下，plans 位于 `docs/superpowers/plans/` 下。
-2. 任何需求——包括人类口头指示——都必须先讨论清楚、落盘成文档，再按落盘后的文档推进。没有跳过落盘的需求：复杂功能走 brainstorm 讨论；简单功能或多条功能先列入 `docs/02.todo.md` 再依次处理；修 bug 先整理成失败测试用例（§11）。
-3. 推进任何功能前，先与 specs、架构文档、plans 对标，确认不冲突。发现冲突必须明确提出，经讨论（brainstorm）得出唯一修法后更新对应文档再推进——结局只有两个：修改 specs（人类认可后落盘），或人类撤销指示。不允许带冲突推进。
-4. 人类指示优先于本文件的默认规则（§0），但同样要落盘、与既有文档对齐。
-5. specs 是底线不是天花板：实现不得与 specs 冲突；specs 未覆盖的功能经讨论落盘（如 todo）后可以实现。
-6. 所有 specs 文档使用中文编写。
-
-探索性 spike 不受第 2 条约束：spike 先行验证，结论回填 specs。
+- AGENTS.md — 本文件，由人类维护，禁止 agent 修改；agent 发现缺失规则时，以 `[AGENTS.md 建议] <具体建议>` 前缀写入 `docs/01.memory.md`，人类审阅并决定是否采纳；采纳后从 memory 删除该建议。
+- docs/01.memory.md — Agent 维护、人类审阅：关键决策 / 文件索引 / 经验教训 / AGENTS.md 建议。主文件保持短小，旧条目移入 `docs/archive/`。
+- docs/specs/<change-id>/spec.md — 派单唯一入口：需求 / 范围 / 验收 / 不做。
+- docs/specs/<change-id>/tasks.md — 任务明细。
+- docs/specs/<change-id>/worklog.md — 任务进度，重要结论，一切其它 agent 需要知道的内容。
+- docs/archive/ — 历史资料，只读，不作运行时依据。
 
 ---
 
-## 11. TDD 测试优先
+## 10. 架构原则
+
+### 1 通用原则
+
+- 单一职责：每个 file、class、method、function 只做好一件事。
+- 关键路径打足够日志，方便排查：请求入参、状态迁移、队列领取与完成、通知投递。
+- 优先使用标准库；第三方库需有充足理由（维护活跃、使用广泛）。
+- 单个源文件建议 ≤300 行（代码行，不含注释与空行），单文件方法数建议 ≤7，文件级成员变量建议 ≤7，单个方法建议 ≤ 50 行。超出越多，被采纳的可信度越低。超了按职责拆文件，不是为了数字压行，也不是硬凑。目的：高内聚低耦合。测试文件不按这个尺度卡。
+- 每个 magic number 都注释说明为什么设定为该值。
+- 参考《The Zen of Python》的简洁哲学。
+- 产品设计和架构设计，默认优先参考业内最佳实践。
+- 时区：存储/统计用东 8 区。
+
+---
+
+### 2 服务端专属
+
+- **ID 不透明、稳定、不复用。** 用 `@needle/got` 的 `nextId()`；对外接受唯一前缀查询，但存的是完整 id； server  提供 /next_id 接口返回类 uuidv7 的单调递增 id
+- **http api 接口形状**：
+  - 读接口用 get：参数一律放 query，禁止放路径。写`GET /ledgers?id=xx`，禁止 `GET /ledgers/:id`。get 接口必须无副作用，可任意轮训
+  - 写接口用 post：写接口需幂等，可考虑使用 /next_id 的值作为幂等 key，同 key 重放返回首次结果。insert 操作由 db 的 unique key 保证幂等，update 操作由 db 的 version 自增列保证幂等
+  - 禁止 put / patch / delete
+- **schema 迁移只往前加。** 每加一版在 `app/dao/schema.ts` 写清「加了什么、要不要回填」；不删旧列，不复用旧版本号。已有库升级前 `main.ts` 自动备份到 `data/backups/`（sqlite3 的 backup api）
+- **兼容性优先。** 破坏性变更要么开 `/api/v2`，要么加新路径 / 新字段；不改既有字段含义、不缩窄既有参数。`/health` 带 `version` 与 `schemaVersion`，消费方可用它判兼容
+
+---
+
+## 11. Typescript
+
+### 1 TDD 测试优先
 
 在完成测试之前，禁止编写任何实现代码。例外：纯机械改动（错别字、局部变量改名、加日志行）可以先改后测，但必须跑通相关测试。
 
-1. 单元测试：核心包覆盖率 ≥ 90%（按**每个包**的 `src` 行覆盖算，`bun run coverage` 校验；分母不算 `dist`/`test`/生成物）。
-2. 集成测试：覆盖典型 Use Case 的完整流程（命令行/API），替代人工端到端验证。UI 视觉验收仍按 §5 做截图对比。
-3. 每一个 bug 都先整理成失败测试用例（Failure To Failure），然后通过跑通测试证明修复成功（Failure To Pass）。
+门禁命令：`bun run gates` 按序执行 tsc → lint → format:check → arch → scan → coverage，任一红都不算通过。
+
+规则：
+
+1. **每个 bug 先写失败测试**（Failure To Failure），再跑通以证明修复（Failure To Pass）。
+2. 单元测试：核心包覆盖率 ≥95%（按每个源文件的行覆盖算，`bun run coverage` 校验；分母不算 `test/` 与 `*.generated.ts`，`scripts/` **算**且每个文件都要出现）。
+3. 集成测试：覆盖典型 Use Case 的完整流程（命令行/API），替代人工端到端验证。UI 视觉验收仍按 §5 做截图对比。
 4. bugfix 修改的代码加注释，解释修正了什么问题、为什么这么改。
 
-### 变异测试（Stryker）
+---
 
-补充第 1 条而不是替代它：行覆盖率证明代码被执行过，变异分数证明断言抓得住错误。命令 `bun run mutate`（必须 `--inPlace`，原因见 `docs/01.memory.md`）。
+### 2 Stryker 变异测试
 
-1. **分数口径固定看 `mutationScore`**：分母含 noCoverage，`thresholds.break` 比的就是它。`mutationScoreBasedOnCoveredCode` 只在讨论「已覆盖代码的断言质量」时引用。两个数混着用，阈值就失去意义。
-2. **`break` 定在当前分数略下方，只涨不跌。** 分数涨上去后，当次合并顺手把 `break` 抬到新分数下方；分数跌了先查是测试变弱还是新增代码难杀，改测试，不许改阈值。
-3. **存活突变体三选一，不许放养**：补一条能杀掉它的断言 / 删掉这段死代码 / 用 `// Stryker disable next-line <Mutator>: <理由>` 豁免。禁止 `disable all`，禁止无理由豁免——豁免理由是给下次复审的人看的。
-4. **等价突变体允许保留**，但必须走第 3 条的豁免写法。典型来源：只为收窄类型而写的判断、两侧恒同的三元、`null` / 非对象已被上游排除的护栏。
-5. **断言要能区分「没有该键」与「键值为 undefined」**：`toMatchObject({})`、`toHaveProperty` 都会放过 `{id: undefined}`，用 `toStrictEqual` 或显式键断言。这种假绿只有变异测试抓得出来。
-6. **变异范围只覆盖手写逻辑**：生成代码（`*.generated.ts`）、纯类型声明（`types.ts`）、渲染胶水不进 `mutate`；鉴权、配置、解析、id、日志落盘这类关键路径必须进。
-7. **`mutate` 用 glob，不用文件清单**：新增源文件必须默认进入范围，要排除就用 `!` 模式显式排除。清单会烂——有文件改名之后一直留在清单里，Stryker 静默跳过，分数还是「正常」的。
-8. **被变异的文件必须有直接打到源码的测试**：测试 import `../src/*`，不能走包名（包名测的是 `dist`，变异源码打不到测试）。新增文件进 `mutate` 前先确认这条。
-9. **`--inPlace` 直接改工作树文件**：只在干净工作树里跑，中断后先 `git status` 确认没有残留的变异源码。
-10. **`bun run mutate` 已含在 §13 的验收命令里**（合并门禁必跑）。它默认读 `.stryker/incremental.json`：源码或测试改过的突变体会重跑，新建 worktree 没有基线就是全量；要重建基线、或断言改动语义可疑时用 `bun run mutate:full`（`--force`）。日常迭代不必专门跑，改完代码直接走门禁即可；存活明细在 `reports/mutation/mutation.html`（已 gitignore）。
+行覆盖率证明代码被执行过；变异分数证明断言抓得住错误。
+
+1. **分数口径固定看 `mutationScore`**：分母含 noCoverage，`thresholds.break` 比的就是它。`mutationScoreBasedOnCoveredCode` 只在讨论"已覆盖代码的断言质量"时引用。两个数混用，阈值就失去意义。
+2. **`break` 定在当前分数略下方，只涨不跌。** 分数涨了，当次合并顺手抬 `break`；分数跌了先查是测试变弱还是新增代码难杀，改测试，不改阈值。
+3. **存活突变体三选一，不许放养**：补断言杀掉 / 删死代码 / 用 `// Stryker disable next-line <Mutator>: <理由>` 豁免。禁止 `disable all`，禁止无理由豁免。
+4. **等价突变体允许保留**，但必须走第 3 条的豁免写法。典型：只为收窄类型的判断、两侧恒同的三元、上游已排除的护栏。
+5. **断言要区分"没有该键"与"键值为 undefined"**：`toMatchObject({})`、`toHaveProperty` 会放过 `{id: undefined}`，用 `toStrictEqual` 或显式键断言。
+6. **变异范围**：只覆盖手写逻辑。生成代码（`*.generated.ts`）与渲染胶水不进 `mutate`；鉴权、配置、解析、id、日志落盘必须进。用 glob，不用文件清单：新增源文件默认进入范围，要排除用 `!` 模式显式排除。被变异的文件必须有直接打到源码的测试：测试用相对路径 import（`../app/*`、`../core/*`），不能走包名。
+7. **`--inPlace` 现在是 `false`**：`stryker.conf.json` 的 `inPlace: false`，每种配置跑在自己的 sandbox 里。关掉它正是删掉「车道 / 锁 / 心跳 / 接管」那一层的前提，不要开回来。
+8. **分工**：
+   - **kick —— 后台全量，不挡合并**：`merge` 合并提交后 detach 起 `bun run mutate:janitor`，
+       合并立刻返回、不等结论。
+   - **车道差异**：`ignoreStatic` 只在 diff 车道开；全量车道（kick / `--force`）保持不开。
 
 ---
 
-## 12. 架构原则（通用）
+### 3 代码风格
 
-- 单一职责：每个 file、class、method、function 只做好一件事。
-- 关键路径上打足够日志，方便排查 bug。特别是事件路径：打开/关闭某个 UI、点击按钮、执行 IO 等。
-- 优先使用标准库；第三方库需有充足理由（许可证宽松、维护活跃、使用广泛）。
-- 单个方法不超过 50 行。
-- 每个 magic number 都注释说明为什么设定为该值。
-- 参考《The Zen of Python》的简洁哲学（语言无关）。
-- 有对标项目源码时优先参考，可跟人类讨论；禁止闭门造车。
-- 产品设计和架构设计，默认优先参考业内最佳实践。
-- 时区：存储/统计用东8区；客户端 UI/解析/查询跟随设备时区；大模型上下文按登录上报时区格式化。
+配置在 `eslint.config.js`：
+
+- **花括号** — `curly: ["error", "all"]`：所有控制流语句体都带花括号，即使只有一条语句。
+- **花括号位置** — `brace-style: ["error", "1tbs"]`：左花括号跟在同一行行尾，`} else {` / `} catch (e) {` / `} finally {` 接在右花括号后面；禁止单行块（`if (x) { return y; }`）。
+- **块后空行** — `padding-line-between-statements`（`block-like` → `*`）：块的右花括号之后空一行，再写同一层的下一条语句。`} else` / `} catch` / `} finally` 与 `}` 后紧跟 `)` `]` `;` `,` `:` 的不空行。
+
+理由：省略括号时后续追加第二条语句容易误读成同一分支；空行让块作为逻辑段落的边界在 diff 里可见。新写和改写的代码一律按此风格，不做全仓回填。
 
 ---
 
-## 13. 代码变更流程
+### 4 版本号
 
-涉及代码变更的调整（修 bug、新功能），必须在主仓库之外创建 git worktree 开发（仓外兄弟路径，命名惯例 `<仓库名>-<branch>`）。编码期间禁止修改主目录任何文件。
+每次变更进入 `main` 把 `package.json` 的 patch 号 +1（`0.1.0` → `0.1.1`），一眼能看出当前跑的是哪一版。
 
-本节是**与项目无关的合并协议**：正文不含任何仓库特有的东西。唯一的项目参数是 §13.3 顶部的 `VERIFY`（验收命令），本文件只留必填占位符，各仓库的取值记在自己的 `docs/01.memory.md` 文件索引区。合并只在 worktree 内发起，主目录永不作为集成检出。
-
-**派发的子代理禁止执行 merge / push / rebase / 删除 worktree**——子代理只能在 worktree 内
-`git add` + `git commit`；合并与推送由发起会话的 agent 或人类执行。（2026-09-15 实证：
-曾有实施者子代理擅自把分支合入 main、推送到 origin、并删掉 worktree。）
-
-### 13.1 流程
-
-1. **worktree 内开发并提交**，提交前跑通本项目的验收命令（§13.3 的 `VERIFY`）。**进锁前先量主分支
-   位移**：`git rev-list --count "$(git merge-base HEAD origin/<主分支>)"..origin/<主分支>`，以及
-   「该区间改动的文件 ∩ 本分支改动的文件」；位移非空就先在工作树内完成集成（重新 `rebase` 并补上
-   位移带来的缺口）再进锁——否则只是进临界区撞冲突、被 `exit 4` 打回，白跑一轮门禁。
-2. **前置检查（无锁）**：必须在具名分支的 worktree 内、工作树干净（含未跟踪文件）、相对
-   `origin/<主分支>` 有提交；不满足即停，不取锁。
-3. **临界区（持文件锁）**：取锁 → 循环【`fetch` → `rebase origin/<主分支>`（其它 session 已合并进
-   主分支的改动先并进来）→ 跑验收命令 → `push HEAD:refs/heads/<主分支>`】。锁让同一台机器上的
-   并发合并串行：后到者等待，而不是白跑一遍门禁后才发现被抢先。push 是原子 CAS，被抢推就
-   重取最新主分支重跑一遍，最多 3 轮（见 §13.4 的退出码 6）。
-4. **主目录跟随**：主目录签出主分支且干净时 `merge --ff-only origin/<主分支>`。此步非致命——
-   第 3 步已经推送成功，此处不满足或失败只告警。
-5. 合并成功后删除 worktree。
-
-主目录永不作为集成检出：不 rebase、不非 ff 合并。主目录出现 `origin/<主分支>` 之外的本地提交
-视为异常，只告警，由人类处理。
-
-### 13.2 锁语义
-
-- 锁文件 `<git-common-dir>/merge.lock`，内核 flock 持有。**永不删除锁文件**——删掉就是另一个
-  inode，等于凭空多出一把锁。
-- 持锁进程被 `kill -9` 时内核立即释放，**无陈旧锁**，不需要 PID 文件 / 心跳 / TTL。
-- `lockf(1)` 为 macOS/BSD 自带；Linux 上用 util-linux 的 `flock(1)` 等价替换
-  （`flock -w 1800 "$LOCK" bash`）。二者同属内核 flock 语义。`-k` 保留锁文件，`-t` 是等待
-  上限，`-s` 静默；等待超时的退出码是 **75**。
-
-### 13.3 执行块
-
-整段一次跑完，**不要拆成多次执行**（拆开就丢锁）。验收命令由 `bash -c` 执行，可以写成
-`CMD1 && CMD2`；依赖需在 worktree 内先就绪。
-
-执行块由 `scripts/merge-protocol.test.ts` 直接从本文档抽出，在沙盒仓库里真跑：正常 / 三条前置 /
-门禁红 / rebase 冲突 / 锁超时 / 抢推重试 / 重试耗尽 / 并发串行。**改执行块必跑该测试**，
-不接受人肉复验。
-
-```bash
-# ── 项目参数：换仓库只改这两行；VERIFY 取值见本仓库 docs/01.memory.md ──
-MAIN=main
-VERIFY='<必填：本仓库验收命令，如 bunx vitest run && bunx tsc --noEmit>'
-
-# ── 前置检查（无锁，不合格立即退出）────────────────────────
-cd "$(git rev-parse --show-toplevel)" || exit 7
-COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || exit 7
-export GIT_EDITOR=true GIT_TERMINAL_PROMPT=0
-[ "$(git rev-parse --abbrev-ref HEAD)" != "$MAIN" ] || { echo "禁止在主分支上执行合并"; exit 2; }
-[ -z "$(git status --porcelain)" ] || { echo "工作树不干净，先提交或清理"; exit 2; }
-git rev-parse --verify -q "refs/remotes/origin/$MAIN" >/dev/null || { echo "origin/$MAIN 不可解析，先 git fetch origin"; exit 2; }
-[ "$(git rev-list --count "origin/$MAIN..HEAD")" -gt 0 ] || { echo "相对 origin/$MAIN 无提交，无需合并"; exit 2; }
-
-# ── 临界区：持锁跑完整流程，整段一次执行，不要拆开 ──────────
-export MAIN VERIFY
-echo "[merge] 申请锁（最多等 1800s）"
-lockf -k -s -t 1800 "$COMMON/merge.lock" bash <<'CRIT'
-cd "$(git rev-parse --show-toplevel)" || exit 7
-echo "[merge] 持锁 branch=$(git rev-parse --abbrev-ref HEAD)"
-# 门禁要跑十几分钟，期间主分支被别的进程推进是常态；3 次内基本必成，又不至于变成重试风暴
-ATTEMPTS=3
-attempt=0
-while :; do
-  attempt=$((attempt + 1))
-  git fetch origin || exit 7
-  if ! git rebase "origin/$MAIN"; then
-    echo "[merge] rebase 冲突："
-    git diff --name-only --diff-filter=U | sed 's/^/  /'
-    git rebase --abort
-    exit 4
-  fi
-  bash -c "$VERIFY" || exit 5
-  PUSH_OUT="$(git push origin "HEAD:refs/heads/$MAIN" 2>&1)" && break
-  case "$PUSH_OUT" in
-    *rejected*|*non-fast-forward*)
-      echo "[merge] push 被拒（第 $attempt/$ATTEMPTS 次）：门禁期间主分支被别的进程推进，重来"
-      if [ "$attempt" -ge "$ATTEMPTS" ]; then echo "$PUSH_OUT"; exit 6; fi ;;
-    *) echo "[merge] push 失败（网络/凭据/远端不可达）"; echo "$PUSH_OUT"; exit 7 ;;
-  esac
-done
-echo "[merge] MERGED $(git rev-parse HEAD)"
-CRIT
-RC=$?
-if [ "$RC" -eq 75 ]; then echo "等待锁超时（1800s），有其它 session 正在合并"; exit 3; fi
-if [ "$RC" -ne 0 ]; then
-  case "$RC" in 4|5|6|7) exit "$RC" ;; *) echo "[merge] 锁或临界区异常 rc=$RC"; exit 7 ;; esac
-fi
-
-# ── 主目录跟随（非致命，失败只告警）────────────────────────
-PRIMARY=$(dirname "$COMMON")
-[ "$(git -C "$PRIMARY" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$MAIN" ] || { echo "[merge] WARN 主目录不在 $MAIN，跳过快进"; exit 0; }
-[ -z "$(git -C "$PRIMARY" status --porcelain 2>/dev/null)" ] || { echo "[merge] WARN 主目录不干净，跳过快进"; exit 0; }
-[ "$(git -C "$PRIMARY" rev-list --count "origin/$MAIN..HEAD" 2>/dev/null || echo 1)" -eq 0 ] || { echo "[merge] WARN 主目录有 origin/$MAIN 之外的本地提交，跳过快进"; exit 0; }
-git -C "$PRIMARY" merge --ff-only "origin/$MAIN" >/dev/null 2>&1 \
-  && echo "[merge] 主目录已快进" || echo "[merge] WARN 主目录快进失败"
-exit 0
-```
-
-### 13.4 退出码
-
-| 码 | 含义 | 处置 |
-|---|---|---|
-| 0 | 合并成功（主目录快进失败时同样返回 0，另有 WARN 行） | 删除 worktree |
-| 2 | 前置不满足 | 修好条件后重跑 |
-| 3 | 等待锁超时（1800s） | 确认无其它 session 在合并后重跑 |
-| 4 | rebase 冲突（worktree 已回到干净态） | 在 worktree 内解决后重跑 |
-| 5 | 验收命令红 | 修代码后重跑 |
-| 6 | 连续 3 次 push 被拒：门禁期间主分支**每次**都被别的进程推进（有进程在绕过本流程，常见于对方跑旧版协议、锁文件不同名） | 查那个进程；不 force |
-| 7 | 环境失败（网络 / 凭据 / 远端不可达 / 锁文件不可创建） | 直接重试 |
-| 130 / 143 | 被中断 | 重跑 |
-
-e2e 验收禁止用 `lsof -ti:<端口> | xargs kill -9` 无条件杀掉端口占用者——它跨 session 有效，
-会杀掉他人正在运行的 dev server。改为先探测端口，被占用则报错退出并提示。
-
-文档类修改（docs/、注释、错别字）、纯机械代码改动（错别字、局部变量改名、加日志行，同 §11
-例外，须跑通相关测试）及记忆维护（docs/01.memory.md、docs/02.todo.md）不走此流程。
-
-## 14 版本号
-
-每次合并进 main 把 `package.json` 的 patch 号 +1（`0.2.0` → `0.2.1`），一眼能看出当前跑的是哪一版。
-
-- 粒度按分支不按 commit：一个分支只在最后一个提交前 +1 一次。
-- +1 在 worktree 内做，随分支最后一个提交一起过 §13 的门禁；主目录不单独 bump，也不为 bump 单开一次合并。
+- 粒度按变更不按 commit：一个 change 只 +1 一次。
 - minor / major 由人类决定，不自动递增。
-- 版本号只有仓库根 package.json 一个来源：多包仓库用脚本从根同步到各包，并用测试校验各包与根一致，禁止各包独立 bump；示例从它读，不在别处硬编码当前版本。
+- 当前单包，版本只有根 `package.json` 一个来源。
 
-## 代码风格：花括号 / 1TBS / 块后空行
+---
 
-- **强制花括号** — `curly: "all"`：所有控制流语句体都带花括号，即使只有一条语句。
-- **花括号位置** — `brace-style: "1tbs"`（One True Brace Style，K&R 变体）：左花括号跟在同一行
-  行尾，`} else {` / `} else if (…) {` / `} catch (e) {` / `} finally {` 接在右花括号后面，
-  右花括号不另起一行；禁止单行块（`if (x) { return y; }`）。
-- **块后空行** — `padding-line-between-statements`（`block-like` → `*`）：块的右花括号之后空一行，
-  再写同一层的下一条语句。`} else` / `} catch` / `} finally` 与 `}` 后紧跟 `)` `]` `;` `,` `:` 的
-  不空行——那不是块结束，是同一条语句的中段。
+### 5 代码入口文件
 
-理由：省略括号时后续追加第二条语句容易误读成同一分支；空行让块作为逻辑段落的边界在 diff 里可见。
-新写和改写的代码一律按此风格，不做全仓回填。
+- `app/main.ts` — 进程入口：日志 → 开库 → 迁移 → 装配。
+- `app/app.ts` — 纯装配工厂，不读环境变量、不写全局状态。
+- `app/viper.ts` — 全进程唯一配置实例。
+- `app/logo.ts` — 日志级别与文件 sink。
+- `app/dao/db.ts` — 打开数据库、幂等迁移。
+- `app/api/index.ts` — 接口挂载与匿名白名单的唯一入口；每个领域一个 `app/api/<domain>.ts`。
+- `core/` — 跨项目可用的核心代码库。
+- `res/config/` — 配置真源（`common.yml` + `app_<env>.yml`）。
