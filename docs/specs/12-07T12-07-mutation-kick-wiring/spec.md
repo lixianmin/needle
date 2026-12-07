@@ -73,10 +73,23 @@
 每份都要：
 - `"inPlace": true`（见 A.1）；
 - `"incremental": true` + `"incrementalFile": "reports/stryker-incremental.<包>.json"`；
-- `thresholds.break` 取**实测首轮分数略下方**，不许拍脑袋。初值可以用 `0` 先跑首轮拿到分数，
-  再按实测改（并在 worklog 记下首轮数字）。
+- `thresholds.break` 取**实测首轮分数略下方**（人类 2026-12-07 拍板），不许拍脑袋：
+  先 `"break": 0` 跑首轮拿真实分数，再把 break 改成「首轮分数向下取一位小数减 0.3」左右，
+  并把首轮数字与最终 break 一起写进 worklog。
 
-`got` / `shell` / `mutate` 三份的 `break` 一旦定下来只涨不跌（AGENTS.md §11.2 第 2 条）。
+三份新的 `break` 一旦定下来只涨不跌（AGENTS.md §11.2 第 2 条）。
+
+### C2. `examples/honox-app` 也纳入（人类 2026-12-07 拍板）
+
+示例 app 自带 `package.json` + `bun.lock`，不在 workspace 里，所以需要：
+
+- 新增 `stryker.example.conf.json`：`mutate` 取 `examples/honox-app/app/**/*.ts` 与
+  `examples/honox-app/res/**/*.ts`（排除 `*.generated.ts`），测试命令
+  `cd examples/honox-app && bun test`（示例目前有没有测试要先查；**没有就先补一条最小的**，
+  否则变异分数恒为 100% 而没有意义——这种情况在 worklog 里写明并把人拉进来决定）。
+- 跑之前确保 `examples/honox-app/node_modules` 存在（`bun run example:install`），
+  多配置循环里由 host 的 `prepareTree` 负责。
+- `break` 同样按实测首轮分数定。
 
 ### D. 文档
 
@@ -86,7 +99,7 @@
 ## 不在范围
 
 - 不改 `AGENTS.md`（人类维护；`docs/specs/12-07T11-32-agents-md-alignment/spec.md` 已给建议文本）。
-- 不改覆盖率阈值（人类 2026-12-07：每次一点点往上调，本站不动 90%/包）。
+- 不改覆盖率阈值（人类 2026-12-07：每次合并 +1%，本站不动 90%/包，另立单逐步爬）。
 - 不接别的项目（另一仓各自写 `mutate-host.ts`，那是它们的单）。
 - 不动 `examples/honox-app`（它自带 lockfile，不在 workspace）。
 

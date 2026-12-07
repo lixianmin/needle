@@ -8,7 +8,10 @@
 ## 任务组 2（stryker 配置全覆盖）
 
 - [ ] 2.1 补 `stryker.got.conf.json` / `stryker.shell.conf.json` / `stryker.mutate.conf.json`，
-      三份都 `inPlace: true` + `incremental: true` + 独立 `incrementalFile`，`break` 按实测首轮分数定
+      三份都 `inPlace: true` + `incremental: true` + 独立 `incrementalFile`；`break` 用实测首轮分数
+      （先 0 跑一轮拿分数，再改成略下方），首轮数字写进 worklog
+- [ ] 2.2 补 `stryker.example.conf.json`（`examples/honox-app`），同上；示例没有测试就先补最小一条，
+      若补不出来停下问人
 
 ## 任务组 3（文档）
 
@@ -16,7 +19,7 @@
 
 ## 交付前
 
-- [ ] 五个 stryker 配置各跑一轮，报告齐全
+- [ ] 六个 stryker 配置各跑一轮，报告齐全
 - [ ] 第二轮命中增量（日志出现 `using incremental report`，耗时明显下降）
 - [ ] `kick` 在主 worktree 返回 0，在 worker worktree 返回 0 且不跑
 - [ ] `bun run gates` 绿
