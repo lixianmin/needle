@@ -1,5 +1,5 @@
 /**
- * CLI 与三个宿主口子的用例：注入假 Host 与假 worktree，不碰网络、不跑真 stryker。
+ * CLI 与三个宿主口子的用例：注入假 Host，不碰网络、不跑真 stryker。
  *
  * 覆盖的是分支本身（判定的形状），不是 stryker 的行为：真跑一轮要几十分钟，那是落地后的实测。
  */
@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { cli, hostPathOf, loadHost } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
 import type { Host } from "../src/host.js";
-import { kickMain, runRound, type WorktreePort } from "../src/kick.js";
+import { kickMain, runRound } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import { runMutationOutcome } from "../src/run.js";
 import { idempotencyKeyOf, openTicket, type TicketPorts } from "../src/tickets.js";
@@ -98,11 +98,6 @@ function tempRoot(): string {
   return dir;
 }
 
-const silentWorktree: WorktreePort = {
-  add: () => undefined,
-  remove: () => undefined,
-};
-
 describe("cli", () => {
   test("hostPathOf：取 --host 的值，缺值与后面跟别的开关都当没有", () => {
     expect(hostPathOf(["mutate", "--host", "h.ts"])).toBe("h.ts");
@@ -165,7 +160,6 @@ describe("runRound", () => {
       logPath: join(root, "cache", "kick.log"),
       patterns: ["core/**/*.ts"],
       breaking: 85,
-      worktree: silentWorktree,
       mutate: () => {
         throw new Error("不该跑到这里");
       },
@@ -198,7 +192,6 @@ describe("runRound", () => {
       logPath: join(root, "cache", "kick.log"),
       patterns: ["core/**/*.ts"],
       breaking: 85,
-      worktree: silentWorktree,
       mutate: () => {
         throw new Error("不该跑到这里");
       },
