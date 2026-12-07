@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "bun test packages/mutate/test"
+  },
+  "mutate": [
+    "packages/mutate/src/**/*.ts"
+  ],
+  "coverageAnalysis": "off",
+  "concurrency": 4,
+  "timeoutMS": 30000,
+  "thresholds": {
+    "high": 100,
+    "low": 0,
+    "break": 0
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/mutate.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutate.json"
+  },
+  "inPlace": true,
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.mutate.json",
+  "tempDirName": ".stryker-tmp",
+  "disableTypeChecks": false,
+  "break_todo_comment": "break 0 / low 0 / high 100 是占位：packages/mutate 还没有实测首轮分数（编排面测量被中止）。出数后按 got / shell 的口径改成首轮分数略下方。"
+}

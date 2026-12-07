@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "bun test packages/got/test"
+  },
+  "mutate": [
+    "packages/got/src/**/*.ts",
+    "!packages/got/src/types.ts"
+  ],
+  "coverageAnalysis": "off",
+  "concurrency": 4,
+  "timeoutMS": 30000,
+  "thresholds": {
+    "high": 80,
+    "low": 79.3,
+    "break": 79.3
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/got.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/got.json"
+  },
+  "inPlace": true,
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.got.json",
+  "tempDirName": ".stryker-tmp",
+  "disableTypeChecks": false,
+  "thresholds_comment": "break 79.3 = 实测首轮 79.65 略下方（2026-12-07）；high 80 = 首轮分数向上取整。只涨不跌。"
+}
