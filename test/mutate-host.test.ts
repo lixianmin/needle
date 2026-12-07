@@ -160,9 +160,18 @@ describe("ledgerPort", () => {
       ok: false,
       reason: "读不到 .pi/orch.json 的 foreman.project",
     });
-    expect(await port.addTask({ title: "t", body: "b", priority: "P2", tags: [], specRef: null })).toMatchObject({ ok: false });
-    expect(await port.statusOf("t-1")).toMatchObject({ ok: false });
-    expect(await port.appendRound("t-1", "line")).toMatchObject({ ok: false });
+    expect(await port.addTask({ title: "t", body: "b", priority: "P2", tags: [], specRef: null })).toStrictEqual({
+      ok: false,
+      reason: "读不到 .pi/orch.json 的 foreman.project",
+    });
+    expect(await port.statusOf("t-1")).toStrictEqual({
+      ok: false,
+      reason: "读不到 .pi/orch.json 的 foreman.project",
+    });
+    expect(await port.appendRound("t-1", "line")).toStrictEqual({
+      ok: false,
+      reason: "读不到 .pi/orch.json 的 foreman.project",
+    });
     expect(calls).toHaveLength(0);
   });
 

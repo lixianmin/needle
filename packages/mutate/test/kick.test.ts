@@ -83,6 +83,7 @@ const LEASED: LeasePort = {
 function outcomeOf(overrides: Partial<MutationOutcome> = {}): MutationOutcome {
   return {
     code: 1,
+    scopes: [{ file: "stryker.conf.json", score: 50, breaking: 85, code: 1 }],
     tally: { killed: 1, timeout: 0, survived: 1, noCoverage: 0, runtimeError: 0, compileError: 0 },
     score: 50,
     survivedFiles: ["core/a.ts"],

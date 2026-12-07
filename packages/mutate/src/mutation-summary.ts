@@ -14,6 +14,7 @@ import {
   type SurvivedCounts,
   type SurvivedLocations,
 } from "./mutation-tally.js";
+import type { ScopeScore } from "./run.js";
 
 /** 硬上限：超过这个行数的摘要没人看，等于没有交接面。 */
 export const SUMMARY_MAX_LINES = 25;
@@ -51,6 +52,12 @@ export interface RoundFacts {
   readonly unattributedFailures?: number;
   /** `null` = 没跑（没跑成 / 无候选）；NaN = 没有有效突变体。 */
   readonly score: number | null;
+  /**
+   * 每份配置自己的分数 / 门槛 / 退出码（单配置就一条）。
+   *
+   * 多配置时 `score` 是分桶相加的合并分、`breaking` 是 `null`：两者不可比，摘要按这里逐份印。
+   */
+  readonly scopes?: readonly ScopeScore[];
   readonly breaking: number | null;
   readonly tally: MutantTally | null;
   readonly survivedFiles: readonly string[];
@@ -118,26 +125,48 @@ function baseLine(facts: RoundFacts): string {
     : `- 基底：没推（${facts.pushFailure ?? "写回失败"}）`;
 }
 
-function scoreLine(facts: RoundFacts): string {
+function scoreLine(facts: RoundFacts): string[] {
   if (facts.error !== null) {
     const digestHead = facts.failureDigest?.split("\n")[0];
 
-    return digestHead === undefined
-      ? `- 分数：没跑成（${facts.error}）`
-      : `- 分数：没跑成（${facts.error}：${digestHead}）`;
+    return [
+      digestHead === undefined
+        ? `- 分数：没跑成（${facts.error}）`
+        : `- 分数：没跑成（${facts.error}：${digestHead}）`,
+    ];
+  }
+
+  const scopes = facts.scopes ?? [];
+  if (scopes.length > 1) {
+    return scopes.map((scope) => `- 分数：${scopeScoreText(scope)}`);
   }
 
   if (facts.score === null) {
-    return `- 分数：未跑（${facts.reason ?? "没有跑"}）`;
+    return [`- 分数：未跑（${facts.reason ?? "没有跑"}）`];
   }
 
   if (Number.isNaN(facts.score)) {
-    return "- 分数：n/a";
+    return ["- 分数：n/a"];
   }
 
   const threshold = facts.breaking === null ? "未设" : String(facts.breaking);
 
-  return `- 分数：${facts.score.toFixed(2)}%（门槛 break ${threshold}）`;
+  return [`- 分数：${facts.score.toFixed(2)}%（门槛 break ${threshold}）`];
+}
+
+/**
+ * 一份配置自己的分数行：`<配置名> 分数 X / 门槛 break Y / 结论`。
+ *
+ * 合并分是各配置分桶相加，不能对任何一份配置的门槛：多配置时摘要与开单只印这行。
+ * 结论看这份配置自己的退出码（`code`），不看合并分。
+ */
+export function scopeScoreText(scope: ScopeScore): string {
+  const score =
+    scope.score === null || Number.isNaN(scope.score) ? "n/a" : `${scope.score.toFixed(2)}%`;
+  const breaking = scope.breaking === null ? "未设" : String(scope.breaking);
+  const verdict = scope.code === 0 ? "通过" : "未过";
+
+  return `${scope.file} 分数 ${score} / 门槛 break ${breaking} / ${verdict}`;
 }
 
 function tallyLine(tally: MutantTally): string {
@@ -165,7 +194,7 @@ function render(facts: RoundFacts, candidateLimit: number, survivedLimit: number
     lines.push(`  - …还有 ${String(hiddenCandidates)} 个（见报告）`);
   }
 
-  lines.push(scoreLine(facts));
+  lines.push(...scoreLine(facts));
   if (facts.tally !== null) {
     lines.push(tallyLine(facts.tally));
   }

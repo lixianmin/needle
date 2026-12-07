@@ -164,6 +164,25 @@ describe("renderRoundSummary", () => {
     expect(text).toContain("分数：n/a");
     expect(text).not.toContain("NaN");
   });
+
+  test("多配置：逐配置印分数 / 门槛 / 结论，不印合并分对门槛", () => {
+    const text = renderRoundSummary(
+      facts({
+        score: 93.7,
+        breaking: null,
+        verdict: "failed",
+        scopes: [
+          { file: "stryker.conf.json", score: 93.7, breaking: 90, code: 0 },
+          { file: "stryker.logo.conf.json", score: 85.5, breaking: 95, code: 1 },
+        ],
+      }),
+    );
+
+    expect(text).toContain("分数：stryker.conf.json 分数 93.70% / 门槛 break 90 / 通过");
+    expect(text).toContain("分数：stryker.logo.conf.json 分数 85.50% / 门槛 break 95 / 未过");
+    expect(text).toContain("结论：未过");
+    expect(text).not.toContain("93.70%（门槛 break");
+  });
 });
 
 describe("基底与故障那一行", () => {

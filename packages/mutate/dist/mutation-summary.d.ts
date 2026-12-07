@@ -7,6 +7,7 @@
  * 口径见 spec `11-24T11-04-mutation-candidates` 需求 4。
  */
 import { type MutantTally, type SurvivedCounts, type SurvivedLocations } from "./mutation-tally.js";
+import type { ScopeScore } from "./run.js";
 /** 硬上限：超过这个行数的摘要没人看，等于没有交接面。 */
 export declare const SUMMARY_MAX_LINES = 25;
 export type RoundVerdict = "passed" | "failed" | "error";
@@ -32,6 +33,12 @@ export interface RoundFacts {
     readonly unattributedFailures?: number;
     /** `null` = 没跑（没跑成 / 无候选）；NaN = 没有有效突变体。 */
     readonly score: number | null;
+    /**
+     * 每份配置自己的分数 / 门槛 / 退出码（单配置就一条）。
+     *
+     * 多配置时 `score` 是分桶相加的合并分、`breaking` 是 `null`：两者不可比，摘要按这里逐份印。
+     */
+    readonly scopes?: readonly ScopeScore[];
     readonly breaking: number | null;
     readonly tally: MutantTally | null;
     readonly survivedFiles: readonly string[];
@@ -55,6 +62,13 @@ export interface RoundFacts {
 }
 /** 东八区 `YYYY-MM-DD HH:mm:ss +08:00`：人读的时刻，与 `reportStamp` 同一偏移。 */
 export declare function shanghaiTime(now: number): string;
+/**
+ * 一份配置自己的分数行：`<配置名> 分数 X / 门槛 break Y / 结论`。
+ *
+ * 合并分是各配置分桶相加，不能对任何一份配置的门槛：多配置时摘要与开单只印这行。
+ * 结论看这份配置自己的退出码（`code`），不看合并分。
+ */
+export declare function scopeScoreText(scope: ScopeScore): string;
 /**
  * 渲染一轮摘要。保证 `split("\n").length <= SUMMARY_MAX_LINES`：
  * 超了先砍存活清单（砍掉的那部分有「还有 N 个」兜住）。

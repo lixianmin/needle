@@ -294,7 +294,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
 
   try {
     options.host.prepareTree?.(options.host.root);
-    // 收窄轮就是 diff 车道：口径一起走 `--ignoreStatic`，否则分数不可比；退化全量时不带。
+    // 收窄轮就是 diff 车道：只是标记，不再拼 `--ignoreStatic`（与 command runner 冲突）。
     outcome = options.mutate({
       root: options.host.root,
       reportDir: join(options.host.root, "reports", stamp),
@@ -334,6 +334,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
       failureDigest: outcome?.failureDigest,
       ...(unattributed === undefined ? {} : { unattributedFailures: unattributed }),
       score: outcome?.score ?? null,
+      ...(outcome === null ? {} : { scopes: outcome.scopes }),
       tally: outcome?.tally ?? null,
       survivedFiles: outcome?.survivedFiles ?? [],
       survivedLocations: outcome?.survivedLocations ?? {},
@@ -501,7 +502,7 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   let stage = "读 stryker.conf.json";
 
   try {
-    // 多配置：候选范围取所有配置的并集，门槛取最严的那个（spec A.2 / A.3）。
+    // 多配置：候选范围取所有配置的并集；门槛不合并（合并分与单份门槛不可比，摘要逐份印）。
     const config = mergedScope(readStrykerConfigs(root));
     stage = "装配（worktree / 开单口）";
     const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);

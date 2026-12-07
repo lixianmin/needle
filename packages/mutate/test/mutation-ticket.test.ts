@@ -31,6 +31,21 @@ const NOW = Date.UTC(2026, 10, 24, 3, 30, 0);
 const ID = changeIdOf(NOW, "mutation-survivors-bbbbbbbbbbbb");
 const SPEC_PATH = join("docs", "specs", ID, "spec.md");
 
+/** 多配置的「一份过一份不过」：合并分 93.7、最小门槛 90，两者不可比。 */
+function multiFacts(): TicketFacts {
+  return facts({
+    score: 93.7,
+    breaking: null,
+    survivedFiles: ["logo/a.ts"],
+    survivedLocations: { "logo/a.ts": 7 },
+    survivedCounts: { "logo/a.ts": 2 },
+    scopes: [
+      { file: "stryker.conf.json", score: 93.7, breaking: 90, code: 0 },
+      { file: "stryker.logo.conf.json", score: 85.5, breaking: 95, code: 1 },
+    ],
+  });
+}
+
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
 
@@ -358,6 +373,12 @@ describe("标题与结论", () => {
     );
   });
 
+  test("多配置：标题说几份未过与它们的名字，不给一个会被误读的合并分", () => {
+    expect(conclusionOf(multiFacts())).toBe(
+      "分数逐配置：1 份未过（stryker.logo.conf.json），存活文件 1 个（该文件内 2 个突变体存活）",
+    );
+  });
+
   test("没跑成：标题带「没跑成」与原因", () => {
     expect(
       ticketTitleOf(
@@ -548,6 +569,17 @@ describe("specTextOf", () => {
     );
   });
 
+  test("多配置：逐配置印分数 / 门槛 / 结论，判定口径改成按每份自己的门槛", () => {
+    const text = specTextOf({ facts: multiFacts(), id: ID, now: NOW });
+
+    expect(text).toContain(
+      "- 分数：逐配置\n  - stryker.conf.json 分数 93.70% / 门槛 break 90 / 通过\n" +
+        "  - stryker.logo.conf.json 分数 85.50% / 门槛 break 95 / 未过",
+    );
+    expect(text).toContain("- 每份配置按自己的门槛 break 判定：任一份低于门槛、或没跑成就开这张单。");
+    expect(text).not.toContain("93.70%（门槛 break");
+  });
+
   test("没跑成：分数写原因、报告写未产生、复现退化成全量", () => {
     const text = specTextOf({
       facts: facts({
@@ -677,6 +709,15 @@ describe("台账正文与通知一行", () => {
     });
 
     expect(body.split("\n")[2]).toBe("分数：没跑成（stryker 没有产出报告）");
+  });
+
+  test("多配置：正文逐配置印分数 / 门槛 / 结论", () => {
+    const body = ticketBodyOf({ facts: multiFacts(), specPath: SPEC_PATH });
+
+    expect(body).toContain(
+      "分数：逐配置\n  - stryker.conf.json 分数 93.70% / 门槛 break 90 / 通过\n" +
+        "  - stryker.logo.conf.json 分数 85.50% / 门槛 break 95 / 未过",
+    );
   });
 
   test("没有存活文件时正文写（无）", () => {

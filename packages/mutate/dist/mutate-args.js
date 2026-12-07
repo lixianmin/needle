@@ -86,9 +86,12 @@ export function parseArgs(argv) {
     };
 }
 /**
- * stryker 的参数表（抽出来为了用例能直接钉住「哪条车道带 --ignoreStatic」「哪份配置带 --inPlace」）。
+ * stryker 的参数表（抽出来为了用例能直接钉住「哪份配置带 --inPlace」）。
  *
  * `--mutate` 是**逗号分隔**的模式列表：路径里出现逗号会被拆成两个模式（罕见，先记一笔，不处理）。
+ *
+ * 不再拼 `--ignoreStatic`：本仓配置是 command runner + `coverageAnalysis: "off"`，Stryker 的
+ * `options-validator` 会因两者冲突直接抛 `ConfigError`，diff 车道根本起不来。
  *
  * `--inPlace` 由配置决定（spec `12-07T12-07-mutation-kick-wiring` A.1）：TS 7 原生没有
  * `ts.parseConfigFileTextToJson`，不加它时 Stryker 的沙盒改写 tsconfig 会抛 `TypeError`。
@@ -99,7 +102,6 @@ export function strykerArgs(run) {
         "run",
         ...(run.configFile === undefined ? [] : [run.configFile]),
         ...(run.only === undefined ? [] : ["--mutate", run.only]),
-        ...(run.lane === "diff" ? ["--ignoreStatic"] : []),
         ...(run.force === true ? ["--force"] : []),
         ...(run.inPlace === true ? ["--inPlace"] : []),
     ];

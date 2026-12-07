@@ -171,7 +171,7 @@ describe("报告与日志的命名", () => {
 });
 
 describe("mergedScope", () => {
-  test("范围取并集、门槛取最严的那个；没有门槛就是 null", () => {
+  test("范围取并集；多配置不给合并门槛（合并分与单份门槛不可比）", () => {
     const configs = readStrykerConfigs(
       (() => {
         const dir = tempRoot();
@@ -189,8 +189,17 @@ describe("mergedScope", () => {
     );
 
     expect(mergedScope(configs).mutate).toStrictEqual(["core/**/*.ts", "logo/**/*.ts"]);
-    expect(mergedScope(configs).break).toBe(85);
+    // honox 93.7 / logo 85.5 那种「一份过一份不过」下，合并分不能对任何一份门槛。
+    expect(mergedScope(configs).break).toBeNull();
     expect(mergedScope([]).break).toBeNull();
+  });
+
+  test("单配置：门槛照旧用自己那份", () => {
+    const dir = tempRoot();
+    writeConfig(dir, "stryker.conf.json", { mutate: ["core/**/*.ts"], thresholds: { break: 90 } });
+
+    expect(mergedScope(readStrykerConfigs(dir)).break).toBe(90);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
@@ -308,6 +317,12 @@ describe("runMutationOutcome 的多配置循环", () => {
     expect(existsSync(join(dir, "reports/stamp/stryker.logo.log"))).toBe(true);
 
     expect(outcome.code).toBe(1);
+    // 一份过一份不过：判定看各配置自己的退出码，不拿合并分对单份门槛。
+    expect(outcome.scopes).toStrictEqual([
+      { file: "stryker.conf.json", score: 100, breaking: 50, code: 0 },
+      { file: "stryker.logo.conf.json", score: 50, breaking: 99, code: 1 },
+      { file: "stryker.quiet.conf.json", score: 100, breaking: null, code: 0 },
+    ]);
     expect(outcome.tally?.killed).toBe(5);
     expect(outcome.tally?.survived).toBe(1);
     expect(outcome.survivedFiles).toStrictEqual(["core/a.ts"]);
@@ -381,7 +396,7 @@ describe("runMutationOutcome 的多配置循环", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("--mutate");
     expect(calls[0]).toContain("core/a.ts");
-    expect(calls[0]).toContain("--ignoreStatic");
+    expect(calls[0]).not.toContain("--ignoreStatic");
     expect(outcome.code).toBe(0);
     rmSync(dir, { recursive: true, force: true });
   });

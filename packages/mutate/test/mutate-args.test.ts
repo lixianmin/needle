@@ -3,14 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { parseArgs, reportStamp, strykerArgs } from "../src/mutate-args.js";
 
 describe("strykerArgs", () => {
-  test("diff 车道带 --ignoreStatic，全量车道不带（AGENTS §11.2 车道差异）", () => {
-    expect(strykerArgs({ only: "core/a.ts", lane: "diff" })).toStrictEqual([
-      "stryker",
-      "run",
-      "--mutate",
-      "core/a.ts",
-      "--ignoreStatic",
-    ]);
+  test("不再拼 --ignoreStatic（AGENTS.md §11.2.8 的车道差异作废）", () => {
+    // command runner + coverageAnalysis "off" 下 Stryker 的 options-validator 会抛 ConfigError，
+    // diff 车道根本起不来，所以只给 --only 时参数里没有那一条。
     expect(strykerArgs({ only: "core/a.ts" })).toStrictEqual([
       "stryker",
       "run",

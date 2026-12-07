@@ -178,15 +178,21 @@ export function readStrykerConfigs(root: string): StrykerConfig[] {
   return configs;
 }
 
-/** 多配置合并出的范围：`mutate` 取并集，`break` 取最小的那个（任一配置低于自己的门槛就红）。 */
+/**
+ * 多配置合并出的范围：`mutate` 取并集，`break` 只在单配置时给出。
+ *
+ * 多配置时合并分是各配置分桶相加，与任何一份配置的门槛都不可比：honox 93.7 / logo 85.5
+ * 这种「一份过一份不过」正是反例，印「93% 对门槛 85.5」会让读者把真单当工具故障关掉。
+ * 判定看每份配置自己的退出码，摘要与开单逐份印（{@link ScopeScore}）。
+ */
 export function mergedScope(configs: readonly StrykerConfig[]): {
   readonly break: number | null;
   readonly mutate: readonly string[];
 } {
-  const breaks = configs.flatMap((config) => (config.break === null ? [] : [config.break]));
+  const only = configs.length === 1 ? configs[0] : undefined;
 
   return {
-    break: breaks.length === 0 ? null : Math.min(...breaks),
+    break: only === undefined ? null : only.break,
     mutate: [...new Set(configs.flatMap((config) => config.mutate))],
   };
 }
@@ -213,9 +219,23 @@ export function strykerLogNameOf(file: string): string {
   return suffix === "" ? STRYKER_LOG_NAME : `stryker.${suffix}.log`;
 }
 
+/**
+ * 一份配置自己的分数 / 门槛 / 退出码。
+ *
+ * 多配置时合并分是分桶相加，只能跟「每份配置自己的门槛」分开看：摘要与开单按这里逐份印。
+ */
+export interface ScopeScore {
+  readonly file: string;
+  readonly score: number | null;
+  readonly breaking: number | null;
+  readonly code: number;
+}
+
 /** 一轮变异的结构化结论：kick 拿它渲染摘要，不再去读终端输出。 */
 export interface MutationOutcome {
   readonly code: number;
+  /** 每份配置自己的结论（单配置就一条）；多配置时合并 `code` 取最差，这里留全量。 */
+  readonly scopes: readonly ScopeScore[];
   /** `null` = 没跑成（stryker 没有产出报告）。 */
   readonly tally: MutantTally | null;
   /** `null` = 没跑成；NaN = 没有有效突变体。 */
@@ -351,7 +371,12 @@ function strykerLogsIn(dir: string): string[] {
 export interface MutationRun {
   readonly root: string;
   readonly reportDir: string;
-  /** `diff` 车道开 `--ignoreStatic`；全量车道不开。 */
+  /**
+   * `diff` 车道的标记（看护者的收窄轮）。
+   *
+   * 不再影响 stryker 的参数：`--ignoreStatic` 与 command runner + `coverageAnalysis: "off"`
+   * 冲突，Stryker 的 options-validator 会直接抛 `ConfigError`（AGENTS.md §11.2.8 的车道差异作废）。
+   */
   readonly lane?: "diff";
   readonly only?: string;
   /** 不读增量缓存（stryker 的 `--force`）。 */
@@ -434,7 +459,8 @@ function sumTally(tallies: readonly MutantTally[]): MutantTally {
 /**
  * 多配置的结论合并成一份：退出码取最差的，桶相加，存活清单取并集。
  *
- * 任一份没跑成（`tally = null`）时合并后也是 `null`：把缺一份报告念成一个分数是骗人。
+ * 合并分是分桶相加，与任何一份配置的门槛都不可比：`scopes` 留着每份自己的分数与门槛，
+ * 判定的真源是各配置自己的退出码。任一份没跑成（`tally = null`）时合并后也是 `null`。
  */
 function mergeOutcomes(outcomes: readonly MutationOutcome[]): MutationOutcome {
   const [primary, ...rest] = outcomes;
@@ -469,6 +495,7 @@ function mergeOutcomes(outcomes: readonly MutationOutcome[]): MutationOutcome {
 
   return {
     code: Math.max(...all.map((outcome) => outcome.code)),
+    scopes: all.flatMap((outcome) => outcome.scopes),
     tally,
     score: tally === null ? null : mutationScore(tally),
     survivedFiles: [...new Set(ran.flatMap((outcome) => outcome.survivedFiles))],
@@ -508,7 +535,6 @@ function runConfig(run: MutationRun, target: ConfigTarget, guardScript?: string)
       inPlace: config.inPlace,
       ...(run.force === true ? { force: true } : {}),
       ...(target.only === undefined ? {} : { only: target.only }),
-      ...(run.lane === "diff" ? { lane: "diff" as const } : {}),
     }),
   );
 
@@ -537,6 +563,7 @@ function runConfig(run: MutationRun, target: ConfigTarget, guardScript?: string)
 
     return {
       code: 1,
+      scopes: [{ file: config.file, score: null, breaking: config.break, code: 1 }],
       tally: null,
       score: null,
       survivedFiles: [],
@@ -570,10 +597,14 @@ function runConfig(run: MutationRun, target: ConfigTarget, guardScript?: string)
   // 成功才清：失败那一轮刚写的日志是现场，一份都不删。
   pruneStrykerLogs(dirname(reportDir), basename(reportDir));
 
+  const code = summarize(tally, config.break, reportPath);
+  const score = mutationScore(tally);
+
   return {
-    code: summarize(tally, config.break, reportPath),
+    code,
+    scopes: [{ file: config.file, score, breaking: config.break, code }],
     tally,
-    score: mutationScore(tally),
+    score,
     survivedFiles: survivedFileNames(report),
     survivedLocations: survivedLocations(report),
     survivedCounts: survivedCounts(report),

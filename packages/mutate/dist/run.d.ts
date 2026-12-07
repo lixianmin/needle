@@ -29,7 +29,13 @@ export declare function strykerConfigFiles(root: string): string[];
  * 两份配置指向同一个 `incrementalFile` 时抛错：那是静默串缓存的唯一来源，读到就该当场拒。
  */
 export declare function readStrykerConfigs(root: string): StrykerConfig[];
-/** 多配置合并出的范围：`mutate` 取并集，`break` 取最小的那个（任一配置低于自己的门槛就红）。 */
+/**
+ * 多配置合并出的范围：`mutate` 取并集，`break` 只在单配置时给出。
+ *
+ * 多配置时合并分是各配置分桶相加，与任何一份配置的门槛都不可比：honox 93.7 / logo 85.5
+ * 这种「一份过一份不过」正是反例，印「93% 对门槛 85.5」会让读者把真单当工具故障关掉。
+ * 判定看每份配置自己的退出码，摘要与开单逐份印（{@link ScopeScore}）。
+ */
 export declare function mergedScope(configs: readonly StrykerConfig[]): {
     readonly break: number | null;
     readonly mutate: readonly string[];
@@ -41,9 +47,22 @@ export declare function mergedScope(configs: readonly StrykerConfig[]): {
 export declare function reportNameOf(file: string): string;
 /** 该配置的 stryker 日志名：与报告同一套后缀，多配置的现场各留一份。 */
 export declare function strykerLogNameOf(file: string): string;
+/**
+ * 一份配置自己的分数 / 门槛 / 退出码。
+ *
+ * 多配置时合并分是分桶相加，只能跟「每份配置自己的门槛」分开看：摘要与开单按这里逐份印。
+ */
+export interface ScopeScore {
+    readonly file: string;
+    readonly score: number | null;
+    readonly breaking: number | null;
+    readonly code: number;
+}
 /** 一轮变异的结构化结论：kick 拿它渲染摘要，不再去读终端输出。 */
 export interface MutationOutcome {
     readonly code: number;
+    /** 每份配置自己的结论（单配置就一条）；多配置时合并 `code` 取最差，这里留全量。 */
+    readonly scopes: readonly ScopeScore[];
     /** `null` = 没跑成（stryker 没有产出报告）。 */
     readonly tally: MutantTally | null;
     /** `null` = 没跑成；NaN = 没有有效突变体。 */
@@ -97,7 +116,12 @@ export declare function pruneStrykerLogs(reportsDir: string, keepDir: string): v
 export interface MutationRun {
     readonly root: string;
     readonly reportDir: string;
-    /** `diff` 车道开 `--ignoreStatic`；全量车道不开。 */
+    /**
+     * `diff` 车道的标记（看护者的收窄轮）。
+     *
+     * 不再影响 stryker 的参数：`--ignoreStatic` 与 command runner + `coverageAnalysis: "off"`
+     * 冲突，Stryker 的 options-validator 会直接抛 `ConfigError`（AGENTS.md §11.2.8 的车道差异作废）。
+     */
     readonly lane?: "diff";
     readonly only?: string;
     /** 不读增量缓存（stryker 的 `--force`）。 */

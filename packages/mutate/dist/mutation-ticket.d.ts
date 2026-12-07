@@ -5,8 +5,9 @@
  * 这里一行副作用都没有：不读时钟、不碰磁盘、不发请求，所以每一处格式都能被用例逐字钉住。
  * 铸目录 / 写文件 / 建台账 / 通知在 `mutation-ticket-ports.ts`，装配见 `mutate-kick.ts`。
  */
-import type { RoundFacts } from "./mutation-summary.js";
+import { type RoundFacts } from "./mutation-summary.js";
 import type { SurvivedCounts, SurvivedLocations } from "./mutation-tally.js";
+import type { ScopeScore } from "./run.js";
 /** 新铸 tasks.md 只有一个任务组；通知里的 `taskRef` 用组号，`worker_start` 只收数字与点。 */
 export declare const TICKET_TASK_REF = "1";
 /** 渲染需要的全部事实：来自一轮摘要（`RoundFacts`），只取开单用到的那些。 */
@@ -15,6 +16,12 @@ export interface TicketFacts {
     readonly head: string;
     readonly score: number | null;
     readonly breaking: number | null;
+    /**
+     * 每份配置自己的分数 / 门槛 / 退出码（单配置就一条）。
+     *
+     * 多配置时 `score` 是分桶相加的合并分、`breaking` 是 `null`：正文逐份印，不拿合并分对单份门槛。
+     */
+    readonly scopes?: readonly ScopeScore[];
     readonly survivedFiles: readonly string[];
     /** 存活文件的第一处行号；缺键 = 报告没给位置（渲染成「报告未给位置」）。 */
     readonly survivedLocations: SurvivedLocations;
