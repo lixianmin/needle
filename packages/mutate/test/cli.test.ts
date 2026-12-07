@@ -15,7 +15,7 @@ import type { Host } from "../src/host.js";
 import { kickMain, runRound, type WorktreePort } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import { runMutationOutcome } from "../src/run.js";
-import { openTicket, type TicketPorts } from "../src/tickets.js";
+import { idempotencyKeyOf, openTicket, type TicketPorts } from "../src/tickets.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
 
 const HEAD = "a".repeat(40);
@@ -249,6 +249,19 @@ describe("runScoped", () => {
 
     expect(code).toBe(0);
     expect(lines.some((line) => line.includes("没有落在变异范围内的改动"))).toBe(true);
+  });
+});
+
+describe("idempotencyKeyOf", () => {
+  test("上限内原样用；超了换成稳定的短指纹（同一去重键恒得同一个键）", () => {
+    expect(idempotencyKeyOf("survivors:abc")).toBe("survivors:abc");
+
+    const long = `dryrun:${"x".repeat(300)}`;
+    const short = idempotencyKeyOf(long);
+
+    expect(short.length).toBeLessThanOrEqual(40);
+    expect(short).toBe(idempotencyKeyOf(long));
+    expect(short).not.toBe(idempotencyKeyOf(`${long}y`));
   });
 });
 

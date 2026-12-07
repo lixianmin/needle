@@ -5,6 +5,7 @@
  * 要写什么（标题 / 正文 / spec / tasks / 通知那一行）全在纯函数层 `mutation-ticket.ts`。
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -80,6 +81,25 @@ interface TicketRequest {
   readonly specsDir?: string;
 }
 
+/** foreman-server 的幂等键上限（`Idempotency-Key` 头，超了整条 ledger.add 被拒 422）。 */
+const IDEMPOTENCY_KEY_MAX = 200;
+
+/**
+ * 台账的幂等键：去重键在长度上限内原样用，超了就换成稳定的短指纹。
+ *
+ * 为什么必须有这一步：`dryrun:` 键带失败用例名，实测有超过 200 字符的，整条 `ledger.add`
+ * 回 `invalid_idempotency_key`——目录建了、台账没条目（2026-12-07 foreman 侧实测）。
+ * 短指纹用 sha256 前 32 位十六进制：同一个去重键恒得同一个键，重放仍幂等。
+ * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**，去重查询靠它，不靠幂等键。
+ */
+export function idempotencyKeyOf(dedupeKey: string): string {
+  if (dedupeKey.length <= IDEMPOTENCY_KEY_MAX) {
+    return dedupeKey;
+  }
+
+  return `sha256:${createHash("sha256").update(dedupeKey).digest("hex").slice(0, 32)}`;
+}
+
 /** 开一张单（或往既有单追加一轮）。 */
 export async function openTicket(request: TicketRequest): Promise<TicketResult> {
   const { facts, ports } = request;
@@ -132,7 +152,7 @@ export async function openTicket(request: TicketRequest): Promise<TicketResult> 
     title: ticketTitleOf(facts),
     body: ticketBodyOf({ facts, specPath }),
     specRef: specPath,
-    key,
+    key: idempotencyKeyOf(key),
     priority: ticketPriorityOf(facts),
     tags: ticketTagsOf(facts),
   });

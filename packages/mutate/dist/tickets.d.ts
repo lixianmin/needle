@@ -54,6 +54,15 @@ interface TicketRequest {
     /** 规格目录（仓库相对）；缺省 `docs/specs`。 */
     readonly specsDir?: string;
 }
+/**
+ * 台账的幂等键：去重键在长度上限内原样用，超了就换成稳定的短指纹。
+ *
+ * 为什么必须有这一步：`dryrun:` 键带失败用例名，实测有超过 200 字符的，整条 `ledger.add`
+ * 回 `invalid_idempotency_key`——目录建了、台账没条目（2026-12-07 foreman 侧实测）。
+ * 短指纹用 sha256 前 32 位十六进制：同一个去重键恒得同一个键，重放仍幂等。
+ * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**，去重查询靠它，不靠幂等键。
+ */
+export declare function idempotencyKeyOf(dedupeKey: string): string;
 /** 开一张单（或往既有单追加一轮）。 */
 export declare function openTicket(request: TicketRequest): Promise<TicketResult>;
 /**

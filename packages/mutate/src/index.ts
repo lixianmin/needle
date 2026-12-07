@@ -56,7 +56,13 @@ export {
   type TicketFacts,
 } from "./mutation-ticket.js";
 export { kickMain, runKick, runRound, type RoundOutcome, type WatchDeps } from "./kick.js";
-export { openTicket, ticketPorts, type TicketPorts, type TicketResult } from "./tickets.js";
+export {
+  idempotencyKeyOf,
+  openTicket,
+  ticketPorts,
+  type TicketPorts,
+  type TicketResult,
+} from "./tickets.js";
 export {
   mutateMain,
   readStrykerConfig,

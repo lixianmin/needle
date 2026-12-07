@@ -11,7 +11,7 @@ export { diffReceipt, selectScopedFiles, NOT_COMMITTED_NOTE } from "./mutation-d
 export { DRYRUN_DISCIPLINE } from "./mutation-discipline.js";
 export { abnormalTicketFacts, dedupeKeyOf, notifyPromptOf, roundLineOf, specTextOf, tasksTextOf, TICKET_TASK_REF, ticketBodyOf, ticketFactsOf, ticketPriorityOf, ticketSlugOf, ticketTagsOf, ticketTitleOf, } from "./mutation-ticket.js";
 export { kickMain, runKick, runRound } from "./kick.js";
-export { openTicket, ticketPorts } from "./tickets.js";
+export { idempotencyKeyOf, openTicket, ticketPorts, } from "./tickets.js";
 export { mutateMain, readStrykerConfig, runMutation, runMutationOutcome, } from "./run.js";
 export { baseDegradeReason, passedWithoutRun, scopeDegradeReason } from "./mutation-kick.js";
 export { renderRoundSummary } from "./mutation-summary.js";
