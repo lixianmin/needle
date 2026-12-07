@@ -2,78 +2,140 @@
 
 # AGENTS.md 与本仓实际对齐
 
-## 背景
+## 状态
 
-`AGENTS.md` 于 2026-12-07 由人类重写为新版结构（§9 核心文档 / §10 架构原则 / §11 Typescript）。
-重写稿大量沿用了「服务端项目模板」与旧编号口径，与本仓（5 个 workspace 包 + 示例 app）实际不符。
-本单是**审计单**：先列出全部不一致，再按人类拍板逐条修。
+- 2026-12-07 已完成（人类当场指示）：`docs/superpowers/` 删除，变更单移到 `docs/specs/`，
+  历史设计与计划归档到 `docs/archive/superpowers/`；`docs/best-practices/` 删除；
+  `.pi/orch.json` 的 `contract.specsDir` 改成 `docs/specs`；`docs/01.memory.md` 的路径与索引同步更新。
+- 待办：AGENTS.md 正文修改（人类维护，本单只给文本）；变异测试口径与 `@needle/mutate` 接入方案见下。
 
-审计范围：`AGENTS.md` 全文 vs 仓库实况（`package.json`、`scripts/`、`stryker*.conf.json`、`.pi/orch.json`、`docs/` 目录）。
+## 一、变异测试：为什么必须 `--inPlace`（实测）
 
-## 现状：不一致清单
+环境：`typescript@7.0.2`（native/Go 版）+ `@stryker-mutator/core@10.1.1`。
 
-### A. 文档路径（§9）
+不加 `--inPlace` 直接跑：
 
-| AGENTS.md 写 | 仓库实际 |
-|---|---|
-| `docs/specs/<change-id>/spec.md` | `docs/superpowers/specs/<change-id>/spec.md`（`.pi/orch.json` 的 `contract.specsDir`） |
-| `docs/specs/<change-id>/worklog.md` | `worklog-<taskRef>.md`（如 `worklog-1.1.md`） |
-| —（未索引） | `docs/best-practices/` 4 篇（只在 `docs/01.memory.md` 文件索引里） |
+```
+$ bunx stryker run --mutate packages/honox/src/route.ts --dryRunOnly
+TypeError: ts.parseConfigFileTextToJson is not a function
+    at TSConfigPreprocessor.rewriteTSConfigFile (sandbox/ts-config-preprocessor.js:46:39)
+```
 
-附带：foreman 的 `specRef` 写入口**硬校验** `docs/specs/<changeId>/spec.md` 形态，与工具实际落点冲突
-（2026-12-07 填 specRef 时被拒一次）。
+原因（读源码确认）：`ts-config-preprocessor.js` 的 `preprocess()` 第一行是
+`if (this.options.inPlace) return;`——只有 inPlace 才跳过「改写沙盒里的 tsconfig」这一步；
+否则它会 `await import('typescript')` 并调用 `ts.parseConfigFileTextToJson`。
+TS 7 native 版没有这个 API（`require('typescript')` 只导出 2 个 key），直接崩。
 
-### B. 门禁与测试口径（§11.1）
+所以 `--inPlace` 不是习惯，是本仓 TS 版本的硬约束。加 `--inPlace` 后同样命令 4.7 秒跑完，93.75%。
 
-| AGENTS.md 写 | 仓库实际 |
-|---|---|
-| `bun run gates` = tsc → lint → format:check → arch → scan → coverage | `bun install` → `example:install` → `build` → `tsc --noEmit` → `bun test` → `coverage` → `example:typecheck` → `test/smoke/node.mjs` |
-| 无 lint / format:check / arch / scan | 根 `package.json` 没有这四个脚本；`eslint.config.js` 不存在（§11.3 却说风格配置在那里） |
-| 覆盖率 ≥95%，按**每个源文件**行覆盖，`scripts/` 算且每文件必须出现 | `scripts/check-coverage.ts`：**90%**，按**每个包** `src` 行覆盖，`scripts/` 不算 |
+替代方案（都不推荐，列出权衡）：
 
-### C. 变异测试（§11.2）
+1. **把根 `typescript` 降到 6.x，TS 7 用别名**：能用沙盒，但 `tsc` 主链路要换调用方式，
+   构建脚本与 IDE 都要跟着改，收益只是「文件不落在工作树」。
+2. **给 Stryker 打个补丁**（把 `parseConfigFileTextToJson` 换成 `readConfigFile`）：升级即失效，
+   而且要对 `node_modules` 打补丁。
+3. **保留 `--inPlace`**：代价是工作时序——运行期间直接改工作树，结束后从 `.stryker-tmp/backup-*` 还原。
+   → 必须在干净工作树里跑，或者锁住单槽（现有 KV 租约就是干这个的）。
 
-| AGENTS.md 写 | 仓库实际 |
-|---|---|
-| §11.2.7 `--inPlace` 现在是 `false`，不要开回来 | `package.json` 的 `mutate` / `mutate:full` 显式 `--inPlace`（memory 2026-10-25：TS 7 沙盒预处理崩，`--inPlace` 是硬约束）；两份 `stryker*.conf.json` 未设 `inPlace`（默认 false） |
-| §11.2.8 合并后 detach 起 `bun run mutate:janitor` | 无此脚本；实际是 `mutate` / `mutate:full` / `mutate:diff`，且**不在** `gates` 里（2026-10-25 人类指示：全量太慢，进锁前在功能分支跑） |
-| §11.2.6 新增源文件默认进范围（glob） | 范围只有 `packages/honox` + `packages/logo` 两份配置；`got` / `shell` / `mutate` 三包未进 |
-| —（文档里没有） | `@needle/mutate` 包（412ed69 合入）在 docs 里零引用，无 spec；`bin.ts` 强制 `--host`，但 `cli.ts:5` 注释声称「不传就用内置适配读 `.pi/orch.json`」——该实现不存在；`strykerArgs()` 不带 `--inPlace`；`readStrykerConfig()` 只认 `stryker.conf.json`，logo 车道无归宿；全量车道要 KV 租约 |
+结论：**TS 7 项目用 `--inPlace` + 干净树 + 单槽锁；TS 6 项目用默认沙盒。** AGENTS.md 里不必写死
+`false`，写「跟着 TS 版本走，理由见本条」。
 
-### D. 版本与包结构（§11.4 / §11.5）
+## 二、增量：必须开，但有一个已知盲区
 
-| AGENTS.md 写 | 仓库实际 |
-|---|---|
-| 「当前单包，版本只有根 `package.json` 一个来源」 | 5 个 workspace 包（got / logo / shell / honox / mutate），`version:sync` 同步到各包，`test/version-lock.test.ts` 钉住逐字相等 |
-| 入口文件 `app/main.ts` / `app/app.ts` / `app/viper.ts` / `app/dao/db.ts` / `core/` / `res/config/` | `packages/*/src` + 示例 `examples/honox-app/app`；无 `core/`、无 `res/config/` |
+Stryker 10.1.1 增量复用规则（源码 `mutants/incremental-differ.js` 的类注释，逐条）：
 
-### E. 服务端约定（§10.2）
+- 变异体的**代码位置没变**才复用结果；
+- 被杀掉的变异体：**嫌犯测试没改**才复用；
+- 存活的变异体：**没有新增测试**才复用。
 
-§10.2 写的是「新服务端项目模板」：`/next_id` 接口、sqlite + `app/dao/schema.ts`、迁移备份到 `data/backups/`、
-`/health` 带 `schemaVersion`、禁 put/patch/delete。本仓是日志 / Shell / Hono 工具包，没有数据库、没有 dao、
-没有 `/next_id`。示例 app 只有 `GET` + `POST` 与 `/health`（无 `schemaVersion`）。
+实测（`packages/honox/src/route.ts`，32 个变异体）：
 
-### F. 结构约束可测性（§10.1）
+```
+首轮  --incremental    5.0s   "No incremental result file found ... full mutation testing run"
+次轮  --incremental    0.96s  "Found 1 of 578 file(s) ... with 32 mutant(s)"
+```
 
-§10.1 写「单文件 ≤300 行 / 方法 ≤50 行 / 文件方法数 ≤7 / 成员变量 ≤7」。当前无工具校验，
-且已有超标：`packages/mutate/src/kick.ts` 594 行、`run.ts` 426 行。
+两个坑：
 
-## 待拍板（人类决定后才能动手）
+1. **两份配置默认写同一个缓存文件** `reports/stryker-incremental.json`，honox 与 logo 会互相踩。
+   每份配置必须设 `incrementalFile`（如 `reports/stryker-incremental.honox.json`）。
+2. **只加强现有测试的断言、不新增测试**时，存活变异体不会重跑——这正是 2026-10-25 那次
+   「加了 4 条断言分数没变」的来源。规则：**改动只碰测试文件时，跑 `--force` 或不复用缓存**。
 
-1. **specsDir**：把 `.pi/orch.json` 的 `contract.specsDir` 切到 `docs/specs`（同时对齐 foreman 校验），
-   并把 `worklog` 命名统一为 `worklog-<taskRef>.md`；还是保持现状、改 AGENTS.md？
-2. **门禁口径**：AGENTS.md 改成实际链路（无 lint/format/arch/scan）？
-   还是补 `lint` / `format:check` / `arch` / `scan` 四个脚本（工作量大，需另立单）？覆盖率按 90%/包 还是 95%/源文件？
-3. **模板段落去留**：§10.2 服务端约定与 §11.5 `app/` + `core/` + `res/config/` 入口清单
-   是给**新服务端项目**的模板，不属于本仓——删掉、还是挪到单独模板文档？
+因此 AGENTS.md §11.2 应该写：增量是默认，全量（`--force`）留给「只改了测试」与「重建基线」；
+全量不进合并门禁，合并后后台跑。
+
+## 三、`@needle/mutate` 现状（412ed69 合入）与缺口
+
+现状：包导出判定、文案、CLI 流程与三个宿主 port（KV / git / 台账），进程入口是
+`needle-mutate <mutate|kick> --host <文件>`。
+
+接不进本仓的四条硬缺口（都有代码位置）：
+
+1. `bin.ts` 强制 `--host`，但 `cli.ts:5` 的注释声称「不传就用内置 HTTP KV / git / 台账适配」——
+   **这套内置实现不存在**，注释是假的。
+2. `mutate-args.ts` 的 `strykerArgs()` 不带 `--inPlace` → 本仓 TS 7 直接崩（见第一节）。
+3. `run.ts:82` 的 `readStrykerConfig()` 只读 `stryker.conf.json` → logo 的第二份配置没有归宿；
+   增量缓存也没有 per-config 区分。
+4. 全量车道要 KV 租约（foreman-server），没服务时 fail-closed；`--only` / `--diff` 不需要锁。
+
+另外 `bun run mutate:diff` 走 `scripts/mutate-diff.ts`，包里有第二份 diff 实现（`mutation-diff.ts`），
+两份逻辑并存。
+
+## 四、方案（建议按这个做，人类拍板后拆单）
+
+**目标**：变异测试对本仓与其它项目是同一套入口、同一套口径、默认增量。
+
+1. **包里补齐能力**（一个 change）：
+   - `--inPlace` 由配置决定（读 `stryker.conf.json` 的同名字段或按 TS 版本判断），CLI 可覆盖；
+   - 支持**多配置**：按 glob 收集 `stryker*.conf.json`，逐个跑，各自 `incrementalFile`；
+   - `mutate:janitor` 作为包的入口之一：合并后后台跑全量+增量，结论落日志与台账，不阻塞合并；
+   - 删掉 `scripts/mutate-diff.ts`，`mutate:diff` 走包里的实现。
+2. **本仓接入**（一个 change）：`scripts/mutate-host.ts` 导出 `Host`（git 用仓库自身、KV 用
+   foreman-server、台账用 foreman API）；`package.json` 的 `mutate` / `mutate:diff` / `mutate:janitor`
+   改成 `bunx needle-mutate …`。
+3. **其它项目接入**：每仓只写自己的 `mutate-host.ts` + `stryker*.conf.json`，其余全在包里。
+   AGENTS.md 里写死「每个包必须有 stryker 配置；没有就是欠账」。
+
+## 五、AGENTS.md 待改（人类维护，以下是建议文本）
+
+§9 核心文档（路径已改完，正文对齐）：
+
+```markdown
+- docs/specs/<change-id>/spec.md — 派单唯一入口：需求 / 范围 / 验收 / 不做。
+- docs/specs/<change-id>/tasks.md — 任务明细。
+- docs/specs/<change-id>/worklog-<taskRef>.md — 任务进度与结论。
+- docs/archive/ — 历史资料，只读。
+```
+
+§11.2 第 7、8 条替换为：
+
+```markdown
+7. **`--inPlace` 跟着 TypeScript 版本走**：TS 7（native）必须 `--inPlace`，否则 Stryker 沙盒改写
+   tsconfig 时调用 `ts.parseConfigFileTextToJson` 直接崩；TS 6 及以下用默认沙盒。
+   `--inPlace` 会改工作树，因此只能在干净树里跑，并由单槽锁串行。
+8. **增量是默认**：`incremental: true`，每份配置独立的 `incrementalFile`。
+   只改测试文件（不新增用例）时必须 `--force`，否则存活变异体不会重跑。
+   全量不进合并门禁；合并后由 `needle-mutate kick` 后台跑，不阻塞合并。
+```
+
+§11.4 版本号（本仓是多包）：
+
+```markdown
+- 版本号只有根 `package.json` 一个来源；各包由 `bun run version:sync` 同步，`test/version-lock.test.ts` 钉住逐字相等。
+- 粒度按 change：一个 change 只 +1 一次；minor / major 由人类决定。
+```
+
+§10.2 与 §11.5 的 `app/` + `core/` + `res/config/` + sqlite 段落：属于新服务端项目模板，
+本仓不适用。建议移到单独的 `docs/templates/server-app.md`，AGENTS.md 只留一句指针。
 
 ## 不在范围
 
-- 不修代码，只改文档与配置（`.pi/orch.json` 属本机配置，需人类确认后手改）。
-- 不处理 `@needle/mutate` 接入（另立单，需先补 spec）。
-- 不动 CRLF / `.gitattributes` 议题（另议）。
+- 不修代码/配置（等本单拍板后另立 change）。
+- 不动 `AGENTS.md`（人类维护）。
+- CRLF / `.gitattributes` 另议。
 
 ## 验收
 
-- 上述 A~F 每条都有明确落点（改 AGENTS.md / 改配置 / 立新单 / 判定「保持现状」）。
-- 改完后按新文档跑一遍 `bun run gates`，口径与文档一字不差。
+- 本单拍板后，AGENTS.md 与仓库实际逐条一致（§9 / §11.2 / §11.4 三处不再矛盾）。
+- 变异测试：`bun run mutate` 首轮全量、次轮增量，两份配置各用各的缓存文件。
