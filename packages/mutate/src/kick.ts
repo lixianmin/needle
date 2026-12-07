@@ -38,7 +38,7 @@ import {
 } from "./mutation-summary.js";
 import { ticketFactsOf } from "./mutation-ticket.js";
 import { reportStamp } from "./mutate-args.js";
-import { type MutationOutcome, readStrykerConfig, runMutationOutcome } from "./run.js";
+import { type MutationOutcome, mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { selectScopedFiles } from "./mutation-diff.js";
 import { openTicket, type TicketPorts, ticketPorts } from "./tickets.js";
 import { unattributedFailureText } from "./mutation-log-digest.js";
@@ -501,7 +501,8 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   let stage = "读 stryker.conf.json";
 
   try {
-    const config = readStrykerConfig(root);
+    // 多配置：候选范围取所有配置的并集，门槛取最严的那个（spec A.2 / A.3）。
+    const config = mergedScope(readStrykerConfigs(root));
     stage = "装配（worktree / 开单口）";
     const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);
 

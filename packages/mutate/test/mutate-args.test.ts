@@ -22,6 +22,23 @@ describe("strykerArgs", () => {
   test("没给 --only 就不拼 --mutate（跑配置里的全范围）", () => {
     expect(strykerArgs({})).toStrictEqual(["stryker", "run"]);
   });
+
+  test("configFile 作为位置参数传下去：多配置靠它区分", () => {
+    expect(strykerArgs({ configFile: "stryker.logo.conf.json" })).toStrictEqual([
+      "stryker",
+      "run",
+      "stryker.logo.conf.json",
+    ]);
+  });
+
+  test("--inPlace 由配置决定：true 才拼（TS 7 不加必崩）", () => {
+    expect(strykerArgs({ inPlace: true })).toStrictEqual(["stryker", "run", "--inPlace"]);
+    expect(strykerArgs({ inPlace: false })).toStrictEqual(["stryker", "run"]);
+  });
+
+  test("--force 只清全量车道的增量缓存", () => {
+    expect(strykerArgs({ force: true })).toStrictEqual(["stryker", "run", "--force"]);
+  });
 });
 
 describe("reportStamp", () => {
@@ -75,6 +92,15 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--diff", "--wait", "--report-dir", "reports/x"])).toThrow(
       "不能与 --diff",
     );
+  });
+
+  test("--force：全量车道认它，diff 车道拒它", () => {
+    expect(parseArgs(["--force"])).toStrictEqual({ force: true });
+    expect(parseArgs(["--only", "core/id.ts", "--force"])).toStrictEqual({
+      only: "core/id.ts",
+      force: true,
+    });
+    expect(() => parseArgs(["--diff", "--wait", "--force"])).toThrow("只与全量车道");
   });
 
   test("--only / --report-dir 写在 --diff 前面也不许被静默丢掉", () => {

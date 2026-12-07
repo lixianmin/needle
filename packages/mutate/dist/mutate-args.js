@@ -18,6 +18,7 @@ export function parseArgs(argv) {
     let reportDir;
     let diff = false;
     let wait = false;
+    let force = false;
     const bases = [];
     for (let index = 0; index < argv.length; index += 1) {
         const flag = argv[index] ?? "";
@@ -27,6 +28,10 @@ export function parseArgs(argv) {
         }
         if (flag === "--wait") {
             wait = true;
+            continue;
+        }
+        if (flag === "--force") {
+            force = true;
             continue;
         }
         if (!flag.startsWith("--")) {
@@ -55,6 +60,10 @@ export function parseArgs(argv) {
         if (!wait) {
             throw new Error("--diff 需要 --wait（拿不到锁就每秒轮询，不设超时）");
         }
+        // --force 只属于全量车道：diff 车道的分数不与全量可比，不该被清缓存影响。
+        if (force) {
+            throw new Error("--force 只与全量车道一起用（不能与 --diff 一起用）");
+        }
         // --only / --report-dir 写在 --diff 前面时也会落到这两个变量里：不在这里拒就会被静默丢掉。
         if (only !== undefined || reportDir !== undefined) {
             throw new Error("--only / --report-dir 不能与 --diff 一起用");
@@ -73,18 +82,25 @@ export function parseArgs(argv) {
     return {
         ...(only === undefined ? {} : { only }),
         ...(reportDir === undefined ? {} : { reportDir }),
+        ...(force ? { force } : {}),
     };
 }
 /**
- * stryker 的参数表（抽出来为了用例能直接钉住「哪条车道带 --ignoreStatic」）。
+ * stryker 的参数表（抽出来为了用例能直接钉住「哪条车道带 --ignoreStatic」「哪份配置带 --inPlace」）。
  *
  * `--mutate` 是**逗号分隔**的模式列表：路径里出现逗号会被拆成两个模式（罕见，先记一笔，不处理）。
+ *
+ * `--inPlace` 由配置决定（spec `12-07T12-07-mutation-kick-wiring` A.1）：TS 7 原生没有
+ * `ts.parseConfigFileTextToJson`，不加它时 Stryker 的沙盒改写 tsconfig 会抛 `TypeError`。
  */
 export function strykerArgs(run) {
     return [
         "stryker",
         "run",
+        ...(run.configFile === undefined ? [] : [run.configFile]),
         ...(run.only === undefined ? [] : ["--mutate", run.only]),
         ...(run.lane === "diff" ? ["--ignoreStatic"] : []),
+        ...(run.force === true ? ["--force"] : []),
+        ...(run.inPlace === true ? ["--inPlace"] : []),
     ];
 }

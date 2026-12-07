@@ -19,9 +19,12 @@
   "reporters": [
     "clear-text",
     "progress",
-    "html"
+    "html",
+    "json"
   ],
-  "incremental": false,
+  "inPlace": true,
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.honox.json",
   "tempDirName": ".stryker-tmp",
   "disableTypeChecks": false
 }

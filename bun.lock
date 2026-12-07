@@ -8,6 +8,7 @@
         "@needle/got": "workspace:*",
         "@needle/honox": "workspace:*",
         "@needle/logo": "workspace:*",
+        "@needle/mutate": "workspace:*",
         "@needle/shell": "workspace:*",
         "@sinclair/typebox": "^0.34.52",
         "@stryker-mutator/core": "^10.1.1",
@@ -21,11 +22,11 @@
     },
     "packages/got": {
       "name": "@needle/got",
-      "version": "0.3.99",
+      "version": "0.3.100",
     },
     "packages/honox": {
       "name": "@needle/honox",
-      "version": "0.3.99",
+      "version": "0.3.100",
       "dependencies": {
         "@needle/got": "workspace:*",
         "@needle/logo": "workspace:*",
@@ -48,11 +49,11 @@
     },
     "packages/logo": {
       "name": "@needle/logo",
-      "version": "0.3.99",
+      "version": "0.3.100",
     },
     "packages/mutate": {
       "name": "@needle/mutate",
-      "version": "0.3.99",
+      "version": "0.3.100",
       "bin": {
         "needle-mutate": "./dist/bin.js",
       },
@@ -62,7 +63,7 @@
     },
     "packages/shell": {
       "name": "@needle/shell",
-      "version": "0.3.99",
+      "version": "0.3.100",
       "dependencies": {
         "@needle/logo": "workspace:*",
       },

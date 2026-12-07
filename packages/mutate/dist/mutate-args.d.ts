@@ -10,6 +10,8 @@ interface MutateArgs {
     readonly only?: string;
     readonly reportDir?: string;
     readonly diff?: DiffArgs;
+    /** 全量车道：不读增量缓存（只改测试文件不新增用例时必须用它）。 */
+    readonly force?: boolean;
 }
 /** `--diff` 模式下确定的那一件事：基线。`--wait` 是必填项，不进结果。 */
 interface DiffArgs {
@@ -18,15 +20,24 @@ interface DiffArgs {
 /** 东八区 `YYYY-MM-DDTHH-MM-SS`：可排序、不含冒号，直接当目录名。 */
 export declare function reportStamp(now: number): string;
 export declare function parseArgs(argv: readonly string[]): MutateArgs;
-/** 一轮的哪条车道与哪个 `--mutate` 范围：只取这两项，用例不必造整个运行入参。 */
+/** 一轮的哪条车道、哪个配置、哪个 `--mutate` 范围：用例不必造整个运行入参。 */
 interface LaneArgs {
     readonly lane?: "diff";
     readonly only?: string;
+    /** 配置文件（仓库相对路径）；缺省不传，stryker 自己找 `stryker.conf.json`。 */
+    readonly configFile?: string;
+    /** 配置里的 `inPlace`。 */
+    readonly inPlace?: boolean;
+    /** 全量车道：不读增量缓存。 */
+    readonly force?: boolean;
 }
 /**
- * stryker 的参数表（抽出来为了用例能直接钉住「哪条车道带 --ignoreStatic」）。
+ * stryker 的参数表（抽出来为了用例能直接钉住「哪条车道带 --ignoreStatic」「哪份配置带 --inPlace」）。
  *
  * `--mutate` 是**逗号分隔**的模式列表：路径里出现逗号会被拆成两个模式（罕见，先记一笔，不处理）。
+ *
+ * `--inPlace` 由配置决定（spec `12-07T12-07-mutation-kick-wiring` A.1）：TS 7 原生没有
+ * `ts.parseConfigFileTextToJson`，不加它时 Stryker 的沙盒改写 tsconfig 会抛 `TypeError`。
  */
 export declare function strykerArgs(run: LaneArgs): string[];
 export {};

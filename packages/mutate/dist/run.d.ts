@@ -5,13 +5,42 @@ import { type MutantTally, type SurvivedCounts, type SurvivedLocations } from ".
 export declare const REPORTS_DIR = "reports";
 /** stryker 自己的输出（stdout + stderr）：失败的真因只在这里。 */
 export declare const STRYKER_LOG_NAME = "stryker.log";
-/** `stryker.conf.json` 里本脚本读的三项：判退出码的门槛、报告落点、diff 车道要的交集范围。 */
+/** `stryker.conf.json` 里本脚本读的几项：判退出码的门槛、报告落点、diff 车道要的交集范围、以及两条只给 stryker 的参数开关。 */
 export interface StrykerConfig {
+    /** 文件名（仓库相对），多配置时用来区分报告与日志。 */
+    readonly file: string;
     readonly break: number | null;
     readonly reportFile: string;
     readonly mutate: readonly string[];
+    /** `inPlace`：TS 7 下必须为 `true`，否则沙盒改写 tsconfig 直接抛。 */
+    readonly inPlace: boolean;
+    /** 增量缓存文件；`incremental` 为 `false` 时是 `null`。 */
+    readonly incrementalFile: string | null;
 }
-export declare function readStrykerConfig(root: string): StrykerConfig;
+/** 缺省配置文件名：`--only` 短跑与非多配置场景仍以它为准。 */
+export declare const DEFAULT_CONFIG_FILE = "stryker.conf.json";
+/** 读一份配置。`file` 缺省是 `stryker.conf.json`（多配置时由 {@link readStrykerConfigs} 逐个给）。 */
+export declare function readStrykerConfig(root: string, file?: string): StrykerConfig;
+/** 根目录的配置文件清单（字典序，`stryker.conf.json` 排在前面）。一份都没有就抛。 */
+export declare function strykerConfigFiles(root: string): string[];
+/**
+ * 读根目录的全部配置：多配置逐个跑（spec `12-07T12-07-mutation-kick-wiring` A.2）。
+ *
+ * 两份配置指向同一个 `incrementalFile` 时抛错：那是静默串缓存的唯一来源，读到就该当场拒。
+ */
+export declare function readStrykerConfigs(root: string): StrykerConfig[];
+/** 多配置合并出的范围：`mutate` 取并集，`break` 取最小的那个（任一配置低于自己的门槛就红）。 */
+export declare function mergedScope(configs: readonly StrykerConfig[]): {
+    readonly break: number | null;
+    readonly mutate: readonly string[];
+};
+/**
+ * 该配置的报告落点名：主配置仍是 `mutation.json`（kick 的 `reports/<时刻>/mutation.json` 不变），
+ * 其余配置带后缀，多份报告在同一目录里互不覆盖。
+ */
+export declare function reportNameOf(file: string): string;
+/** 该配置的 stryker 日志名：与报告同一套后缀，多配置的现场各留一份。 */
+export declare function strykerLogNameOf(file: string): string;
 /** 一轮变异的结构化结论：kick 拿它渲染摘要，不再去读终端输出。 */
 export interface MutationOutcome {
     readonly code: number;
@@ -57,7 +86,7 @@ export declare function runStryker(root: string, args: readonly string[], guardS
  */
 export declare function packagedGuard(): string;
 /** stryker 日志的落点：与报告同一个 `reports/<时刻>/`。 */
-export declare function strykerLogPath(reportDir: string): string;
+export declare function strykerLogPath(reportDir: string, name?: string): string;
 /**
  * 清掉旧的 stryker 日志（只清成功轮次）：成功留最近 5 份，失败全留。
  *
@@ -71,11 +100,26 @@ export interface MutationRun {
     /** `diff` 车道开 `--ignoreStatic`；全量车道不开。 */
     readonly lane?: "diff";
     readonly only?: string;
+    /** 不读增量缓存（stryker 的 `--force`）。 */
+    readonly force?: boolean;
     readonly stryker?: StrykerRunner;
 }
 /** 把报告与分数打出来，返回退出码（低于 break 即 1）。 */
 export declare function summarize(tally: MutantTally, breaking: number | null, reportPath: string): number;
-/** 跑一轮变异并返回结构化结论（kick 用它渲染摘要）；没有报告时 `tally = null`。 */
+/** 一份配置的一次跑：配置本身，加上分给它的 `--mutate` 范围（`undefined` = 跑配置里的全范围）。 */
+interface ConfigTarget {
+    readonly config: StrykerConfig;
+    readonly only?: string;
+}
+/** 该配置要吃下的文件：`only` 逗号列表按本配置的 `mutate` 范围过滤。 */
+export declare function scopedFilesOf(config: StrykerConfig, only: string): string[];
+/**
+ * 这一轮要跑的配置：多配置逐个跑；给了 `only` 就只留给命中自己范围的那几份。
+ *
+ * `only` 一份配置都不命中就抛：静默当「跑完了」会把一次拼错的路径念成一次通过。
+ */
+export declare function configTargetsOf(run: MutationRun): ConfigTarget[];
+/** 跑一轮变异（多配置逐个跑）并返回结构化结论；没有报告的那份配置会让 `tally = null`。 */
 export declare function runMutationOutcome(run: MutationRun, guardScript?: string): MutationOutcome;
 /** 跑一轮变异并打印结论；返回退出码。 */
 export declare function runMutation(run: MutationRun, guardScript?: string): number;

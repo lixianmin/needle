@@ -621,6 +621,29 @@ describe("runMutation 与 runMutationOutcome 的边角", () => {
 });
 
 describe("mutateMain 的其余分支", () => {
+  test("跑之前先走宿主的 prepareTree（示例 app 的依赖）", async () => {
+    const calls: string[] = [];
+    const host = {
+      ...hostOf(),
+      prepareTree: (tree: string) => calls.push(tree),
+    };
+    const code = await mutateMain(host, {
+      argv: [],
+      leasePort: {
+        read: async () => ({ ok: true, value: null }),
+        take: async () => ({ ok: true, value: true }),
+        renew: async () => ({ ok: true, value: true }),
+        release: async () => ({ ok: true, value: true }),
+      },
+      heartbeat: () => async () => undefined,
+      run: () => 0,
+      write: () => undefined,
+    });
+
+    expect(code).toBe(0);
+    expect(calls).toStrictEqual([host.root]);
+  });
+
   test("--diff 的基线读不出来：抛到入口，退出 1", async () => {
     const code = await mutateMain(hostOf(), {
       argv: ["--diff", "--wait"],

@@ -13,7 +13,7 @@ import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFai
 import { renderRoundSummary, } from "./mutation-summary.js";
 import { ticketFactsOf } from "./mutation-ticket.js";
 import { reportStamp } from "./mutate-args.js";
-import { readStrykerConfig, runMutationOutcome } from "./run.js";
+import { mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { selectScopedFiles } from "./mutation-diff.js";
 import { openTicket, ticketPorts } from "./tickets.js";
 import { unattributedFailureText } from "./mutation-log-digest.js";
@@ -321,7 +321,8 @@ export async function kickMain(host, deps = {}) {
     const agentId = agentIdOf(deps.env ?? process.env);
     let stage = "读 stryker.conf.json";
     try {
-        const config = readStrykerConfig(root);
+        // 多配置：候选范围取所有配置的并集，门槛取最严的那个（spec A.2 / A.3）。
+        const config = mergedScope(readStrykerConfigs(root));
         stage = "装配（worktree / 开单口）";
         const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);
         stage = "跑轮 / 写摘要";
