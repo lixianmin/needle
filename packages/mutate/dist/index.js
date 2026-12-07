@@ -4,7 +4,7 @@
  * 包里没有传输层：KV / git / 台账都由宿主按 {@link Host} 注入，两个仓共用同一份判定。
  */
 export * from "./host.js";
-export { LEASE_HEARTBEAT_INTERVAL_MS, LEASE_KEY, LEASE_TTL_SECONDS, LEASE_WAIT_INTERVAL_MS, leaseBusyLine, leaseOwnerLine, parseLeaseOwner, serializeLeaseOwner, } from "./mutate-lease.js";
+export { acquireLease, judgeLease, LEASE_HEARTBEAT_INTERVAL_MS, LEASE_KEY, LEASE_TTL_SECONDS, LEASE_WAIT_INTERVAL_MS, leaseBusyLine, leaseOwnerLine, parseLeaseOwner, releaseLease, renewLease, sameLeaseOwner, serializeLeaseOwner, waitForLease, } from "./mutate-lease.js";
 export { leaseLogPath, leaseOwnerNow, mutateCacheDir, mutationLeaseUrl, startLeaseHeartbeat, } from "./lock.js";
 export { cli, hostPathOf, loadHost } from "./cli.js";
 export { diffReceipt, selectScopedFiles, NOT_COMMITTED_NOTE } from "./mutation-diff.js";
@@ -18,4 +18,4 @@ export { renderRoundSummary } from "./mutation-summary.js";
 export { unattributedFailureText, unattributedFailures } from "./mutation-log-digest.js";
 export { mutationScore, tallyMutants } from "./mutation-report.js";
 export { parseArgs, reportStamp } from "./mutate-args.js";
-export { GUARD_DEFAULT_PLAN, MUTATE_TIMEOUT_MS } from "./watchdog.js";
+export { GUARD_DEFAULT_PLAN, GUARD_KILL_EXIT, GUARD_RSS_KILL_EXIT, GUARD_TIMEOUT_EXIT, guardArgv, MUTATE_TIMEOUT_MS, } from "./watchdog.js";

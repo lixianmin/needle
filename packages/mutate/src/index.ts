@@ -7,7 +7,9 @@
 export * from "./host.js";
 
 export {
+  acquireLease,
   type AcquireResult,
+  judgeLease,
   LEASE_HEARTBEAT_INTERVAL_MS,
   LEASE_KEY,
   LEASE_TTL_SECONDS,
@@ -18,8 +20,12 @@ export {
   type LeasePort,
   type LeaseWaitResult,
   parseLeaseOwner,
+  releaseLease,
   type ReleaseResult,
+  renewLease,
+  sameLeaseOwner,
   serializeLeaseOwner,
+  waitForLease,
 } from "./mutate-lease.js";
 
 export {
@@ -64,4 +70,11 @@ export { renderRoundSummary, type RoundFacts, type RoundVerdict } from "./mutati
 export { unattributedFailureText, unattributedFailures } from "./mutation-log-digest.js";
 export { mutationScore, tallyMutants } from "./mutation-report.js";
 export { parseArgs, reportStamp } from "./mutate-args.js";
-export { GUARD_DEFAULT_PLAN, MUTATE_TIMEOUT_MS } from "./watchdog.js";
+export {
+  GUARD_DEFAULT_PLAN,
+  GUARD_KILL_EXIT,
+  GUARD_RSS_KILL_EXIT,
+  GUARD_TIMEOUT_EXIT,
+  guardArgv,
+  MUTATE_TIMEOUT_MS,
+} from "./watchdog.js";
