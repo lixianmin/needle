@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -17,7 +18,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { cli, hostPathOf, kickDepsOf, loadHost } from "../src/cli.js";
+import { cli, hostPathOf, kickDepsOf, loadHost, main } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
 import type { Host } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
@@ -170,11 +171,71 @@ describe("cli", () => {
       });
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
 
     expect(code).toBe(1);
     expect(existsSync(calls)).toBe(false);
     expect(existsSync(join(root, "docs"))).toBe(false);
+  });
+
+  test("main：kick 走的是生产口子（真写 spec、真开单、真发一次通知）", async () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-main-kick-"));
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+    const added: { title: string; body: string }[] = [];
+    // 主 worktree + 没有 stryker.conf.json：走「配置读不到 → 开单」那一支，足以跑完四步。
+    const host = fakeHost({
+      root,
+      git: {
+        ...fakeHost().git,
+        commonDir: () => join(root, ".git"),
+        head: () => HEAD,
+        isMainWorktree: () => true,
+      },
+      ledger: {
+        ...fakeHost().ledger,
+        addTask: async (input) => {
+          added.push({ title: input.title, body: input.body });
+
+          return { ok: true, value: "t-1" };
+        },
+      },
+    });
+    const originalPath = process.env["PATH"];
+    let code = 0;
+    let specs: string[] = [];
+    let sent: string[] = [];
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      code = await main(host, ["kick", "--host", "h.ts"], {
+        now: 0,
+        clock: () => 1,
+        leasePort: leaseOf("acquired"),
+        heartbeat: () => async () => undefined,
+        env: { PASEO_AGENT_ID: "agent-1" },
+      });
+      sent = readFileSync(calls, "utf8").trim().split("\n");
+      specs = readdirSync(join(root, "docs", "specs"));
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(code).toBe(1);
+    // (a) spec / tasks 真的落盘（一个 change 目录）。
+    expect(specs).toHaveLength(1);
+    // (b) 台账条目带了标题与正文。
+    expect(added).toHaveLength(1);
+    expect(added[0]?.title).toContain("变异");
+    expect(added[0]?.body).not.toBe("");
+    // (c) 通知真起了一次 `paseo send`。
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("agent-1");
   });
 
   test("kickDepsOf：writeDocs 把 spec 与 tasks 落到仓库里", () => {

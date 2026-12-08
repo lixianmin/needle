@@ -19,6 +19,11 @@ function hostPathOf(argv: readonly string[]): string | undefined {
   return value === undefined || value.startsWith("--") ? undefined : value;
 }
 
+/** 去掉 `--host <文件>` 这两个词：子命令的解析器不认它。 */
+function withoutHostFlag(argv: readonly string[]): string[] {
+  return argv.filter((item, index) => item !== "--host" && argv[index - 1] !== "--host");
+}
+
 /** 动态加载宿主模块：`default` 可以是 `Host` 或返回 `Host` 的函数。 */
 async function loadHost(path: string): Promise<Host> {
   const module = (await import(pathToFileURL(path).href)) as { default: unknown };
@@ -40,10 +45,26 @@ export function kickDepsOf(host: Host): KickDeps {
 }
 
 /**
+ * 进程入口：`bin.ts` 只读 argv、装宿主，然后调它。
+ *
+ * 生产开单口子在这里装，且调用方覆盖不了（`deps` 只给用例换锁与心跳）：`cli` 的缺省 `deps` 是空对象，
+ * 用例从 `cli` 跑 `kick` 走的是 log-only。这一行装配自己也有用例钉着——删掉它，生产会静默退化成
+ * 「不开单、不通知」，而其余用例照样绿。
+ */
+export async function main(
+  host: Host,
+  argv: readonly string[],
+  deps: KickDeps = {},
+): Promise<number> {
+  // `...kickDepsOf(host)` 在后：开单口子以这里装的为准，`deps` 传什么都不顶掉它。
+  return cli(host, withoutHostFlag(argv), { ...deps, ...kickDepsOf(host) });
+}
+
+/**
  * 跑一条子命令。
  *
  * `argv[0]` 是子命令（`mutate` / `kick`），其余按各自的解析器走（`mutate` 认 `--only` / `--diff`）。
- * `deps` 原样透传 `kickMain`：**这里不装配生产开单口子**（用 `kickDepsOf`，只由 `bin.ts` 调用）——
+ * `deps` 原样透传 `kickMain`：**这里不装配生产开单口子**（用 `kickDepsOf`，只由 `main` 调用）——
  * 用例正是从 `cli` 进 `kick`，注入点放在这一层等于给变异体留了一条真发通知、真写 spec 的路。
  */
 export async function cli(

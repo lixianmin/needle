@@ -732,12 +732,11 @@ describe("kickMain", () => {
     // 本用例自己的根下没有 docs：跑完也不该多出一份 spec。
     const before = specDirsOf(root);
     const originalPath = process.env["PATH"];
-    let code = 0;
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      // 不传 ticket：走缺省的「只落日志」口子（生产口子只在 `bin.ts` 显式传）。
-      code = await kickMain(
+      // 不传 ticket：走缺省的「只落日志」口子。
+      const code = await kickMain(
         hostOf(root, {
           kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
           git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
@@ -753,26 +752,26 @@ describe("kickMain", () => {
           mutate: () => outcomeOf(),
         },
       );
+
+      expect(code).toBe(1);
+      // (a) 一个子进程都没起。
+      expect(existsSync(calls)).toBe(false);
+      // (b) 没有写 spec：仓库里没有 docs，本用例根下的 spec 目录也没多一份。
+      expect(existsSync(join(root, "docs"))).toBe(false);
+      expect(specDirsOf(root)).toStrictEqual(before);
+
+      // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
+      const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
+      const times = (needle: string): number => log.split(needle).length - 1;
+
+      expect(times("开单口未注入：去重键")).toBe(1);
+      expect(times("开单口未注入：spec 与 tasks")).toBe(1);
+      expect(times("开单口未注入：台账条目没建")).toBe(1);
+      expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
-
-    expect(code).toBe(1);
-    // (a) 一个子进程都没起。
-    expect(existsSync(calls)).toBe(false);
-    // (b) 没有写 spec：仓库里没有 docs，本用例根下的 spec 目录也没多一份。
-    expect(existsSync(join(root, "docs"))).toBe(false);
-    expect(specDirsOf(root)).toStrictEqual(before);
-
-    // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
-    const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
-    const times = (needle: string): number => log.split(needle).length - 1;
-
-    expect(times("开单口未注入：去重键")).toBe(1);
-    expect(times("开单口未注入：spec 与 tasks")).toBe(1);
-    expect(times("开单口未注入：台账条目没建")).toBe(1);
-    expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("缺注入口子走到通知那一步：也只在 kick.log 落一行", async () => {
@@ -803,13 +802,13 @@ describe("kickMain", () => {
         ticket,
         agentId: "agent-1",
       });
+
+      expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
+      expect(existsSync(calls)).toBe(false);
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
-
-    expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
-    expect(existsSync(calls)).toBe(false);
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("runKick：给了 maxRounds 就按它收口（无候选不跑变异）", async () => {

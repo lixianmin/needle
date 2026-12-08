@@ -54,3 +54,65 @@
 | `bun run gates:fast`（写 worklog 后再跑）                      | 0      | 1104 pass / 0 fail，2520 expect，85 files                         |
 
 交付 `HEAD` 短 sha：以 `.delivered` 里记录的值（= 本轮唯一提交的 `HEAD`）为准。
+
+## 第 2 轮（2026-12-08）
+
+做了什么：把入口那行装配收成 `cli.ts` 的 `main(host, argv, deps)`（内部过滤 `--host` 再调
+`cli(host, rest, { ...deps, ...kickDepsOf(host) })`），`bin.ts` 只调 `main`；补一条用例断言走 kick 时
+`ticket` 已装上（假 `paseo` 计数 1 + 假 `ledger.addTask` 记录 + spec 真落盘），并反证；两条 nit 的
+`rmSync` 进 `finally`。
+
+评审 blocking 逐条：
+
+- **blocking 1（入口调用无用例）**：confirmed。`kickDepsOf` 只钉函数体，删掉入口的实参就回到 log-only。
+  已修：装配收进 `main`，`bin.ts` 只剩 `process.exit(await main(host, argv))`；新用例
+  `main：kick 走的是生产口子（真写 spec、真开单、真发一次通知）` 从入口跑完整四步。
+- **blocking 2（`cli.test.ts` 的 `rmSync` 整段丢了）**：confirmed。上一轮把 `rmSync` 从断言后拿掉，
+  却只把它补进了 `kick.test.ts` 的一处。已在恢复 `PATH` 的同一个 `finally` 里加回
+  `rmSync(root, { recursive: true, force: true })`。
+
+关键判断与理由：
+
+- **`main` 留第三个 `deps` 参数（默认 `{}`）**：评审给的签名是 `main(host, argv)`，但要走完整开单流程的
+  用例必须换掉 `leasePort` 与 `heartbeat`（缺省 `heartbeat` 起真心跳 Worker，`leasePort` 会对 `kv.test`
+  真发请求）。所以 `deps` 只给用例换锁与心跳，**开单口子由 `main` 自己压上**：
+  `{ ...deps, ...kickDepsOf(host) }` 里 `kickDepsOf` 在后，调用方传 `ticket` 也顶不掉。
+- **`--host` 过滤从 `bin.ts` 挪进 `withoutHostFlag`**：入口可测的前提是这一段也进来；`bin.ts` 现在只剩
+  「读 argv → 装宿主 → 调 `main`」。
+- **两条用例的断言改成在 `try` 里跑**（nit 3）：它们要读 `root` 下的 `kick.log` / 计数文件，`rmSync` 进
+  `finally` 就必须先读完——所以断言整体进 `try`，`finally` 只恢复 `PATH` 与删目录。
+
+反证（临时把入口第三个实参去掉）：把 `main` 的函数体改成 `return cli(host, withoutHostFlag(argv));`，跑
+`bun run test packages/mutate/test/cli.test.ts -t "main："` → **1 fail**：红在
+`readFileSync(calls)`，`ENOENT …/paseo-calls.log`（log-only 不 spawn），同一条用例前面的 `specs` / `added`
+两条断言也没东西可查。改回 `{ ...deps, ...kickDepsOf(host) }` 后 51 pass / 0 fail。
+
+没做成的事与原因：无。
+
+门禁与测试结果：
+
+| 命令                                                           | 退出码 | 结果                                                           |
+| -------------------------------------------------------------- | ------ | -------------------------------------------------------------- |
+| `bun run test packages/mutate/test/cli.test.ts …/kick.test.ts` | 0      | 51 pass / 0 fail，124 expect，2 files                          |
+| `bunx tsc --noEmit`                                            | 0      | 无输出（中途 `node_modules/@needle/*` 断链，非代码问题，见下） |
+| `bun run build:mutate`                                         | 0      | 只改 `dist/bin.js`、`dist/cli.js`、`dist/cli.d.ts`             |
+| `bun run gates:fast`                                           | 0      | 1105 pass / 0 fail，2527 expect，85 files                      |
+
+口径说明（评审 nit 4）：spec 验收写的是 `bun run gates`，本轮跑 `gates:fast` + `tsc` + `coverage` +
+`build:mutate`，没跑的两步与本次改动无关：`bun run example:typecheck` 查的是 `examples/honox-app`，
+`node test/smoke/node.mjs` 只 import `packages/logo/dist` 与 `packages/shell/dist`，两处都
+`grep -rn "@needle/mutate" examples/ test/smoke` 0 命中；改动只在 `packages/mutate` 的 cli 与两条测试，
+故等价。完整门禁交给评审跑。
+
+环境注记：评审树的 `bun install` 把本 worktree 的 `node_modules/@needle/*` 改指到已删的
+`.git/review-trees/…`，`bunx tsc --noEmit` 一度报 `Cannot find module '@needle/mutate'`；重跑
+`bun install` 后链恢复、`tsc` 无输出。与代码无关，`bun.lock` 无改动。
+
+交付 `HEAD` 短 sha：以 `.delivered` 里记录的值（= 本轮唯一提交的 `HEAD`）为准。
+
+## nit
+
+- `kick.test.ts:775`、`kick.test.ts:812`（评审 nit 3）：两处 `rmSync` 在断言之后，一红就留 temp 目录。
+  本轮已修：两条用例的断言整体进 `try`，`rmSync` 进 `finally`。
+- `worklog-1.1.md:52-54`（评审 nit 4）：门禁口径与 spec 不一致。本轮已在「第 2 轮」补口径说明
+  （见上方「口径说明」一段）。
