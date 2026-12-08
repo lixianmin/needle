@@ -65,7 +65,7 @@ function stackOf(frames) {
     return ["Error", ...frames].join("\n");
 }
 export function newLogger(options = {}) {
-    return buildLogger(options, { disposed: false, buffer: [], timer: undefined });
+    return buildLogger(options, { disposed: false, buffer: [], timer: undefined, sinkLists: [] });
 }
 function buildLogger(options, state) {
     const now = options.now ?? Date.now;
@@ -76,6 +76,7 @@ function buildLogger(options, state) {
     let level = options.level ?? "info";
     let sinkReported = false;
     const sinks = [...(options.sinks ?? [])];
+    state.sinkLists.push(sinks);
     // child 的固定字段会被展开进每条记录，所以必须和 buildRecord 走同一套 sanitize：
     // 否则 child({ cb: () => {} }) 会让该 child 的每一条记录都不可被 sink 序列化
     // （IDB 的 put 直接抛 DataCloneError，整批写不进去）。
@@ -107,7 +108,9 @@ function buildLogger(options, state) {
         // 只被调一次。批次内顺序 = 记录写入顺序；sink 之间的调用顺序 = 首次出现顺序。
         const buckets = new Map();
         for (const entry of outgoing) {
-            for (const sink of entry.sinks) {
+            // 按 sink 身份去重：列表里同一个 sink 出现两次（重复 addSink、`sinks: [s, s]`）时
+            // 只许进桶一次，否则同一条记录落盘两行。
+            for (const sink of new Set(entry.sinks)) {
                 const bucket = buckets.get(sink);
                 if (bucket === undefined) {
                     buckets.set(sink, [entry.record]);
@@ -222,7 +225,14 @@ function buildLogger(options, state) {
             // Stryker disable next-line CallExpression: 排着的定时器必然对应非空缓冲，紧接着的 flush() 会自己清掉它（等价变体）
             clearTimer();
             flush();
-            for (const sink of sinks) {
+            // 家族里所有实例的 sink 并起来（Set 保证同一 sink 只 close 一次）。
+            const familySinks = new Set();
+            for (const list of state.sinkLists) {
+                for (const sink of list) {
+                    familySinks.add(sink);
+                }
+            }
+            for (const sink of familySinks) {
                 const close = sink.close;
                 if (typeof close !== "function") {
                     continue;

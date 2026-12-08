@@ -94,7 +94,9 @@ export interface Logger {
     /**
      * 冲掉缓冲 + 关掉定时器 + 调用 sink 的 close（如果有）。
      *
-     * 调用之后（含子 logger，因为父子共用状态）日志静默丢弃。进程退出前调一次。
+     * 关的是**整个家族**的 sink：子实例独占的 sink（`child({}, { sinks: [...] })`）也一起关，
+     * 同一个 sink 只关一次。调用之后（含子 logger，因为父子共用状态）日志静默丢弃。
+     * 进程退出前调一次。
      */
     dispose(): void;
 }
