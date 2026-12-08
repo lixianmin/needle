@@ -7,9 +7,9 @@
  *
  * 生产开单口子（`ticketPorts`：真发 `paseo send`、真写 spec）只在这里装：它挂在**进程入口**，
  * 不挂在 `cli`——用例从 `cli` 跑 `kick`，口子放那一层就等于给变异体留一条真发通知的路。
+ * 装配本身在 `cli.ts` 的 `kickDepsOf`（用例直接钉它）。
  */
-import { cli, hostPathOf, loadHost } from "./cli.js";
-import { ticketPorts } from "./tickets.js";
+import { cli, hostPathOf, kickDepsOf, loadHost } from "./cli.js";
 const argv = process.argv.slice(2);
 const hostPath = hostPathOf(argv);
 if (hostPath === undefined) {
@@ -18,4 +18,4 @@ if (hostPath === undefined) {
 }
 const filtered = argv.filter((item, index) => item !== "--host" && argv[index - 1] !== "--host");
 const host = await loadHost(hostPath);
-process.exit(await cli(host, filtered, { ticket: ticketPorts(host) }));
+process.exit(await cli(host, filtered, kickDepsOf(host)));

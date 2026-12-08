@@ -3,13 +3,21 @@
  *
  * 覆盖的是分支本身（判定的形状），不是 stryker 的行为：真跑一轮要几十分钟，那是落地后的实测。
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { cli, hostPathOf, loadHost } from "../src/cli.js";
+import { cli, hostPathOf, kickDepsOf, loadHost } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
 import type { Host } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
@@ -98,6 +106,17 @@ function tempRoot(): string {
   return dir;
 }
 
+/** `kickDepsOf` 装出来的生产口子；没装直接抛——用例应当红在这里，不是静默走 log-only。 */
+function ticketOf(host: Host): TicketPorts {
+  const ticket = kickDepsOf(host).ticket;
+
+  if (ticket === undefined) {
+    throw new Error("kickDepsOf 没装开单口子");
+  }
+
+  return ticket;
+}
+
 describe("cli", () => {
   test("hostPathOf：取 --host 的值，缺值与后面跟别的开关都当没有", () => {
     expect(hostPathOf(["mutate", "--host", "h.ts"])).toBe("h.ts");
@@ -119,7 +138,7 @@ describe("cli", () => {
     expect(await cli(fakeHost(), ["mutate", "--only", "core/a.ts"])).toBe(1);
   });
 
-  test("cli：kick 不进生产开单口（不起子进程、不写 docs），口子只在 bin.ts 装", async () => {
+  test("cli：kick 的缺省口子不开单（不起子进程、不写 docs）", async () => {
     const root = mkdtempSync(join(tmpdir(), "needle-cli-kick-"));
     const bin = join(root, "bin");
     const calls = join(root, "paseo-calls.log");
@@ -156,7 +175,78 @@ describe("cli", () => {
     expect(code).toBe(1);
     expect(existsSync(calls)).toBe(false);
     expect(existsSync(join(root, "docs"))).toBe(false);
-    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("kickDepsOf：writeDocs 把 spec 与 tasks 落到仓库里", () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-kick-deps-"));
+
+    try {
+      expect(
+        ticketOf(fakeHost({ root })).writeDocs({
+          specPath: join("docs", "specs", "c", "spec.md"),
+          tasksPath: join("docs", "specs", "c", "tasks.md"),
+          specText: "spec 正文",
+          tasksText: "tasks 正文",
+        }),
+      ).toBeNull();
+      expect(readFileSync(join(root, "docs", "specs", "c", "spec.md"), "utf8")).toBe(
+        "spec 正文",
+      );
+      expect(readFileSync(join(root, "docs", "specs", "c", "tasks.md"), "utf8")).toBe(
+        "tasks 正文",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("kickDepsOf：createLedger 带标题与正文去建台账条目", async () => {
+    const seen: { title: string; body: string }[] = [];
+    const host = fakeHost({
+      ledger: {
+        ...fakeHost().ledger,
+        addTask: async (input) => {
+          seen.push({ title: input.title, body: input.body });
+
+          return { ok: true, value: "t-1" };
+        },
+      },
+    });
+
+    const created = await ticketOf(host).createLedger({
+      title: "变异未过：core/x.ts 存活 2 个",
+      body: "正文",
+      specRef: join("docs", "specs", "c", "spec.md"),
+      key: "k",
+      priority: "P2",
+      tags: ["mutation"],
+    });
+
+    expect(created).toStrictEqual({ id: "t-1" });
+    expect(seen).toStrictEqual([{ title: "变异未过：core/x.ts 存活 2 个", body: "正文" }]);
+  });
+
+  test("kickDepsOf：notify 真起一次 paseo send（计数 1）", () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-kick-deps-"));
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+    const originalPath = process.env["PATH"];
+    let lines: string[] = [];
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      expect(ticketOf(fakeHost({ root })).notify("agent-1", "prompt")).toBeNull();
+      lines = readFileSync(calls, "utf8").trim().split("\n");
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("agent-1");
   });
 
   test("loadHost：default 既可以是 Host，也可以是返回 Host 的函数", async () => {
