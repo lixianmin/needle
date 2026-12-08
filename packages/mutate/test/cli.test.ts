@@ -24,7 +24,7 @@ import type { Host } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import { runMutationOutcome } from "../src/run.js";
-import { idempotencyKeyOf, openTicket, type TicketPorts } from "../src/tickets.js";
+import { idempotencyKeyOf, logOnlyTicketPorts, openTicket, type TicketPorts } from "../src/tickets.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
 
 const HEAD = "a".repeat(40);
@@ -118,6 +118,44 @@ function ticketOf(host: Host): TicketPorts {
   return ticket;
 }
 
+/**
+ * 「走 kick 就会真开单」的现场：主 worktree、没有 stryker.conf.json（走配置读不到 → 开单）、
+ * `root/bin` 里有一个假 `paseo`（真起子进程就记一行）。PATH 由调用方设。
+ */
+function kickScene(): {
+  readonly root: string;
+  readonly calls: string;
+  readonly host: Host;
+  readonly added: { title: string; body: string }[];
+} {
+  const root = mkdtempSync(join(tmpdir(), "needle-main-kick-"));
+  const bin = join(root, "bin");
+  const calls = join(root, "paseo-calls.log");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+  chmodSync(join(bin, "paseo"), 0o755);
+  const added: { title: string; body: string }[] = [];
+  const host = fakeHost({
+    root,
+    git: {
+      ...fakeHost().git,
+      commonDir: () => join(root, ".git"),
+      head: () => HEAD,
+      isMainWorktree: () => true,
+    },
+    ledger: {
+      ...fakeHost().ledger,
+      addTask: async (input) => {
+        added.push({ title: input.title, body: input.body });
+
+        return { ok: true, value: "t-1" };
+      },
+    },
+  });
+
+  return { root, calls, host, added };
+}
+
 describe("cli", () => {
   test("hostPathOf：取 --host 的值，缺值与后面跟别的开关都当没有", () => {
     expect(hostPathOf(["mutate", "--host", "h.ts"])).toBe("h.ts");
@@ -158,60 +196,35 @@ describe("cli", () => {
       },
     });
     const originalPath = process.env["PATH"];
-    let code = 0;
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      code = await cli(host, ["kick"], {
+      const code = await cli(host, ["kick"], {
         now: 0,
         clock: () => 1,
         leasePort: leaseOf("acquired"),
         heartbeat: () => async () => undefined,
         env: { PASEO_AGENT_ID: "agent-1" },
       });
+
+      expect(code).toBe(1);
+      expect(existsSync(calls)).toBe(false);
+      expect(existsSync(join(root, "docs"))).toBe(false);
     } finally {
       process.env["PATH"] = originalPath;
       rmSync(root, { recursive: true, force: true });
     }
-
-    expect(code).toBe(1);
-    expect(existsSync(calls)).toBe(false);
-    expect(existsSync(join(root, "docs"))).toBe(false);
   });
 
   test("main：kick 走的是生产口子（真写 spec、真开单、真发一次通知）", async () => {
-    const root = mkdtempSync(join(tmpdir(), "needle-main-kick-"));
-    const bin = join(root, "bin");
-    const calls = join(root, "paseo-calls.log");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
-    chmodSync(join(bin, "paseo"), 0o755);
-    const added: { title: string; body: string }[] = [];
-    // 主 worktree + 没有 stryker.conf.json：走「配置读不到 → 开单」那一支，足以跑完四步。
-    const host = fakeHost({
-      root,
-      git: {
-        ...fakeHost().git,
-        commonDir: () => join(root, ".git"),
-        head: () => HEAD,
-        isMainWorktree: () => true,
-      },
-      ledger: {
-        ...fakeHost().ledger,
-        addTask: async (input) => {
-          added.push({ title: input.title, body: input.body });
-
-          return { ok: true, value: "t-1" };
-        },
-      },
-    });
+    const { root, calls, host, added } = kickScene();
     const originalPath = process.env["PATH"];
     let code = 0;
     let specs: string[] = [];
     let sent: string[] = [];
 
     try {
-      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
       code = await main(host, ["kick", "--host", "h.ts"], {
         now: 0,
         clock: () => 1,
@@ -236,6 +249,35 @@ describe("cli", () => {
     // (c) 通知真起了一次 `paseo send`。
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("agent-1");
+  });
+
+  test("main：deps 里塞的 ticket 顶不掉生产的开单口子", async () => {
+    const { root, calls, host, added } = kickScene();
+    // deps 里给一个 log-only 口子：spread 顺序反了的话，它就会赢——不起子进程、不写 spec。
+    const logOnly: string[] = [];
+    const originalPath = process.env["PATH"];
+    let sent: string[] = [];
+
+    try {
+      process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
+      await main(host, ["kick"], {
+        now: 0,
+        clock: () => 1,
+        leasePort: leaseOf("acquired"),
+        heartbeat: () => async () => undefined,
+        env: { PASEO_AGENT_ID: "agent-1" },
+        ticket: logOnlyTicketPorts((line) => logOnly.push(line)),
+      });
+      sent = readFileSync(calls, "utf8").trim().split("\n");
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    // 生产口子赢了：真开单、真通知，log-only 一行都没落。
+    expect(added).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(logOnly).toStrictEqual([]);
   });
 
   test("kickDepsOf：writeDocs 把 spec 与 tasks 落到仓库里", () => {

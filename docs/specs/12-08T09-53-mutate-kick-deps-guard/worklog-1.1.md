@@ -79,8 +79,9 @@
   `{ ...deps, ...kickDepsOf(host) }` 里 `kickDepsOf` 在后，调用方传 `ticket` 也顶不掉。
 - **`--host` 过滤从 `bin.ts` 挪进 `withoutHostFlag`**：入口可测的前提是这一段也进来；`bin.ts` 现在只剩
   「读 argv → 装宿主 → 调 `main`」。
-- **两条用例的断言改成在 `try` 里跑**（nit 3）：它们要读 `root` 下的 `kick.log` / 计数文件，`rmSync` 进
-  `finally` 就必须先读完——所以断言整体进 `try`，`finally` 只恢复 `PATH` 与删目录。
+- **`kick.test.ts` 的两条用例断言改成在 `try` 里跑**（nit 3）：它们要读 `root` 下的 `kick.log` / 计数文件，
+  `rmSync` 进 `finally` 就必须先读完——所以断言整体进 `try`，`finally` 只恢复 `PATH` 与删目录。
+  `cli.test.ts:157` 那条本轮没动，断言仍留在 `finally` 之后（第 3 轮修，见下）。
 
 反证（临时把入口第三个实参去掉）：把 `main` 的函数体改成 `return cli(host, withoutHostFlag(argv));`，跑
 `bun run test packages/mutate/test/cli.test.ts -t "main："` → **1 fail**：红在
@@ -116,3 +117,51 @@
   本轮已修：两条用例的断言整体进 `try`，`rmSync` 进 `finally`。
 - `worklog-1.1.md:52-54`（评审 nit 4）：门禁口径与 spec 不一致。本轮已在「第 2 轮」补口径说明
   （见上方「口径说明」一段）。
+
+## 第 3 轮（2026-12-08）
+
+做了什么：`cli.test.ts` 那条缺省口子的三条断言（`code` / `calls` / `docs`）整体移进 `try`；补一条钉
+spread 顺序的用例（`deps` 里塞 log-only `ticket`，断言生产口子仍赢）；`kick.test.ts` 的 `specDirsOf` 快照
+前先放哨兵目录；更正第 2 轮那句措辞。源码一行未改（`src/cli.ts`、`src/bin.ts` 与上一轮提交一致）。
+
+评审 blocking 逐条：
+
+- **blocking（`cli.test.ts:172-181` 断言变成恒真）**：confirmed，是本轮（第 2 轮）自己造的：`rmSync` 进
+  `finally` 之后，`existsSync(calls)` / `existsSync(join(root, "docs"))` 跑在已删的 `root` 上，恒 `false`。
+  已修：三条断言整体进 `try`，`finally` 只恢复 `PATH` 与删目录，与同文件 `main`、
+  `kickDepsOf：notify` 两条的写法一致。
+
+nit 逐条：
+
+- nit 1（`cli.ts:70` 注释无钉）：已补用例 `main：deps 里塞的 ticket 顶不掉生产的开单口子`——`deps` 传
+  `logOnlyTicketPorts`，断言 `added` 1 条、假 `paseo` 起一次、log-only 一行也没落。
+  **反证**：把 spread 倒成 `{ ...kickDepsOf(host), ...deps }`，跑
+  `bun run test packages/mutate/test/cli.test.ts -t "deps 里塞的 ticket"` → **1 fail**，红在
+  `readFileSync(calls)` 的 `ENOENT`（log-only 不 spawn）；改回后 52 pass / 0 fail。
+- nit 2（`specDirsOf(root)` 快照恒空）：改成开跑前先在 `root/docs/specs` 放一个 `sentinel` 目录再快照，
+  「多写一份 spec」现在会被比出来；同一条里原来的 `existsSync(join(root, "docs"))` 随之删掉——哨兵就是
+  为了让 `docs` 存在而放，再断言「`docs` 不存在」会自相矛盾。
+- nit 3（worklog 措辞）：第 2 轮那句改成「`kick.test.ts` 的两条用例……；`cli.test.ts:157` 那条本轮没动，
+  断言仍留在 `finally` 之后」，本轮把那条也修了。
+
+没做成的事与原因：无。
+
+门禁与测试结果：
+
+| 命令                                                           | 退出码 | 结果                                                      |
+| -------------------------------------------------------------- | ------ | --------------------------------------------------------- |
+| `bun run test packages/mutate/test/cli.test.ts …/kick.test.ts` | 0      | 52 pass / 0 fail，126 expect，2 files                     |
+| `bunx tsc --noEmit`                                            | 0      | 无输出（先重跑 `bun install`，断链原因见第 2 轮环境注记） |
+| `bun run gates:fast`                                           | 0      | 1106 pass / 0 fail，2529 expect，85 files                 |
+
+`dist` 无需重建：本轮没改源码，`bun run build:mutate` 的产物与上一轮提交一致。
+
+交付 `HEAD` 短 sha：以 `.delivered` 里记录的值（= 本轮唯一提交的 `HEAD`）为准。
+
+## nit（第 3 轮）
+
+- `cli.ts:70`（评审 nit 1）：注释「`deps` 传什么都不顶掉它」无用例钉 spread 顺序。本轮已补用例，
+  反证 red（上面「nit 逐条」里有原文）。
+- `kick.test.ts:735-737`（评审 nit 2）：`specDirsOf(root)` 的 before/after 恒为 `[]`。本轮改成先放
+  `sentinel` 再快照。
+- `worklog-1.1.md` 第 2 轮措辞（评审 nit 3）：已更正为「只改了 `kick.test.ts` 两条」。

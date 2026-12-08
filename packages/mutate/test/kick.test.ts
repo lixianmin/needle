@@ -729,7 +729,8 @@ describe("kickMain", () => {
     writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
     chmodSync(join(bin, "paseo"), 0o755);
 
-    // 本用例自己的根下没有 docs：跑完也不该多出一份 spec。
+    // 先在 `docs/specs` 里放一个哨兵目录：快照就不是永空的 `[]`，「多写了一份」才能被比出来。
+    mkdirSync(join(root, "docs", "specs", "sentinel"), { recursive: true });
     const before = specDirsOf(root);
     const originalPath = process.env["PATH"];
 
@@ -756,8 +757,7 @@ describe("kickMain", () => {
       expect(code).toBe(1);
       // (a) 一个子进程都没起。
       expect(existsSync(calls)).toBe(false);
-      // (b) 没有写 spec：仓库里没有 docs，本用例根下的 spec 目录也没多一份。
-      expect(existsSync(join(root, "docs"))).toBe(false);
+      // (b) 没有写 spec：仓库里没有 docs（哨兵是开跑前自己放的），spec 目录清单也没多一份。
       expect(specDirsOf(root)).toStrictEqual(before);
 
       // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
