@@ -83,3 +83,52 @@
    修法：删掉 `/tmp` 快照两行，或改成本用例 root 下 `docs/specs` 的快照。
 4. `packages/mutate/test/kick.test.ts:723,773` — `process.env["PATH"]` 有 `finally` 还原，但 `rmSync(root, …)`
    写在末尾，断言一红就留 temp 目录与半成品 `bin/`。修法：把 `rmSync` 挪进 `finally`。
+
+## 第 3 轮（2026-12-08）
+
+做了什么：把生产开单口子的装配从 `cli` 挪到进程入口 `bin.ts`；`cli` 加第三个可选参数透传 `KickDeps`
+（缺省 `{}`，即 `kickMain` 的 log-only 行为）；补一条经 `cli(host, ["kick"])`、主 worktree 的用例；
+修掉「没通知」那条恒真断言。版本号未动。
+
+关键判断与理由：
+
+- **注入点必须在 `bin.ts`**：`packages/mutate/test/cli.test.ts` 本来就用 `cli(host, ["kick"])` 跑 kick，
+  口子挂在 `cli` 等于把生产口子放进了测试必经的那一层；变异体把 `kick.ts` 的 `isMainWorktree` 护栏翻掉，
+  就会走到 `ticketAfterFailure` → `ticketPorts` → 真写 spec + 真 `spawnSync paseo send`。
+  挂在 `bin.ts` 后，测试进程里没有任何一行代码能构造出 `ticketPorts`。
+- `cli` 只在 kick 分支透传 `deps`；`mutate` 分支不接受 `KickDeps`（`mutateMain` 有自己的 `argv`），
+  所以多了这个参数也不给别的子命令开口子。
+- 新用例注入的只有 `leasePort` / `heartbeat` / `env` / 时钟（都是与本条无关的基础设施），
+  **不传 `ticket`**：`host.root` 用 `mkdtemp` 目录、故意不写 `stryker.conf.json`，走「配置读不到 → 开单」
+  那一支；断言 `code === 1`、假 `paseo` 计数文件不存在、`<root>/docs` 不存在。
+- nit 修法：原来那条 `expect(times("开单口未注入：没通知")).toBe(0)` 恒真（`createLedger` 已回失败，
+  `notify` 走不到）。改成另起一条用例：`logOnlyTicketPorts` 只把 `createLedger` 换成回 `{ id: "t-1" }`，
+  让流程真的走到 `notify`，断言「没通知」恰好一行且假 `paseo` 计数文件仍不存在。
+- 反证（本轮 blocking）：把 `return kickMain(host, deps);` 临时改回
+  `return kickMain(host, { ticket: ticketPorts(host), ...deps });` 并补 import，跑
+  `bun run test packages/mutate/test/cli.test.ts` → 1 fail，红在 `expect(existsSync(calls)).toBe(false)`。
+  改回后 57 pass / 0 fail。本轮除这一次反证外没有别的红。
+
+没做成的事与原因：无。
+
+门禁与测试结果：
+
+| 命令                                | 退出码 | 结果                                                   |
+| ----------------------------------- | ------ | ------------------------------------------------------ |
+| `bun run test packages/mutate/test` | 0      | 358 pass / 0 fail，729 expect，18 files                |
+| `bunx tsc --noEmit`                 | 0      | 无输出                                                 |
+| `bun run coverage`                  | 0      | packages/mutate 行覆盖 98.24%（2009/2045），各包 ≥ 90% |
+| `bun run gates:fast`                | 0      | 1101 pass / 0 fail，2512 expect，85 files              |
+
+`dist` 已重建（`bun run build:mutate`：`dist/bin.js`、`dist/cli.d.ts`、`dist/cli.js`、`dist/kick.d.ts`）。
+`test/examples-app.test.ts` 单独跑会红（示例 app 的依赖要先 `bun run example:install`）；跑了 `gates:fast`
+之后绿，与本单改动无关。
+
+交付 `HEAD` 完整 sha：以 `.delivered` 里记录的值（= 本轮提交的 `HEAD`）为准。
+
+## nit
+
+第 3 轮评审的 1 条 nit，本轮已修（属 blocking 单里点名的同一条），不另登账：
+
+- `packages/mutate/test/kick.test.ts:772` — `expect(times("开单口未注入：没通知")).toBe(0)` 恒真，
+  要钉「有 agentId 也不外发」得让 `createLedger` 回成功。已按此改成单独一条用例（见第 3 轮「nit 修法」）。

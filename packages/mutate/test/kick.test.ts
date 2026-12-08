@@ -32,7 +32,7 @@ import {
 import type { MutationOutcome } from "../src/run.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
 import { conclusionOf, ticketFactsOf } from "../src/mutation-ticket.js";
-import type { TicketPorts } from "../src/tickets.js";
+import { logOnlyTicketPorts, type TicketPorts } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -738,7 +738,7 @@ describe("kickMain", () => {
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      // 不传 ticket：走缺省的「只落日志」口子（生产入口 `cli` 才会显式传 ticketPorts）。
+      // 不传 ticket：走缺省的「只落日志」口子（生产口子只在 `bin.ts` 显式传）。
       code = await kickMain(
         hostOf(root, {
           kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
@@ -773,8 +773,44 @@ describe("kickMain", () => {
     expect(times("开单口未注入：去重键")).toBe(1);
     expect(times("开单口未注入：spec 与 tasks")).toBe(1);
     expect(times("开单口未注入：台账条目没建")).toBe(1);
-    expect(times("开单口未注入：没通知")).toBe(0);
     expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("缺注入口子走到通知那一步：也只在 kick.log 落一行", async () => {
+    const root = tempRoot();
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+
+    const lines: string[] = [];
+    // 只把「建台账」换回成功：让 `openTicket` 真的走到 notify 那一步。
+    const ticket = {
+      ...logOnlyTicketPorts((line) => lines.push(line)),
+      createLedger: async () => ({ id: "t-1" }),
+    };
+    const originalPath = process.env["PATH"];
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      await watch({
+        round: async () => roundOutcomeOf(roundOf()),
+        headNow: () => HEAD,
+        clock: () => 0,
+        note: (line) => lines.push(line),
+        cacheDir: join(root, "cache"),
+        logPath: join(root, "cache", "kick.log"),
+        ticket,
+        agentId: "agent-1",
+      });
+    } finally {
+      process.env["PATH"] = originalPath;
+    }
+
+    expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
+    expect(existsSync(calls)).toBe(false);
     rmSync(root, { recursive: true, force: true });
   });
 

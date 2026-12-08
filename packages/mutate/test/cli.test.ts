@@ -3,7 +3,7 @@
  *
  * 覆盖的是分支本身（判定的形状），不是 stryker 的行为：真跑一轮要几十分钟，那是落地后的实测。
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -117,6 +117,46 @@ describe("cli", () => {
 
   test("cli：mutate 子命令走 mutateMain（--only 不需要锁）", async () => {
     expect(await cli(fakeHost(), ["mutate", "--only", "core/a.ts"])).toBe(1);
+  });
+
+  test("cli：kick 不进生产开单口（不起子进程、不写 docs），口子只在 bin.ts 装", async () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-cli-kick-"));
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+
+    // 主 worktree + 没有 stryker.conf.json：走「配置读不到 → 开单」那一支（事故现场那条路）。
+    const host = fakeHost({
+      root,
+      git: {
+        ...fakeHost().git,
+        commonDir: () => join(root, ".git"),
+        head: () => HEAD,
+        isMainWorktree: () => true,
+      },
+    });
+    const originalPath = process.env["PATH"];
+    let code = 0;
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      code = await cli(host, ["kick"], {
+        now: 0,
+        clock: () => 1,
+        leasePort: leaseOf("acquired"),
+        heartbeat: () => async () => undefined,
+        env: { PASEO_AGENT_ID: "agent-1" },
+      });
+    } finally {
+      process.env["PATH"] = originalPath;
+    }
+
+    expect(code).toBe(1);
+    expect(existsSync(calls)).toBe(false);
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("loadHost：default 既可以是 Host，也可以是返回 Host 的函数", async () => {

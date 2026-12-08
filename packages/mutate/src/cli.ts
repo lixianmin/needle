@@ -7,9 +7,8 @@
 import { pathToFileURL } from "node:url";
 
 import type { Host } from "./host.js";
-import { kickMain } from "./kick.js";
+import { type KickDeps, kickMain } from "./kick.js";
 import { mutateMain } from "./run.js";
-import { ticketPorts } from "./tickets.js";
 
 /** 参数里取出 `--host` 的值；没有返回 `undefined`。 */
 function hostPathOf(argv: readonly string[]): string | undefined {
@@ -33,13 +32,18 @@ async function loadHost(path: string): Promise<Host> {
  * 跑一条子命令。
  *
  * `argv[0]` 是子命令（`mutate` / `kick`），其余按各自的解析器走（`mutate` 认 `--only` / `--diff`）。
+ * `deps` 原样透传 `kickMain`：**这里不装配生产开单口子**（`ticketPorts`）——用例正是从 `cli` 进
+ * `kick`，注入点放在这一层等于给变异体留了一条真发通知、真写 spec 的路。生产口子只在 `bin.ts` 装。
  */
-export async function cli(host: Host, argv: readonly string[]): Promise<number> {
+export async function cli(
+  host: Host,
+  argv: readonly string[],
+  deps: KickDeps = {},
+): Promise<number> {
   const [command, ...rest] = argv;
 
   if (command === "kick") {
-    // 生产入口显式传：`paseo send` 与写 spec 只走这一条（`kickMain` 的缺省口子只落日志）。
-    return kickMain(host, { ticket: ticketPorts(host) });
+    return kickMain(host, deps);
   }
 
   if (command === "mutate" || command === undefined) {
