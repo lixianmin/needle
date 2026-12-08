@@ -15,7 +15,7 @@ import { ticketFactsOf } from "./mutation-ticket.js";
 import { reportStamp } from "./mutate-args.js";
 import { mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { selectScopedFiles } from "./mutation-diff.js";
-import { openTicket, ticketPorts } from "./tickets.js";
+import { logOnlyTicketPorts, openTicket } from "./tickets.js";
 import { unattributedFailureText } from "./mutation-log-digest.js";
 /** 看护者自己的流水：`stdio: "ignore"` 之下 stdout 没人收，状态必须落到这里。 */
 const LOG_FILE = "kick.log";
@@ -308,6 +308,8 @@ export async function kickMain(host, deps = {}) {
         note(logPath, line, clock());
         (deps.emit ?? ((_root, text) => host.log.emit("kick", { lane: "info", kind: "kick", data: { line: text } })))(root, line);
     };
+    // 缺注入时也只落日志：测试漏传口子不能变成真的 `paseo send` + 真的写 spec。
+    const ticket = deps.ticket ?? logOnlyTicketPorts(noteLine);
     if (!host.git.isMainWorktree(root)) {
         noteLine(`跳过（非主 worktree）：${root}`);
         return 0;
@@ -334,8 +336,6 @@ export async function kickMain(host, deps = {}) {
     try {
         // 多配置：候选范围取所有配置的并集；门槛不合并（合并分与单份门槛不可比，摘要逐份印）。
         const config = mergedScope(readStrykerConfigs(root));
-        stage = "装配（worktree / 开单口）";
-        const ticket = (deps.ticket ?? (() => ticketPorts(host)))(cacheDir);
         stage = "跑轮 / 写摘要";
         return await runKick(host, {
             startAt: now,
@@ -362,7 +362,7 @@ export async function kickMain(host, deps = {}) {
                     facts,
                     now: failedAt,
                     agentId,
-                    ports: (deps.ticket ?? (() => ticketPorts(host)))(cacheDir),
+                    ports: ticket,
                     note: noteLine,
                 });
             },

@@ -7,6 +7,7 @@
 import { pathToFileURL } from "node:url";
 import { kickMain } from "./kick.js";
 import { mutateMain } from "./run.js";
+import { ticketPorts } from "./tickets.js";
 /** 参数里取出 `--host` 的值；没有返回 `undefined`。 */
 function hostPathOf(argv) {
     const index = argv.indexOf("--host");
@@ -28,7 +29,8 @@ async function loadHost(path) {
 export async function cli(host, argv) {
     const [command, ...rest] = argv;
     if (command === "kick") {
-        return kickMain(host);
+        // 生产入口显式传：`paseo send` 与写 spec 只走这一条（`kickMain` 的缺省口子只落日志）。
+        return kickMain(host, { ticket: ticketPorts(host) });
     }
     if (command === "mutate" || command === undefined) {
         return mutateMain(host, { argv: rest });
