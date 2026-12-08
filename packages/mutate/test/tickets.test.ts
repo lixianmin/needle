@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { Host } from "../src/host.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
-import { openTicket, ticketPorts, type TicketPorts } from "../src/tickets.js";
+import { openTicket, logOnlyTicketPorts, ticketPorts, type TicketPorts } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
 
@@ -239,5 +239,33 @@ describe("ticketPorts", () => {
 
     expect(existsSync(paseo)).toBe(true);
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("logOnlyTicketPorts", () => {
+  test("每个动作只落一行，回执都是「没做」", async () => {
+    const lines: string[] = [];
+    const ports = logOnlyTicketPorts((line) => lines.push(line));
+
+    expect(await ports.seenKey("survivors:abc")).toBeNull();
+    expect(
+      ports.writeDocs({ specPath: "a/spec.md", tasksPath: "a/tasks.md", specText: "", tasksText: "" }),
+    ).toBeNull();
+    expect(
+      await ports.createLedger({ title: "t", body: "b", specRef: "s", key: "k", priority: "P2", tags: [] }),
+    ).toStrictEqual({ id: null, failure: "开单口未注入：没有外发" });
+    expect(await ports.appendRound({ ledgerId: "t-1", round: "r" })).toStrictEqual({
+      ok: false,
+      reason: "开单口未注入：没有外发",
+    });
+    expect(ports.notify("agent-1", "prompt")).toBe("开单口未注入：没有外发");
+
+    expect(lines).toStrictEqual([
+      "开单口未注入：去重键 survivors:abc 按「没开过」处理",
+      "开单口未注入：spec 与 tasks 都没写（a/spec.md）",
+      "开单口未注入：台账条目没建（t）",
+      "开单口未注入：条目 t-1 没追加",
+      "开单口未注入：没通知 agent-1",
+    ]);
   });
 });

@@ -22,11 +22,11 @@
     },
     "packages/got": {
       "name": "@needle/got",
-      "version": "0.3.100",
+      "version": "0.3.101",
     },
     "packages/honox": {
       "name": "@needle/honox",
-      "version": "0.3.100",
+      "version": "0.3.101",
       "dependencies": {
         "@needle/got": "workspace:*",
         "@needle/logo": "workspace:*",
@@ -49,11 +49,11 @@
     },
     "packages/logo": {
       "name": "@needle/logo",
-      "version": "0.3.100",
+      "version": "0.3.101",
     },
     "packages/mutate": {
       "name": "@needle/mutate",
-      "version": "0.3.100",
+      "version": "0.3.101",
       "bin": {
         "needle-mutate": "./dist/bin.js",
       },
@@ -63,7 +63,7 @@
     },
     "packages/shell": {
       "name": "@needle/shell",
-      "version": "0.3.100",
+      "version": "0.3.101",
       "dependencies": {
         "@needle/logo": "workspace:*",
       },

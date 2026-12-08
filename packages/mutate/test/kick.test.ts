@@ -3,7 +3,16 @@
  *
  * 这里钉的是分支与文案，不是 stryker 的行为——真跑一轮要几十分钟，那是落地后的实测。
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -23,13 +32,24 @@ import {
 import type { MutationOutcome } from "../src/run.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
 import { conclusionOf, ticketFactsOf } from "../src/mutation-ticket.js";
-import type { TicketPorts } from "../src/tickets.js";
+import { logOnlyTicketPorts, type TicketPorts } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-kick-"));
+}
+
+/** 事故现场的假根目录：`cli.test.ts` 的 fakeHost 用过，2026-12-07 的假 spec 就落在它下面。 */
+const FAKE_ROOT = "/tmp/does-not-matter";
+
+function specDirsOf(): string[] {
+  try {
+    return readdirSync(join(FAKE_ROOT, "docs", "specs")).sort();
+  } catch {
+    return [];
+  }
 }
 
 /** 内存 KV：`read` / `write` 各自决定成败，基线值由用例给。 */
@@ -600,7 +620,7 @@ describe("kickMain", () => {
       clock: () => 1,
       leasePort: LEASED,
       heartbeat: () => async () => undefined,
-      ticket: () => ticketPortsOf(),
+      ticket: ticketPortsOf(),
       env: { PASEO_AGENT_ID: "agent-1" },
       emit: (_root, line) => lines.push(line),
       mutate: () => outcomeOf(),
@@ -621,14 +641,13 @@ describe("kickMain", () => {
       clock: () => 1,
       leasePort: LEASED,
       heartbeat: () => async () => undefined,
-      ticket: () =>
-        ticketPortsOf({
-          createLedger: async (input) => {
-            titles.push(input.title);
+      ticket: ticketPortsOf({
+        createLedger: async (input) => {
+          titles.push(input.title);
 
-            return { id: "t-1" };
-          },
-        }),
+          return { id: "t-1" };
+        },
+      }),
       env: { PASEO_AGENT_ID: "agent-1" },
       emit: (_root, line) => lines.push(line),
     });
@@ -650,14 +669,13 @@ describe("kickMain", () => {
         clock: () => 1,
         leasePort: LEASED,
         heartbeat: () => async () => undefined,
-        ticket: () =>
-          ticketPortsOf({
-            createLedger: async () => {
-              opened += 1;
+        ticket: ticketPortsOf({
+          createLedger: async () => {
+            opened += 1;
 
-              return { id: "t-1" };
-            },
-          }),
+            return { id: "t-1" };
+          },
+        }),
         env: {},
         emit: (_root, line) => lines.push(line),
       },
@@ -685,10 +703,8 @@ describe("kickMain", () => {
         leasePort: LEASED,
         heartbeat: () => async () => undefined,
         now: 0,
-        // 开单口子必须注入：缺省实现会真跑 `paseo send`，而 agentId 缺省读 `process.env`——
-        // 跑测试的会话本身带着 PASEO_AGENT_ID，于是测试会给真人发通知（2026-12-06 实测发了 12 条）。
-        ticket: () => ticketPortsOf(),
         env: {},
+        // 开单口子不注入：缺省实现只落日志（`paseo send` 只在 `cli` 显式传 `ticketPorts` 时发生）。
       },
     );
 
@@ -699,6 +715,103 @@ describe("kickMain", () => {
 
   test("defaultRoot：调用方的 cwd", () => {
     expect(defaultRoot()).toBe(resolve(process.cwd()));
+  });
+
+  test("缺注入开单口：不起子进程、不写 spec，台账照问一次", async () => {
+    const root = tempRoot();
+    writeFileSync(
+      join(root, "stryker.conf.json"),
+      JSON.stringify({ thresholds: { break: 85 }, mutate: ["core/**/*.ts"] }),
+    );
+
+    // 注入一个「paseo」：真起子进程就会往计数文件写一行，计数为 0 就证明没 spawn。
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+
+    // 事故现场：`cli.test.ts` 的 fakeHost 假根目录下已经躺着上一轮漏出来的 spec 目录。
+    const before = specDirsOf();
+    const originalPath = process.env["PATH"];
+    let code = 0;
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      // 不传 ticket：走缺省的「只落日志」口子（生产口子只在 `bin.ts` 显式传）。
+      code = await kickMain(
+        hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        {
+          now: 0,
+          clock: () => 1,
+          leasePort: LEASED,
+          heartbeat: () => async () => undefined,
+          // agentId 在：通知本该发生的那条路上也只能落日志。
+          env: { PASEO_AGENT_ID: "agent-1" },
+          emit: () => undefined,
+          mutate: () => outcomeOf(),
+        },
+      );
+    } finally {
+      process.env["PATH"] = originalPath;
+    }
+
+    expect(code).toBe(1);
+    // (a) 一个子进程都没起。
+    expect(existsSync(calls)).toBe(false);
+    // (b) 没有写 spec：仓库里没有 docs，事故现场的目录也没多一份。
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    expect(specDirsOf()).toStrictEqual(before);
+
+    // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
+    const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
+    const times = (needle: string): number => log.split(needle).length - 1;
+
+    expect(times("开单口未注入：去重键")).toBe(1);
+    expect(times("开单口未注入：spec 与 tasks")).toBe(1);
+    expect(times("开单口未注入：台账条目没建")).toBe(1);
+    expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("缺注入口子走到通知那一步：也只在 kick.log 落一行", async () => {
+    const root = tempRoot();
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+
+    const lines: string[] = [];
+    // 只把「建台账」换回成功：让 `openTicket` 真的走到 notify 那一步。
+    const ticket = {
+      ...logOnlyTicketPorts((line) => lines.push(line)),
+      createLedger: async () => ({ id: "t-1" }),
+    };
+    const originalPath = process.env["PATH"];
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      await watch({
+        round: async () => roundOutcomeOf(roundOf()),
+        headNow: () => HEAD,
+        clock: () => 0,
+        note: (line) => lines.push(line),
+        cacheDir: join(root, "cache"),
+        logPath: join(root, "cache", "kick.log"),
+        ticket,
+        agentId: "agent-1",
+      });
+    } finally {
+      process.env["PATH"] = originalPath;
+    }
+
+    expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
+    expect(existsSync(calls)).toBe(false);
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("runKick：给了 maxRounds 就按它收口（无候选不跑变异）", async () => {

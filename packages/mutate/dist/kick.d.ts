@@ -80,7 +80,11 @@ export interface KickDeps {
     readonly clock?: () => number;
     readonly mutate?: MutationPort;
     readonly env?: NodeJS.ProcessEnv;
-    readonly ticket?: (cacheDir: string) => TicketPorts;
+    /**
+     * 开单口子。缺省是 {@link logOnlyTicketPorts}（只落日志）；生产只在进程入口 `bin.ts` 显式传
+     * {@link ticketPorts}（`cli` 只透传，不装配）。`paseo send` 与写 spec 只在显式注入时才会发生。
+     */
+    readonly ticket?: TicketPorts;
     readonly leasePort?: LeasePort;
     readonly heartbeat?: (job: HeartbeatJob) => () => Promise<void>;
     readonly emit?: (root: string, line: string) => void;

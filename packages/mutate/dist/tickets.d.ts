@@ -71,4 +71,12 @@ export declare function openTicket(request: TicketRequest): Promise<TicketResult
  * `paseo` 不在时通知失败只留痕：看护者是旁路，不该因为 CLI 缺失整轮报错。
  */
 export declare function ticketPorts(host: Host): TicketPorts;
+/**
+ * 缺注入时的开单口子：**只把动作记进 `kick.log`，不 spawn、不写文件**。
+ *
+ * 为什么不复用 {@link ticketPorts}：那里会 `spawnSync paseo send`、会往仓库里写 spec 与 tasks。
+ * 用例跑 kick 时漏了注入，等于让测试真的发通知、真的开单（2026-12-07 实测发了十几条）。
+ * 护栏必须是「默认拿不到外发口子」这种构造性质：变异体翻的正是 `if (isTest)` 那类运行期判断。
+ */
+export declare function logOnlyTicketPorts(note: (line: string) => void): TicketPorts;
 export {};

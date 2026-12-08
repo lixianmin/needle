@@ -24,11 +24,13 @@ async function loadHost(path) {
  * 跑一条子命令。
  *
  * `argv[0]` 是子命令（`mutate` / `kick`），其余按各自的解析器走（`mutate` 认 `--only` / `--diff`）。
+ * `deps` 原样透传 `kickMain`：**这里不装配生产开单口子**（`ticketPorts`）——用例正是从 `cli` 进
+ * `kick`，注入点放在这一层等于给变异体留了一条真发通知、真写 spec 的路。生产口子只在 `bin.ts` 装。
  */
-export async function cli(host, argv) {
+export async function cli(host, argv, deps = {}) {
     const [command, ...rest] = argv;
     if (command === "kick") {
-        return kickMain(host);
+        return kickMain(host, deps);
     }
     if (command === "mutate" || command === undefined) {
         return mutateMain(host, { argv: rest });

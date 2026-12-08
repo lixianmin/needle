@@ -244,3 +244,47 @@ export function ticketPorts(host: Host): TicketPorts {
     },
   };
 }
+
+/** 缺注入时开单不动真格的说法：进 `kick.log`，也进摘要的「开单未完成」行。 */
+const NOT_INJECTED = "开单口未注入：没有外发";
+
+/**
+ * 缺注入时的开单口子：**只把动作记进 `kick.log`，不 spawn、不写文件**。
+ *
+ * 为什么不复用 {@link ticketPorts}：那里会 `spawnSync paseo send`、会往仓库里写 spec 与 tasks。
+ * 用例跑 kick 时漏了注入，等于让测试真的发通知、真的开单（2026-12-07 实测发了十几条）。
+ * 护栏必须是「默认拿不到外发口子」这种构造性质：变异体翻的正是 `if (isTest)` 那类运行期判断。
+ */
+export function logOnlyTicketPorts(note: (line: string) => void): TicketPorts {
+  return {
+    async seenKey(key) {
+      note(`开单口未注入：去重键 ${key} 按「没开过」处理`);
+
+      return null;
+    },
+
+    writeDocs(input) {
+      note(`开单口未注入：spec 与 tasks 都没写（${input.specPath}）`);
+
+      return null;
+    },
+
+    async createLedger(input) {
+      note(`开单口未注入：台账条目没建（${input.title}）`);
+
+      return { id: null, failure: NOT_INJECTED };
+    },
+
+    async appendRound(input) {
+      note(`开单口未注入：条目 ${input.ledgerId} 没追加`);
+
+      return { ok: false, reason: NOT_INJECTED };
+    },
+
+    notify(agentId) {
+      note(`开单口未注入：没通知 ${agentId}`);
+
+      return NOT_INJECTED;
+    },
+  };
+}
