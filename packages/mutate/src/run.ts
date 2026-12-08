@@ -59,7 +59,13 @@ import {
   type SurvivedCounts,
   type SurvivedLocations,
 } from "./mutation-tally.js";
-import { GUARD_DEFAULT_PLAN, guardArgv } from "./watchdog.js";
+import {
+  GUARD_DEFAULT_PLAN,
+  GUARD_STALL_EXIT,
+  guardArgv,
+  stallMsOf,
+  stallReasonText,
+} from "./watchdog.js";
 
 /**
  * `bunx stryker` 的 stdout/stderr 上限：64 MiB。全量车道一轮几十万条突变体，输出远超 Node 默认的 1 MiB；
@@ -286,18 +292,22 @@ export function spawnFailure(spawned: {
 export type StrykerRunner = (root: string, args: readonly string[]) => StrykerRun;
 
 /**
+ * 变异作业那一份看护计划：**总时长不设上限**（跑几小时是正常的），只靠 RSS 与无进展两条判据。
+ *
+ * 提成常量而不是就地拼两份：交给看护的 `--stall-ms` 与事后写进 `kick.log` 的放弃原因是同一个值，
+ * 否则日志会报一个从没生效过的秒数。
+ */
+export const STRYKER_GUARD_PLAN = { ...GUARD_DEFAULT_PLAN, label: "stryker", timeoutMs: 0 };
+
+/**
  * 生产实现：`bunx stryker …`，输出收进管道。
  *
  * 不能用 `stdio: "inherit"`：kick 是 detach 起的，那条管道没人读。输出落盘后再回显。
- * 套护栏脚本：**时间不设上限**（变异跑几小时是正常的），只按整棵树 RSS 杀（默认 8 GB）。
+ * 套护栏脚本：**总时长不设上限**（变异跑几小时是正常的），按整棵树 RSS 与「多久没有新输出」杀。
  */
 export function runStryker(root: string, args: readonly string[], guardScript?: string): StrykerRun {
   const guard = guardScript ?? packagedGuard();
-  const argv = guardArgv(
-    guard,
-    { ...GUARD_DEFAULT_PLAN, label: "stryker", timeoutMs: 0 },
-    ["bunx", ...args],
-  );
+  const argv = guardArgv(guard, STRYKER_GUARD_PLAN, ["bunx", ...args]);
   const spawned = spawnSync("bun", argv, {
     cwd: root,
     encoding: "utf8",
@@ -308,7 +318,12 @@ export function runStryker(root: string, args: readonly string[], guardScript?: 
     status: spawned.status,
     stdout: spawned.stdout ?? "",
     stderr: spawned.stderr ?? "",
-    spawnError: spawnFailure(spawned),
+    // 看护按「无进展超时」杀树时以专用码退出：翻成人话，`kick.log` 的「本轮没跑成」才有根因可留；
+    // 不翻的话只剩「stryker 没有产出报告（退出码 76）」，读者还得自己去 `watchdog.log` 里挖。
+    spawnError:
+      spawned.status === GUARD_STALL_EXIT
+        ? stallReasonText(stallMsOf(STRYKER_GUARD_PLAN))
+        : spawnFailure(spawned),
   };
 }
 

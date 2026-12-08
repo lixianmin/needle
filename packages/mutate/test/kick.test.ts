@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import type { Host, KvPort } from "../src/host.js";
+import { leaseOwnerNow, serializeLeaseOwner } from "../src/lock.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import {
   defaultRoot,
@@ -627,6 +628,46 @@ describe("kickMain", () => {
     expect(code).toBe(1);
     expect(lines.some((line) => line.includes("看护者启动"))).toBe(true);
     expect(existsSync(join(root, ".git", "mutate-cache", "kick.log"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("一轮没跑成（看护卡死杀树）：kick.log 留根因，租约走同一条 finally 释放", async () => {
+    const root = tempRoot();
+    writeFileSync(join(root, "stryker.conf.json"), JSON.stringify({ mutate: ["core/**/*.ts"] }));
+    const lines: string[] = [];
+    let released = 0;
+    // 第一读是抢锁（空）→ 抢到；释放前那一读看到的就是自己，`release()` 才会真的被调。
+    const mine = serializeLeaseOwner(leaseOwnerNow(process.pid, 0));
+    let reads = 0;
+    const code = await kickMain(hostOf(root), {
+      now: 0,
+      clock: () => 1,
+      leasePort: {
+        ...LEASED,
+        read: async () => ({ ok: true, value: reads++ === 0 ? null : mine }),
+        release: async () => {
+          released += 1;
+
+          return { ok: true, value: true };
+        },
+      },
+      heartbeat: () => async () => undefined,
+      ticket: ticketPortsOf(),
+      env: { PASEO_AGENT_ID: "agent-1" },
+      emit: (_root, line) => lines.push(line),
+      mutate: () =>
+        outcomeOf({
+          code: 1,
+          tally: null,
+          score: null,
+          spawnError: "看护放弃：无进展超时（1200s 没有任何新输出）",
+        }),
+    });
+
+    expect(code).toBe(1);
+    expect(lines.some((line) => line.includes("本轮没跑成：stryker 没跑成：看护放弃"))).toBe(true);
+    // 超时退出走的就是 `kickMain` 的 finally：锁必须释放，否则下一轮永远抢不到单槽。
+    expect(released).toBe(1);
     rmSync(root, { recursive: true, force: true });
   });
 

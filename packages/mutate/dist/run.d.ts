@@ -92,10 +92,23 @@ export declare function spawnFailure(spawned: {
 /** stryker 的调用口：用例注入假实现，生产走 `bunx`。 */
 export type StrykerRunner = (root: string, args: readonly string[]) => StrykerRun;
 /**
+ * 变异作业那一份看护计划：**总时长不设上限**（跑几小时是正常的），只靠 RSS 与无进展两条判据。
+ *
+ * 提成常量而不是就地拼两份：交给看护的 `--stall-ms` 与事后写进 `kick.log` 的放弃原因是同一个值，
+ * 否则日志会报一个从没生效过的秒数。
+ */
+export declare const STRYKER_GUARD_PLAN: {
+    stallMs?: number;
+    rssMb: number;
+    timeoutBin: string;
+    label: string;
+    timeoutMs: number;
+};
+/**
  * 生产实现：`bunx stryker …`，输出收进管道。
  *
  * 不能用 `stdio: "inherit"`：kick 是 detach 起的，那条管道没人读。输出落盘后再回显。
- * 套护栏脚本：**时间不设上限**（变异跑几小时是正常的），只按整棵树 RSS 杀（默认 8 GB）。
+ * 套护栏脚本：**总时长不设上限**（变异跑几小时是正常的），按整棵树 RSS 与「多久没有新输出」杀。
  */
 export declare function runStryker(root: string, args: readonly string[], guardScript?: string): StrykerRun;
 /**

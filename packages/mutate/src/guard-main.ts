@@ -1,8 +1,9 @@
 /**
- * 看护的**进程编排**：spawn、外置 `timeout`、采样定时器、信号、退出码推导。
+ * 看护的**进程编排**：spawn、外置 `timeout`、RSS 采样、无进展计时器、信号、退出码推导。
  *
- * **非判据**：判据一律在 `orch/core/watchdog.ts`，本文件只 import 后调用——所以 `mutate` 排除了它
- * （`!orch/host/guard-main.ts`，行覆盖统计不到这里）；约束见 spec `11-27T15-05-guard-glue-split`。
+ * **非判据**：判据全在 `packages/mutate/src/watchdog.ts`，本文件只 import 后调用。它之所以不在 lcov
+ * 里出现，是因为没有进程内的用例 import 它（用例都起子进程跑，覆盖率不跨进程）——不是被排除了：
+ * `stryker.mutate.conf.json` 的 mutate glob 覆盖 `packages/mutate/src` 下的全部 `.ts`，含本文件。
  * 入口在 `./guard.ts`：两个日志常量也在那儿（宿主用例从那里 import），故此处反向 import。
  */
 
@@ -12,6 +13,7 @@ import { constants } from "node:os";
 import { join } from "node:path";
 
 import {
+  drainTimeoutText,
   type GuardArgs,
   guardEventLine,
   guardExit,
@@ -24,6 +26,9 @@ import {
   rssKillText,
   sampleTree,
   shouldKill,
+  stallExpired,
+  stallMsOf,
+  stallText,
   timeoutText,
   WATCHDOG_SAMPLE_INTERVAL_MS,
 } from "./watchdog.js";
@@ -32,6 +37,14 @@ import { WATCHDOG_LOG_DIR, WATCHDOG_LOG_FILE } from "./guard-const.js";
 const KILL_AFTER_SECONDS = 5;
 /** 先礼后兵的宽限（毫秒）：给每层看护收自己那一组的时间；外层 `KILL_GRACE_MS` 是 2 秒。 */
 const KILL_TERM_GRACE_MS = 300;
+/**
+ * `exit` 之后等 `close` 的宽限（毫秒）：**2000**。
+ *
+ * `close` = 子进程结束 **且** stdio 全关上。正常收尾时实测这条间隔不到 0.1 ms（吃完管道就发）；
+ * 但孙进程继承 fds 时（stryker 的 `child-process-proxy-worker` 就是这类），写端一直在，`close` 永不触发。
+ * 2 秒：比排空高三四个数量级，又短到不会让「卡死」再白坐两分钟——它只是这条路径的上界，不是等待策略。
+ */
+const CLOSE_GRACE_MS = 2000;
 
 function event(label: string, text: string): void {
   const line = guardEventLine(Date.now(), label, text);
@@ -62,6 +75,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 
   const { plan, command } = parsed;
+  const stallMs = stallMsOf(plan);
   const [bin = "", ...rest] = command;
   return await new Promise<number>((resolve) => {
     let child: ChildProcess | null = null;
@@ -69,7 +83,17 @@ export async function main(argv: readonly string[]): Promise<number> {
     let ownTimer: NodeJS.Timeout | null = null;
     let wrapped = plan.timeoutMs > 0;
     let rssKilled = false;
+    let stalled = false;
     let ownTimeout = false;
+    /** 子进程 `exit` 的结论：`close` 迟迟不来时靠它收尾（`close` 给的 `code`/`signal` 与它相同）。 */
+    let exitResult: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | null =
+      null;
+    /** `exit` 之后的排空宽限窗；到点而 `close` 未到就拆管道收尾（见 `CLOSE_GRACE_MS`）。 */
+    let closeGrace: ReturnType<typeof setTimeout> | null = null;
+    /** 最近一次从子进程读到新字节的时刻；无进展判据的基准。 */
+    let lastOutputAt = Date.now();
+    /** 无进展判据的计时器；与 RSS 采样是两个独立定时器，互不阻塞。 */
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
     /** 截止时刻；`wrapped` 为假时永不判超时。 */
     let deadline = Number.POSITIVE_INFINITY;
     // 整棵树占过的进程组：嵌套看护把真命令放进别的组，父进程一死就只剩 `pgid` 还能找回它们。
@@ -78,6 +102,13 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (sampling !== null) {
         clearInterval(sampling);
         sampling = null;
+      }
+    };
+
+    const stopStall = (): void => {
+      if (stallTimer !== null) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
       }
     };
 
@@ -170,6 +201,34 @@ export async function main(argv: readonly string[]): Promise<number> {
       event(plan.label, rssKillText(tree, plan.rssMb, killTree()));
     };
 
+    /**
+     * 重新计时：子进程每来一批新字节就调一次。
+     *
+     * 与 RSS 采样是两个独立定时器：RSS 超限只停采样，无进展判据按自己的节拍走，两者互不阻塞。
+     * 阈值为 0 就不装定时器（判据关闭）。
+     */
+    const armStall = (delayMs: number = stallMs): void => {
+      stopStall();
+      if (stallMs <= 0) {
+        return;
+      }
+
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        // 定时器可能晚于阈值触发，也可能与最后一批输出擦身而过：按真实静默时长再判一次。
+        const silentMs = Date.now() - lastOutputAt;
+        if (!stallExpired(silentMs, stallMs)) {
+          // 按**剩余**时长重排：拿完整的 stallMs 重来，判死时刻最多再晚一个 stallMs。
+          armStall(stallMs - silentMs);
+          return;
+        }
+
+        stalled = true;
+        stopSampling();
+        event(plan.label, stallText(stallMs, killTree()));
+      }, delayMs);
+    };
+
     // 看护自己被中止（编排进程退出）：把整棵树一起带走，别让 `timeout` 与 `bun test` 变孤儿。
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
       process.once(signal, () => {
@@ -187,6 +246,59 @@ export async function main(argv: readonly string[]): Promise<number> {
       }, plan.timeoutMs);
     };
 
+    /** 子进程的输出必须过一遍看护：既要原样转出去，也要靠它知道「还在动」。 */
+    const forward = (proc: ChildProcess): void => {
+      const pipe = (source: NodeJS.ReadableStream | null, sink: NodeJS.WriteStream): void => {
+        source?.on("data", (chunk: Buffer) => {
+          lastOutputAt = Date.now();
+          armStall();
+          sink.write(chunk);
+        });
+      };
+      pipe(proc.stdout, process.stdout);
+      pipe(proc.stderr, process.stderr);
+    };
+
+    /**
+     * 停掉看护自己的所有定时器。三条退出路径（子进程起不来 / `close` / 排空宽限窗到点）都走这里：
+     *
+     * 漏掉 `ownTimer` 就会带着它 `resolve`：入口已改成 `process.exitCode`，进程会一直挂到
+     * `plan.timeoutMs` 才退，到时又补写一行假的「外部超时 Ns 到点」（它根本没到点）。
+     */
+    const stopTimers = (): void => {
+      stopSampling();
+      stopStall();
+      if (ownTimer !== null) {
+        clearTimeout(ownTimer);
+        ownTimer = null;
+      }
+
+      if (closeGrace !== null) {
+        clearTimeout(closeGrace);
+        closeGrace = null;
+      }
+    };
+
+    /** 收尾：算一次退出结论并 `resolve`。`close` 与排空宽限窗两条路共用，免得两处各算一遍。 */
+    const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+      stopTimers();
+
+      const outcome = guardExit({
+        code,
+        signal,
+        rssKilled,
+        ownTimeout,
+        stalled,
+        wrapped,
+        pastDeadline: Date.now() >= deadline,
+      });
+      if (outcome.timedOut) {
+        event(plan.label, timeoutText(plan.timeoutMs));
+      }
+
+      resolve(outcome.code);
+    };
+
     const wire = (proc: ChildProcess): void => {
       proc.once("error", (error: Error) => {
         const code = (error as NodeJS.ErrnoException).code;
@@ -198,31 +310,49 @@ export async function main(argv: readonly string[]): Promise<number> {
           return;
         }
 
-        stopSampling();
+        stopTimers();
         process.stderr.write(`✗ 看护起不来 ${bin}：${error.message}\n`);
         resolve(1);
       });
 
+      // stdio 从 `inherit` 换成 `pipe` 之后，「子进程退出」不等于「管道读完了」：`close` 才是 stdio 全关上
+      // 的那一刻，退出瞬间管道里常还有没读完的字节（stryker 的失败摘要在尾部，`mutation-log-digest`
+      // 从日志取根因，截断等于让台账单丢根因）。
+      // 但 `close` 的另一面是它**等得到**才发：孙进程继承 fds 时（stryker 的 `child-process-proxy-worker`
+      // 就是这类）写端一直在，`close` 永不触发——那时 RSS 采样照跑、看护不退出，`runStryker` 的
+      // `spawnSync` 就跟着等下去，正是本单要消灭的「无限期占着单槽锁」。所以 `exit` 一到就记下结论并起一个
+      // 有限宽限窗：正常收尾毫秒级就走 `close`，宽限窗只兜「管道没人关」这一面。
       proc.once("exit", (code, signal) => {
+        // 照 `close` 那条的理：ENOENT 换路后，上一具尸体的回执不收。
+        if (child !== proc) {
+          return;
+        }
+
+        exitResult = { code, signal };
+        // 子进程已死，再报「无进展」等于伪造失败：先停表（无进展定时器 + RSS 采样），再装宽限窗。
+        // 不断的话，只要上次输出距今落在 `stallMs - CLOSE_GRACE_MS` 以内，定时器就会在窗口里触发，
+        // 把一轮正常结束（code 0）判成 76 / failed。
+        stopStall();
         stopSampling();
-        if (ownTimer !== null) {
-          clearTimeout(ownTimer);
-          ownTimer = null;
+        closeGrace = setTimeout(() => {
+          closeGrace = null;
+          event(plan.label, drainTimeoutText(CLOSE_GRACE_MS));
+          // 拆掉管道：`close` 不会来了，留着写端只会让看护多等。尾部可能还有没转出去的字节。
+          proc.stdout?.destroy();
+          proc.stderr?.destroy();
+          finish(exitResult?.code ?? null, exitResult?.signal ?? null);
+        }, CLOSE_GRACE_MS);
+      });
+
+      proc.once("close", (code, signal) => {
+        // spawn 起不来（ENOENT）时 `error` 之后还会来一条 `close`：那时 `start()` 已换了新的子进程，
+        // 这条是上一具尸体的回执，收下会把结论按「起不来」算。
+        if (child !== proc) {
+          return;
         }
 
-        const outcome = guardExit({
-          code,
-          signal,
-          rssKilled,
-          ownTimeout,
-          wrapped,
-          pastDeadline: Date.now() >= deadline,
-        });
-        if (outcome.timedOut) {
-          event(plan.label, timeoutText(plan.timeoutMs));
-        }
-
-        resolve(outcome.code);
+        // 宽限窗内到了：管道已经排空，按 `close` 自己给的结论收尾。
+        finish(code, signal);
       });
     };
 
@@ -239,10 +369,13 @@ export async function main(argv: readonly string[]): Promise<number> {
               bin,
               ...rest,
             ],
-            { stdio: "inherit", detached: true },
+            { stdio: ["inherit", "pipe", "pipe"], detached: true },
           )
-        : spawn(bin, rest, { stdio: "inherit", detached: true });
+        : spawn(bin, rest, { stdio: ["inherit", "pipe", "pipe"], detached: true });
       deadline = Date.now() + plan.timeoutMs;
+      lastOutputAt = Date.now();
+      forward(child);
+      armStall();
       wire(child);
     };
 

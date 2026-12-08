@@ -30,6 +30,17 @@ export const WATCHDOG_RSS_LIMIT_MB = 8 * 1024;
  */
 export const WATCHDOG_SAMPLE_INTERVAL_MS = 1000;
 /**
+ * 多久**没有任何新输出**就判死（毫秒）：**20 分钟**。
+ *
+ * 为什么要有这条判据（台账事故 2026-12-08）：一轮变异作业跑了两小时十四分后整棵树 0.0% CPU，
+ * 它持着全机单槽锁（心跳续期，永不自然过期），后续三次 kick 全被「已有作业在跑」挡掉。
+ * 变异的总时长上限是 `0`（跑几小时是正常的），看护只剩 RSS 一条判据——**卡住不算超限**，于是无限期挂着。
+ *
+ * 定 20 分钟的依据：一轮变异体通常几分钟内就有输出；二十分钟一个字节都没有，不是慢，是卡住了。
+ * 与 {@link MUTATE_TIMEOUT_MS}（60 分钟的总时长上限）语义不同、并存：那个管「跑太久」，这个管「不动了」。
+ */
+export const WATCHDOG_STALL_MS = 20 * 60 * 1000;
+/**
  * 变异一轮的外部超时（毫秒）：**60 分钟**。
  *
  * 全量一轮实测 20 分钟左右（`stryker.conf.json` 的 `timeoutMS` 只管沙箱内单个突变体），1 小时的
@@ -45,6 +56,12 @@ export const GUARD_TIMEOUT_EXIT = 124;
  * 念成同一句（2026-11-26 19:23 那张单的门禁退 1 也被念成 crashed）。专用码让「看护自己杀树」
  * 与 124（超时）、137（信号杀）三者分得开。 */
 export const GUARD_RSS_KILL_EXIT = 75;
+/** 看护自己按「无进展超时」杀树时的专用码：**76**。
+ *
+ * 与 75（RSS 超限）分开的理由同上一段的注释：回执要能分得开两种处置——
+ * 内存超标是「重跑 / 缩小范围」，卡死是「先查它为什么不动」。也与 124（到点）分开：
+ * 那说明耗时真的长，这个说明它根本没在干活。 */
+export const GUARD_STALL_EXIT = 76;
 /** 子进程被信号杀死时的退出码（shell 惯例）：`128 + SIGKILL(9)` = 137。
  *
  * 它不再是看护自己杀树的码（那是 {@link GUARD_RSS_KILL_EXIT}）：137 现在只有一个含义——
@@ -60,6 +77,15 @@ export function shouldKill(rssMb, limitMb) {
     return rssMb > limitMb;
 }
 /**
+ * 是否该按「无进展」放弃：静默时长**达到**阈值即判死（`>=`），`stallMs` 为 0 时关闭这条判据。
+ *
+ * 与 {@link shouldKill} 的 `>` 相反是有意的：RSS 阈值是「上限」，刚好等于上限还在范围内；
+ * 而 stall 阈值是「容忍多久没有输出」，刚好到点就是到点了。
+ */
+export function stallExpired(silentMs, stallMs) {
+    return stallMs > 0 && silentMs >= stallMs;
+}
+/**
  * 子进程被信号杀死（`exit` 的 `code` 为 `null`）时的退出码：`128 + 信号编号`，与 shell 的读法一致。
  *
  * 信号也拿不到（`null`）时给 1：没有可透传的码，也不能把「不知道怎么就没了」报成成功。
@@ -70,14 +96,17 @@ export function signalExit(signal) {
     return number === 0 ? 1 : 128 + number;
 }
 /**
- * 退出码合成：看护自己按 RSS 杀树 → 专用码 75；自带计时器到点 → 124；外置 `timeout` 到点 → 124
- * （并要写一行日志）；其余原码透传（被信号杀死时走 `signalExit`）。
+ * 退出码合成：看护自己按 RSS 杀树 → 专用码 75；按无进展超时杀树 → 专用码 76；自带计时器到点 → 124；
+ * 外置 `timeout` 到点 → 124（并要写一行日志）；其余原码透传（被信号杀死时走 `signalExit`）。
  *
  * 顺序是优先级，不是巧合：杀树与自带计时器都是看护自己的结论，比子进程怎么退的更有信息量。
  */
 export function guardExit(facts) {
     if (facts.rssKilled) {
         return { code: GUARD_RSS_KILL_EXIT, timedOut: false };
+    }
+    if (facts.stalled === true) {
+        return { code: GUARD_STALL_EXIT, timedOut: false };
     }
     if (facts.ownTimeout) {
         return { code: GUARD_TIMEOUT_EXIT, timedOut: false };
@@ -210,14 +239,45 @@ export function rssKillText(sample, limitMb, killed) {
 export function timeoutText(timeoutMs) {
     return `外部超时 ${String(timeoutMs / 1000)}s 到点：已杀掉整棵进程树`;
 }
-/** 全部缺省时的那份计划：标签 `cmd`、不设超时、8 GB 阈值、`timeout` 在 PATH 上。 */
+/** 无进展超时杀树那一行的正文：阈值与真正发过信号的进程数（事后只看 `watchdog.log` 也能复盘）。 */
+export function stallText(stallMs, killed) {
+    return `无进展超时 ${String(stallMs / 1000)}s 没有任何新输出：已杀掉整棵树（${String(killed)} 个进程）`;
+}
+/**
+ * 放弃原因的一句话（不含杀树计数）：`run.ts` 把它写进 `spawnError`，于是 `kick.log` 的
+ * 「本轮没跑成：<原因>」带的是根因，而不是「stryker 没有产出报告（退出码 76）」。
+ */
+export function stallReasonText(stallMs) {
+    return `看护放弃：无进展超时（${String(stallMs / 1000)}s 没有任何新输出）`;
+}
+/**
+ * 「子进程已退出但 stdio 迟迟没关上」那一行的正文。
+ *
+ * 触发场景：孙进程继承了 stdout/stderr 的写端（stryker 的代理 worker 就是这类），`close` 永不触发。
+ * 写这一行是为了让事后看 `watchdog.log` 的人知道：尾部可能有字节被拆掉的管道吞掉了。
+ */
+export function drainTimeoutText(graceMs) {
+    return `子进程已退出但 stdio ${String(graceMs / 1000)}s 未关上：拆掉管道，按退出结论收尾`;
+}
+/** 全部缺省时的那份计划：标签 `cmd`、不设超时、20 分钟无进展、8 GB 阈值、`timeout` 在 PATH 上。 */
 export const GUARD_DEFAULT_PLAN = {
     label: "cmd",
     timeoutMs: 0,
+    stallMs: WATCHDOG_STALL_MS,
     rssMb: WATCHDOG_RSS_LIMIT_MB,
     timeoutBin: "timeout",
 };
-const FLAGS_WITH_VALUE = new Set(["--label", "--timeout-ms", "--rss-mb", "--timeout-bin"]);
+/** 生效的无进展阈值：计划里没写就取 {@link WATCHDOG_STALL_MS}（老调用点不改也能拿到缺省保护）。 */
+export function stallMsOf(plan) {
+    return plan.stallMs ?? WATCHDOG_STALL_MS;
+}
+const FLAGS_WITH_VALUE = new Set([
+    "--label",
+    "--timeout-ms",
+    "--stall-ms",
+    "--rss-mb",
+    "--timeout-bin",
+]);
 /** 非负整数的开关值：负数 / 小数 / 非数字一律拒（拼错的超时会把看护变成「立刻杀」）。 */
 function nonNegativeInt(flag, raw) {
     const value = Number(raw);
@@ -232,9 +292,7 @@ function nonNegativeInt(flag, raw) {
  * 任何不认识的开关都抛：静默忽略拼错的 `--rss-mb` 等于把看护关掉却不告诉任何人。
  */
 export function parseGuardArgs(argv) {
-    const plan = {
-        ...GUARD_DEFAULT_PLAN,
-    };
+    const plan = { ...GUARD_DEFAULT_PLAN, stallMs: stallMsOf(GUARD_DEFAULT_PLAN) };
     const separator = argv.indexOf("--");
     const head = separator >= 0 ? argv.slice(0, separator) : argv;
     const command = separator >= 0 ? argv.slice(separator + 1) : [];
@@ -253,6 +311,9 @@ export function parseGuardArgs(argv) {
                 break;
             case "--timeout-ms":
                 plan.timeoutMs = nonNegativeInt(flag, raw);
+                break;
+            case "--stall-ms":
+                plan.stallMs = nonNegativeInt(flag, raw);
                 break;
             case "--rss-mb":
                 plan.rssMb = nonNegativeInt(flag, raw);
@@ -280,6 +341,8 @@ export function guardArgv(guardScript, plan, command) {
         plan.label,
         "--timeout-ms",
         String(plan.timeoutMs),
+        "--stall-ms",
+        String(stallMsOf(plan)),
         "--rss-mb",
         String(plan.rssMb),
         "--timeout-bin",
