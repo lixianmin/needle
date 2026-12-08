@@ -3,19 +3,28 @@
  *
  * 覆盖的是分支本身（判定的形状），不是 stryker 的行为：真跑一轮要几十分钟，那是落地后的实测。
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { cli, hostPathOf, loadHost } from "../src/cli.js";
+import { cli, hostPathOf, kickDepsOf, loadHost, main } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
 import type { Host } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import { runMutationOutcome } from "../src/run.js";
-import { idempotencyKeyOf, openTicket, type TicketPorts } from "../src/tickets.js";
+import { idempotencyKeyOf, logOnlyTicketPorts, openTicket, type TicketPorts } from "../src/tickets.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
 
 const HEAD = "a".repeat(40);
@@ -98,6 +107,55 @@ function tempRoot(): string {
   return dir;
 }
 
+/** `kickDepsOf` 装出来的生产口子；没装直接抛——用例应当红在这里，不是静默走 log-only。 */
+function ticketOf(host: Host): TicketPorts {
+  const ticket = kickDepsOf(host).ticket;
+
+  if (ticket === undefined) {
+    throw new Error("kickDepsOf 没装开单口子");
+  }
+
+  return ticket;
+}
+
+/**
+ * 「走 kick 就会真开单」的现场：主 worktree、没有 stryker.conf.json（走配置读不到 → 开单）、
+ * `root/bin` 里有一个假 `paseo`（真起子进程就记一行）。PATH 由调用方设。
+ */
+function kickScene(): {
+  readonly root: string;
+  readonly calls: string;
+  readonly host: Host;
+  readonly added: { title: string; body: string }[];
+} {
+  const root = mkdtempSync(join(tmpdir(), "needle-main-kick-"));
+  const bin = join(root, "bin");
+  const calls = join(root, "paseo-calls.log");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+  chmodSync(join(bin, "paseo"), 0o755);
+  const added: { title: string; body: string }[] = [];
+  const host = fakeHost({
+    root,
+    git: {
+      ...fakeHost().git,
+      commonDir: () => join(root, ".git"),
+      head: () => HEAD,
+      isMainWorktree: () => true,
+    },
+    ledger: {
+      ...fakeHost().ledger,
+      addTask: async (input) => {
+        added.push({ title: input.title, body: input.body });
+
+        return { ok: true, value: "t-1" };
+      },
+    },
+  });
+
+  return { root, calls, host, added };
+}
+
 describe("cli", () => {
   test("hostPathOf：取 --host 的值，缺值与后面跟别的开关都当没有", () => {
     expect(hostPathOf(["mutate", "--host", "h.ts"])).toBe("h.ts");
@@ -119,7 +177,7 @@ describe("cli", () => {
     expect(await cli(fakeHost(), ["mutate", "--only", "core/a.ts"])).toBe(1);
   });
 
-  test("cli：kick 不进生产开单口（不起子进程、不写 docs），口子只在 bin.ts 装", async () => {
+  test("cli：kick 的缺省口子不开单（不起子进程、不写 docs）", async () => {
     const root = mkdtempSync(join(tmpdir(), "needle-cli-kick-"));
     const bin = join(root, "bin");
     const calls = join(root, "paseo-calls.log");
@@ -138,25 +196,160 @@ describe("cli", () => {
       },
     });
     const originalPath = process.env["PATH"];
-    let code = 0;
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      code = await cli(host, ["kick"], {
+      const code = await cli(host, ["kick"], {
         now: 0,
         clock: () => 1,
         leasePort: leaseOf("acquired"),
         heartbeat: () => async () => undefined,
         env: { PASEO_AGENT_ID: "agent-1" },
       });
+
+      expect(code).toBe(1);
+      expect(existsSync(calls)).toBe(false);
+      expect(existsSync(join(root, "docs"))).toBe(false);
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("main：kick 走的是生产口子（真写 spec、真开单、真发一次通知）", async () => {
+    const { root, calls, host, added } = kickScene();
+    const originalPath = process.env["PATH"];
+    let code = 0;
+    let specs: string[] = [];
+    let sent: string[] = [];
+
+    try {
+      process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
+      code = await main(host, ["kick", "--host", "h.ts"], {
+        now: 0,
+        clock: () => 1,
+        leasePort: leaseOf("acquired"),
+        heartbeat: () => async () => undefined,
+        env: { PASEO_AGENT_ID: "agent-1" },
+      });
+      sent = readFileSync(calls, "utf8").trim().split("\n");
+      specs = readdirSync(join(root, "docs", "specs"));
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
 
     expect(code).toBe(1);
-    expect(existsSync(calls)).toBe(false);
-    expect(existsSync(join(root, "docs"))).toBe(false);
-    rmSync(root, { recursive: true, force: true });
+    // (a) spec / tasks 真的落盘（一个 change 目录）。
+    expect(specs).toHaveLength(1);
+    // (b) 台账条目带了标题与正文。
+    expect(added).toHaveLength(1);
+    expect(added[0]?.title).toContain("变异");
+    expect(added[0]?.body).not.toBe("");
+    // (c) 通知真起了一次 `paseo send`。
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("agent-1");
+  });
+
+  test("main：deps 里塞的 ticket 顶不掉生产的开单口子", async () => {
+    const { root, calls, host, added } = kickScene();
+    // deps 里给一个 log-only 口子：spread 顺序反了的话，它就会赢——不起子进程、不写 spec。
+    const logOnly: string[] = [];
+    const originalPath = process.env["PATH"];
+    let sent: string[] = [];
+
+    try {
+      process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
+      await main(host, ["kick"], {
+        now: 0,
+        clock: () => 1,
+        leasePort: leaseOf("acquired"),
+        heartbeat: () => async () => undefined,
+        env: { PASEO_AGENT_ID: "agent-1" },
+        ticket: logOnlyTicketPorts((line) => logOnly.push(line)),
+      });
+      sent = readFileSync(calls, "utf8").trim().split("\n");
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    // 生产口子赢了：真开单、真通知，log-only 一行都没落。
+    expect(added).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(logOnly).toStrictEqual([]);
+  });
+
+  test("kickDepsOf：writeDocs 把 spec 与 tasks 落到仓库里", () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-kick-deps-"));
+
+    try {
+      expect(
+        ticketOf(fakeHost({ root })).writeDocs({
+          specPath: join("docs", "specs", "c", "spec.md"),
+          tasksPath: join("docs", "specs", "c", "tasks.md"),
+          specText: "spec 正文",
+          tasksText: "tasks 正文",
+        }),
+      ).toBeNull();
+      expect(readFileSync(join(root, "docs", "specs", "c", "spec.md"), "utf8")).toBe(
+        "spec 正文",
+      );
+      expect(readFileSync(join(root, "docs", "specs", "c", "tasks.md"), "utf8")).toBe(
+        "tasks 正文",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("kickDepsOf：createLedger 带标题与正文去建台账条目", async () => {
+    const seen: { title: string; body: string }[] = [];
+    const host = fakeHost({
+      ledger: {
+        ...fakeHost().ledger,
+        addTask: async (input) => {
+          seen.push({ title: input.title, body: input.body });
+
+          return { ok: true, value: "t-1" };
+        },
+      },
+    });
+
+    const created = await ticketOf(host).createLedger({
+      title: "变异未过：core/x.ts 存活 2 个",
+      body: "正文",
+      specRef: join("docs", "specs", "c", "spec.md"),
+      key: "k",
+      priority: "P2",
+      tags: ["mutation"],
+    });
+
+    expect(created).toStrictEqual({ id: "t-1" });
+    expect(seen).toStrictEqual([{ title: "变异未过：core/x.ts 存活 2 个", body: "正文" }]);
+  });
+
+  test("kickDepsOf：notify 真起一次 paseo send（计数 1）", () => {
+    const root = mkdtempSync(join(tmpdir(), "needle-kick-deps-"));
+    const bin = join(root, "bin");
+    const calls = join(root, "paseo-calls.log");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
+    chmodSync(join(bin, "paseo"), 0o755);
+    const originalPath = process.env["PATH"];
+    let lines: string[] = [];
+
+    try {
+      process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
+      expect(ticketOf(fakeHost({ root })).notify("agent-1", "prompt")).toBeNull();
+      lines = readFileSync(calls, "utf8").trim().split("\n");
+    } finally {
+      process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("agent-1");
   });
 
   test("loadHost：default 既可以是 Host，也可以是返回 Host 的函数", async () => {

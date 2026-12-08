@@ -41,12 +41,10 @@ function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-kick-"));
 }
 
-/** 事故现场的假根目录：`cli.test.ts` 的 fakeHost 用过，2026-12-07 的假 spec 就落在它下面。 */
-const FAKE_ROOT = "/tmp/does-not-matter";
-
-function specDirsOf(): string[] {
+/** 一个根下的 spec 目录快照：只读本用例自己的根，不与别的用例或先前的残留相干。 */
+function specDirsOf(root: string): string[] {
   try {
-    return readdirSync(join(FAKE_ROOT, "docs", "specs")).sort();
+    return readdirSync(join(root, "docs", "specs")).sort();
   } catch {
     return [];
   }
@@ -731,15 +729,15 @@ describe("kickMain", () => {
     writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
     chmodSync(join(bin, "paseo"), 0o755);
 
-    // 事故现场：`cli.test.ts` 的 fakeHost 假根目录下已经躺着上一轮漏出来的 spec 目录。
-    const before = specDirsOf();
+    // 先在 `docs/specs` 里放一个哨兵目录：快照就不是永空的 `[]`，「多写了一份」才能被比出来。
+    mkdirSync(join(root, "docs", "specs", "sentinel"), { recursive: true });
+    const before = specDirsOf(root);
     const originalPath = process.env["PATH"];
-    let code = 0;
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      // 不传 ticket：走缺省的「只落日志」口子（生产口子只在 `bin.ts` 显式传）。
-      code = await kickMain(
+      // 不传 ticket：走缺省的「只落日志」口子。
+      const code = await kickMain(
         hostOf(root, {
           kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
           git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
@@ -755,26 +753,25 @@ describe("kickMain", () => {
           mutate: () => outcomeOf(),
         },
       );
+
+      expect(code).toBe(1);
+      // (a) 一个子进程都没起。
+      expect(existsSync(calls)).toBe(false);
+      // (b) 没有写 spec：仓库里没有 docs（哨兵是开跑前自己放的），spec 目录清单也没多一份。
+      expect(specDirsOf(root)).toStrictEqual(before);
+
+      // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
+      const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
+      const times = (needle: string): number => log.split(needle).length - 1;
+
+      expect(times("开单口未注入：去重键")).toBe(1);
+      expect(times("开单口未注入：spec 与 tasks")).toBe(1);
+      expect(times("开单口未注入：台账条目没建")).toBe(1);
+      expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
-
-    expect(code).toBe(1);
-    // (a) 一个子进程都没起。
-    expect(existsSync(calls)).toBe(false);
-    // (b) 没有写 spec：仓库里没有 docs，事故现场的目录也没多一份。
-    expect(existsSync(join(root, "docs"))).toBe(false);
-    expect(specDirsOf()).toStrictEqual(before);
-
-    // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
-    const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
-    const times = (needle: string): number => log.split(needle).length - 1;
-
-    expect(times("开单口未注入：去重键")).toBe(1);
-    expect(times("开单口未注入：spec 与 tasks")).toBe(1);
-    expect(times("开单口未注入：台账条目没建")).toBe(1);
-    expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("缺注入口子走到通知那一步：也只在 kick.log 落一行", async () => {
@@ -805,34 +802,38 @@ describe("kickMain", () => {
         ticket,
         agentId: "agent-1",
       });
+
+      expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
+      expect(existsSync(calls)).toBe(false);
     } finally {
       process.env["PATH"] = originalPath;
+      rmSync(root, { recursive: true, force: true });
     }
-
-    expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
-    expect(existsSync(calls)).toBe(false);
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("runKick：给了 maxRounds 就按它收口（无候选不跑变异）", async () => {
     const root = tempRoot();
-    const code = await runKick(
-      hostOf(root, { kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }) }),
-      {
-        startAt: 0,
-        clock: () => 1,
-        config: { break: 85, mutate: ["core/**/*.ts"] },
-        ticket: ticketPortsOf(),
-        agentId: null,
-        cacheDir: join(root, "cache"),
-        logPath: join(root, "cache", "kick.log"),
-        note: () => undefined,
-        maxRounds: 1,
-      },
-    );
 
-    expect(code).toBe(0);
-    rmSync(root, { recursive: true, force: true });
+    try {
+      const code = await runKick(
+        hostOf(root, { kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }) }),
+        {
+          startAt: 0,
+          clock: () => 1,
+          config: { break: 85, mutate: ["core/**/*.ts"] },
+          ticket: ticketPortsOf(),
+          agentId: null,
+          cacheDir: join(root, "cache"),
+          logPath: join(root, "cache", "kick.log"),
+          note: () => undefined,
+          maxRounds: 1,
+        },
+      );
+
+      expect(code).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("runKick：没注入 mutate 时走生产的 stryker 跑道", async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@needle/mutate",
-  "version": "0.3.101",
+  "version": "0.3.102",
   "description": "变异测试看护：Stryker 车道、单槽锁、干跑开单文案与提交摘要",
   "type": "module",
   "sideEffects": false,
