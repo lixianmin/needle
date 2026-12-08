@@ -42,3 +42,44 @@
 更新 `bun.lock`）；`bun run build:mutate` 重建 `packages/mutate/dist`（dist 在本仓是入库的）。
 
 交付 `HEAD` 短 sha：以 `.delivered` 里记录的值（= 本轮唯一提交的 `HEAD`）为准。
+
+## 第 2 轮（2026-12-08）
+
+做了什么：撤掉上一轮带的版本改动——`git checkout main -- package.json bun.lock packages/*/package.json`，
+把这 7 份文件的版本退回 main 的 0.3.100；`dist` 没有动。
+
+关键判断与理由：
+
+- 版本号由 merge 写，交付里不许改 version：本轮只撤版本，代码与用例一行未改。
+- `dist` 不需要重建：`grep -rn "0\.3\.10[01]" packages/*/dist` 0 命中，构建产物里没有版本字符串；
+  没有版本相关的产物要回退，所以 `bun run build` 不跑、`dist` 不提交。
+- 不动历史：撤销单独一条提交，不 amend、不压提交。
+- 核对口径：`git diff main -- '*/package.json' package.json | grep -i version` 无输出（退出码 1），
+  即版本与 main 一致。
+
+没做成的事与原因：无。
+
+门禁与测试结果：
+
+| 命令                                | 退出码 | 结果                                      |
+| ----------------------------------- | ------ | ----------------------------------------- |
+| `bun run test packages/mutate/test` | 0      | 356 pass / 0 fail，725 expect，18 files   |
+| `bun run gates:fast`                | 0      | 1099 pass / 0 fail，2508 expect，85 files |
+
+交付 `HEAD` 完整 sha：以 `.delivered` 里记录的值（= 本轮撤销提交的 `HEAD`）为准。
+
+## nit
+
+上一轮评审的 4 条 nit，本轮不修（按约定 nit 不修、不登账），原文收在这里：
+
+1. `packages/mutate/src/cli.ts:42` — 这条注入没有任何用例钉住：`test/cli.test.ts` 的 `cli(host, ["kick"])`
+   只到「非主 worktree 早退」，没有用例走到 `host.ledger.addTask`。有人顺手删掉 `{ ticket: ticketPorts(host) }`，
+   生产会静默退化成「只落日志」而测试全绿。修法：在 `test/cli.test.ts` 的 kickMain 组加一条
+   `cli` 走主 worktree + 配置读不到 + `addTask` 计数为 1 的用例。
+2. `worklog-1.1.md:31-38` — 验收表写的是 `gates:fast`，spec 验收 3 要的是 `bun run gates`，证据口径不一致。
+   修法：补一行 `bun run gates` 的退出码与结果，或写明「未跑全量、由合并侧跑」。
+3. `packages/mutate/test/kick.test.ts:44-53,766` — `specDirsOf()` 读固定 `/tmp/does-not-matter/docs/specs` 快照，
+   而用例 root 是 `mkdtemp`，那条 `toStrictEqual(before)` 恒真（真正起作用的是 `existsSync(join(root, "docs"))`）。
+   修法：删掉 `/tmp` 快照两行，或改成本用例 root 下 `docs/specs` 的快照。
+4. `packages/mutate/test/kick.test.ts:723,773` — `process.env["PATH"]` 有 `finally` 还原，但 `rmSync(root, …)`
+   写在末尾，断言一红就留 temp 目录与半成品 `bin/`。修法：把 `rmSync` 挪进 `finally`。
