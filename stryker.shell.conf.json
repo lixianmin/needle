@@ -10,7 +10,8 @@
     "!packages/shell/src/ui/script.generated.ts"
   ],
   "coverageAnalysis": "off",
-  "concurrency": 4,
+  "concurrency": 2,
+  "_comment": "concurrency 2：并发受 guard 的 8192 MB RSS 上限约束（2026-12-08 全量 kick 时 concurrency 4 峰值 8527 MB 被杀）。调高前先实测单配置峰值 RSS。",
   "timeoutMS": 30000,
   "thresholds": {
     "high": 64,
