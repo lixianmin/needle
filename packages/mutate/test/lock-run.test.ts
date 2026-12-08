@@ -44,9 +44,11 @@ import {
   runMutationOutcome,
   runStryker,
   spawnFailure,
+  STRYKER_GUARD_PLAN,
   summarize,
 } from "../src/run.js";
 import type { MutationRun } from "../src/run.js";
+import { GUARD_STALL_EXIT, stallMsOf, stallReasonText } from "../src/watchdog.js";
 
 const HEAD = "a".repeat(40);
 
@@ -498,6 +500,19 @@ describe("runStryker 与 packagedGuard", () => {
     expect(run.status).toBe(0);
     expect(run.spawnError).toBeNull();
     expect(run.stdout).toBe("");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("runStryker：看护按无进展超时杀树（专用码）时，spawnError 带根因", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const guard = join(dir, "guard.ts");
+    writeFileSync(guard, `process.exit(${String(GUARD_STALL_EXIT)});\n`);
+
+    const run = runStryker(dir, ["--version"], guard);
+
+    // 不翻成人话的话，kick.log 只剩「stryker 没有产出报告（退出码 76）」，根因得自己去 watchdog.log 里挖。
+    expect(run.status).toBe(GUARD_STALL_EXIT);
+    expect(run.spawnError).toBe(stallReasonText(stallMsOf(STRYKER_GUARD_PLAN)));
     rmSync(dir, { recursive: true, force: true });
   });
 

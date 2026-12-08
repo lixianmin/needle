@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  drainTimeoutText,
   type ExitFacts,
   GUARD_DEFAULT_PLAN,
   GUARD_KILL_EXIT,
   GUARD_OUTER_GRACE_MS,
   GUARD_RSS_KILL_EXIT,
+  GUARD_STALL_EXIT,
   GUARD_TIMEOUT_EXIT,
   guardArgv,
   guardEventLine,
@@ -20,9 +22,14 @@ import {
   sampleTree,
   shouldKill,
   signalExit,
+  stallExpired,
+  stallMsOf,
+  stallReasonText,
+  stallText,
   timeoutText,
   WATCHDOG_RSS_LIMIT_MB,
   WATCHDOG_SAMPLE_INTERVAL_MS,
+  WATCHDOG_STALL_MS,
 } from "../src/watchdog.js";
 
 /**
@@ -38,7 +45,7 @@ describe("阈值常量", () => {
     expect(WATCHDOG_SAMPLE_INTERVAL_MS).toBe(1000);
   });
 
-  test("超时到点 124、信号杀 137、看护 RSS 杀树一个专用码，外层只多等一分钟", () => {
+  test("超时到点 124、信号杀 137、看护 RSS 杀树 75、无进展杀树 76，外层只多等一分钟", () => {
     expect(GUARD_TIMEOUT_EXIT).toBe(124);
     expect(GUARD_KILL_EXIT).toBe(137);
     // 专用码：RSS 杀树以前也报 137，于是「我们自己杀的」与「子进程被信号杀」在回执里
@@ -46,6 +53,10 @@ describe("阈值常量", () => {
     expect(GUARD_RSS_KILL_EXIT).toBe(75);
     expect(GUARD_RSS_KILL_EXIT).not.toBe(GUARD_TIMEOUT_EXIT);
     expect(GUARD_RSS_KILL_EXIT).not.toBe(GUARD_KILL_EXIT);
+    // 无进展超时也要一个自己的码：「内存超标重跑」与「卡死查真因」是两种处置。
+    expect(GUARD_STALL_EXIT).toBe(76);
+    expect(GUARD_STALL_EXIT).not.toBe(GUARD_RSS_KILL_EXIT);
+    expect(GUARD_STALL_EXIT).not.toBe(GUARD_TIMEOUT_EXIT);
     expect(GUARD_OUTER_GRACE_MS).toBe(60_000);
   });
 
@@ -56,6 +67,11 @@ describe("阈值常量", () => {
 
   test("变异一轮的外部超时是 60 分钟（实测一轮 20 分钟的 3 倍）", () => {
     expect(MUTATE_TIMEOUT_MS).toBe(60 * 60 * 1000);
+  });
+
+  test("无进展超时是 20 分钟：比总时长上限小得多，两者语义不同", () => {
+    expect(WATCHDOG_STALL_MS).toBe(20 * 60 * 1000);
+    expect(WATCHDOG_STALL_MS).toBeLessThan(MUTATE_TIMEOUT_MS);
   });
 });
 
@@ -156,6 +172,49 @@ describe("日志行", () => {
   test("超时那一行写清秒数", () => {
     expect(timeoutText(1500 * 1000)).toBe("外部超时 1500s 到点：已杀掉整棵进程树");
   });
+
+  test("无进展那一行写清阈值与真发过信号的进程数", () => {
+    expect(stallText(1200 * 1000, 3)).toBe(
+      "无进展超时 1200s 没有任何新输出：已杀掉整棵树（3 个进程）",
+    );
+  });
+
+  test("放弃原因那句话不带杀树计数（要进 spawnError / kick.log）", () => {
+    expect(stallReasonText(1200 * 1000)).toBe("看护放弃：无进展超时（1200s 没有任何新输出）");
+  });
+
+  test("排空宽限窗那一行写清秒数（事后才知道尾部可能被拆掉的管道吞了）", () => {
+    expect(drainTimeoutText(2000)).toBe(
+      "子进程已退出但 stdio 2s 未关上：拆掉管道，按退出结论收尾",
+    );
+  });
+});
+
+describe("stallExpired", () => {
+  test("刚好到阈值就判死（阈值就是「容忍多久没有输出」）", () => {
+    expect(stallExpired(1200_000, 1200_000)).toBe(true);
+    expect(stallExpired(1_199_999, 1200_000)).toBe(false);
+    expect(stallExpired(0, 1200_000)).toBe(false);
+  });
+
+  test("stallMs = 0 关闭这条判据：等多久都不判", () => {
+    expect(stallExpired(0, 0)).toBe(false);
+    expect(stallExpired(10 ** 9, 0)).toBe(false);
+  });
+});
+
+describe("stallMsOf", () => {
+  test("计划里没写就取 20 分钟：老调用点不改也能拿到缺省保护", () => {
+    const old = { label: "cmd", timeoutMs: 0, rssMb: 8192, timeoutBin: "timeout" };
+
+    expect(stallMsOf(old)).toBe(WATCHDOG_STALL_MS);
+    expect(stallMsOf(GUARD_DEFAULT_PLAN)).toBe(WATCHDOG_STALL_MS);
+  });
+
+  test("写了就用自己的（`0` 也算写了：关闭要能关干净）", () => {
+    expect(stallMsOf({ ...GUARD_DEFAULT_PLAN, stallMs: 0 })).toBe(0);
+    expect(stallMsOf({ ...GUARD_DEFAULT_PLAN, stallMs: 5 })).toBe(5);
+  });
 });
 
 describe("shouldKill", () => {
@@ -190,6 +249,7 @@ describe("guardExit", () => {
     signal: null,
     rssKilled: false,
     ownTimeout: false,
+    stalled: false,
     wrapped: true,
     pastDeadline: false,
     ...overrides,
@@ -197,6 +257,13 @@ describe("guardExit", () => {
 
   test("子进程自己退出：原码透传，不写超时日志", () => {
     expect(guardExit(facts({ code: 3 }))).toStrictEqual({ code: 3, timedOut: false });
+  });
+
+  test("不给 `stalled`（foreman 的旧字面量）：一样能过，按未触发算", () => {
+    // 字段必须可选：`link:` 消费方持着旧形状的对象字面量，改严就是合并那一刻的 typecheck 红。
+    const legacy: ExitFacts = { code: 0, signal: null, rssKilled: false, ownTimeout: false, wrapped: true, pastDeadline: false };
+
+    expect(guardExit(legacy)).toStrictEqual({ code: 0, timedOut: false });
   });
 
   test("被信号杀死：128 + 信号编号", () => {
@@ -214,6 +281,18 @@ describe("guardExit", () => {
     expect(
       guardExit(facts({ code: null, signal: "SIGKILL", rssKilled: true, ownTimeout: true })),
     ).toStrictEqual({ code: GUARD_RSS_KILL_EXIT, timedOut: false });
+  });
+
+  test("看护自己按无进展超时杀了树：专用码，且压过自带计时器", () => {
+    expect(guardExit(facts({ code: null, signal: "SIGKILL", stalled: true, ownTimeout: true }))).toStrictEqual(
+      { code: GUARD_STALL_EXIT, timedOut: false },
+    );
+  });
+
+  test("RSS 与无进展都杀过：RSS 先触发，报 75", () => {
+    expect(guardExit(facts({ code: null, signal: "SIGKILL", rssKilled: true, stalled: true }))).toStrictEqual(
+      { code: GUARD_RSS_KILL_EXIT, timedOut: false },
+    );
   });
 
   test("自带计时器到点：124，且压过外置 timeout 那条判定", () => {
@@ -262,19 +341,22 @@ describe("guardExit", () => {
 });
 
 describe("parseGuardArgs", () => {
-  test("缺省：标签 cmd、不设超时、8 GB、`timeout` 在 PATH 上", () => {
+  test("缺省：标签 cmd、不设超时、20 分钟无进展、8 GB、`timeout` 在 PATH 上", () => {
     expect(parseGuardArgs(["--", "bun", "test"])).toStrictEqual({
       plan: GUARD_DEFAULT_PLAN,
       command: ["bun", "test"],
     });
+    expect(GUARD_DEFAULT_PLAN.stallMs).toBe(WATCHDOG_STALL_MS);
   });
 
-  test("四个开关都收，`--` 之后的词原样当命令（即使以 `-` 开头）", () => {
+  test("五个开关都收，`--` 之后的词原样当命令（即使以 `-` 开头）", () => {
     const parsed = parseGuardArgs([
       "--label",
       "lint",
       "--timeout-ms",
       "1800000",
+      "--stall-ms",
+      "600000",
       "--rss-mb",
       "512",
       "--timeout-bin",
@@ -285,7 +367,13 @@ describe("parseGuardArgs", () => {
     ]);
 
     expect(parsed).toStrictEqual({
-      plan: { label: "lint", timeoutMs: 1_800_000, rssMb: 512, timeoutBin: "/usr/bin/timeout" },
+      plan: {
+        label: "lint",
+        timeoutMs: 1_800_000,
+        stallMs: 600_000,
+        rssMb: 512,
+        timeoutBin: "/usr/bin/timeout",
+      },
       command: ["bun", "--version"],
     });
   });
@@ -301,13 +389,27 @@ describe("parseGuardArgs", () => {
     expect(() => parseGuardArgs(["--timeout-ms", "1.5", "--", "bun"])).toThrow(
       '--timeout-ms 需要非负整数，收到 "1.5"',
     );
+    expect(() => parseGuardArgs(["--stall-ms", "-1", "--", "bun"])).toThrow(
+      '--stall-ms 需要非负整数，收到 "-1"',
+    );
     expect(() => parseGuardArgs([])).toThrow("`--` 之后要给要跑的命令");
   });
 
-  test("0 是合法的非负整数：不设超时、阈值 0 都要收（只有负数才是拼错）", () => {
-    const parsed = parseGuardArgs(["--timeout-ms", "0", "--rss-mb", "0", "--", "bun", "test"]);
+  test("0 是合法的非负整数：不设超时、关闭无进展判据、阈值 0 都要收（只有负数才是拼错）", () => {
+    const parsed = parseGuardArgs([
+      "--timeout-ms",
+      "0",
+      "--stall-ms",
+      "0",
+      "--rss-mb",
+      "0",
+      "--",
+      "bun",
+      "test",
+    ]);
 
     expect(parsed.plan.timeoutMs).toBe(0);
+    expect(parsed.plan.stallMs).toBe(0);
     expect(parsed.plan.rssMb).toBe(0);
   });
 
@@ -326,6 +428,8 @@ describe("guardArgv", () => {
       "cmd",
       "--timeout-ms",
       "0",
+      "--stall-ms",
+      "1200000",
       "--rss-mb",
       "8192",
       "--timeout-bin",
