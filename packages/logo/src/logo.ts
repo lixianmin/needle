@@ -159,14 +159,16 @@ export interface Logger {
   /**
    * 冲掉缓冲 + 关掉定时器 + 调用 sink 的 close（如果有）。
    *
-   * 调用之后（含子 logger，因为父子共用状态）日志静默丢弃。进程退出前调一次。
+   * 关的是**整个家族**的 sink：子实例独占的 sink（`child({}, { sinks: [...] })`）也一起关，
+   * 同一个 sink 只关一次。调用之后（含子 logger，因为父子共用状态）日志静默丢弃。
+   * 进程退出前调一次。
    */
   dispose(): void;
 }
 
 /** 父子 logger 共用同一个状态：父级 dispose 之后，子级也必须停。 */
 /**
- * 一个 logger 家族共享的状态：`disposed`、缓冲、定时器。
+ * 一个 logger 家族共享的状态：`disposed`、缓冲、定时器、各实例的 sink 列表。
  *
  * `child()` 返回的是新实例（各自的 level / fields / sink 快照），但它们必须共用
  * 同一份 buffer 和同一个 timer，否则父 `flush()` / `dispose()` 带不走子缓冲：
@@ -177,10 +179,18 @@ interface LoggerState {
   disposed: boolean;
   buffer: BufferedRecord[];
   timer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * 家族里每个实例的 sink 列表（引用，不是拷贝）。
+   *
+   * `dispose()` 要把子实例独占的 sink 也关掉，否则 `child({}, { sinks: [createLarkSink()] })`
+   * 这类 sink 在「退出前只调一次父 dispose」时永不 close，队列里的尾巴随进程消失。
+   * 存引用而不是登记时刻的快照：`addSink` / `removeSink` 的增删直接反映在这里。
+   */
+  sinkLists: Sink[][];
 }
 
 /**
- * 缓冲项记下**入缓冲那一刻**该实例的 sink 列表。
+ * 缓冲项记下该实例 sink 列表的引用。
  *
  * 父子共用缓冲，但 sink 各自一份：落点必须跟着记录走，不能由「谁先 flush」
  * 决定。存引用而不是拷贝——`addSink` / `removeSink` 改的是本实例的列表，
@@ -192,7 +202,7 @@ interface BufferedRecord {
 }
 
 export function newLogger(options: LoggerOptions = {}): Logger {
-  return buildLogger(options, { disposed: false, buffer: [], timer: undefined });
+  return buildLogger(options, { disposed: false, buffer: [], timer: undefined, sinkLists: [] });
 }
 
 function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
@@ -206,6 +216,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
   let sinkReported = false;
 
   const sinks: Sink[] = [...(options.sinks ?? [])];
+  state.sinkLists.push(sinks);
   // child 的固定字段会被展开进每条记录，所以必须和 buildRecord 走同一套 sanitize：
   // 否则 child({ cb: () => {} }) 会让该 child 的每一条记录都不可被 sink 序列化
   // （IDB 的 put 直接抛 DataCloneError，整批写不进去）。
@@ -244,7 +255,9 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
     // 只被调一次。批次内顺序 = 记录写入顺序；sink 之间的调用顺序 = 首次出现顺序。
     const buckets = new Map<Sink, LogRecord[]>();
     for (const entry of outgoing) {
-      for (const sink of entry.sinks) {
+      // 按 sink 身份去重：列表里同一个 sink 出现两次（重复 addSink、`sinks: [s, s]`）时
+      // 只许进桶一次，否则同一条记录落盘两行。
+      for (const sink of new Set(entry.sinks)) {
         const bucket = buckets.get(sink);
         if (bucket === undefined) {
           buckets.set(sink, [entry.record]);
@@ -380,7 +393,15 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
       // Stryker disable next-line CallExpression: 排着的定时器必然对应非空缓冲，紧接着的 flush() 会自己清掉它（等价变体）
       clearTimer();
       flush();
-      for (const sink of sinks) {
+      // 家族里所有实例的 sink 并起来（Set 保证同一 sink 只 close 一次）。
+      const familySinks = new Set<Sink>();
+      for (const list of state.sinkLists) {
+        for (const sink of list) {
+          familySinks.add(sink);
+        }
+      }
+
+      for (const sink of familySinks) {
         const close = (sink as Sink & { close?: () => void }).close;
         if (typeof close !== "function") {
           continue;

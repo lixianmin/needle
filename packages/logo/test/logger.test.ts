@@ -126,7 +126,7 @@ describe("newLogger", () => {
     expect(calls[1]?.[0]?.traceId).toBeUndefined();
   });
 
-  test("addSink / removeSink 改的是本实例的 sink 列表（含已缓冲的记录）", () => {
+  test("addSink / removeSink 改的是本实例的 sink 列表", () => {
     const { calls, sink } = collector();
     const logger = newLogger(base);
 
@@ -340,6 +340,17 @@ describe("按实例选 sink", () => {
     expect(own.calls.flat().map((record) => record.msg)).toEqual(["c"]);
   });
 
+  test("同一条记录的 sinks 里有重复身份：落盘只有一行", () => {
+    const { calls, sink } = collector();
+    const logger = newLogger({ ...base, sinks: [sink, sink] });
+
+    logger.info("x");
+    logger.flush();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.map((record) => record.msg)).toEqual(["x"]);
+  });
+
   test("logger.sinks 是副本：改它不影响内部列表", () => {
     const { calls, sink } = collector();
     const extra = collector();
@@ -409,6 +420,57 @@ describe("dispose 与 child", () => {
     child.info("after");
 
     expect(calls.length).toBe(afterDispose);
+  });
+
+  // 退出前只调一次父 dispose：子实例独占的 sink（lark / file / idb）也必须被关掉，
+  // 否则它的尾巴留在队列里随进程消失。
+  test("父 dispose 关闭子实例独占的 sink，并带走它的最后一批记录", () => {
+    const parent = collector();
+    const owned = collector();
+    const closed: unknown[] = [];
+    const ownSink = Object.assign(owned.sink, {
+      close(this: unknown) {
+        closed.push(this);
+      },
+    });
+    const logger = newLogger({ ...base, sinks: [parent.sink] });
+    const child = logger.child({}, { sinks: [ownSink as never] });
+
+    child.info("last");
+    logger.dispose();
+
+    expect(owned.calls.flat().map((record) => record.msg)).toEqual(["last"]);
+    expect(closed).toEqual([ownSink]);
+  });
+
+  // 同一个 sink 挂在父子两边（或一个列表里重复 addSink）：家族里只该关它一次。
+  test("同一个 sink 挂在父子两边也只 close 一次", () => {
+    const closed: unknown[] = [];
+    const sink = Object.assign(() => {}, {
+      close(this: unknown) {
+        closed.push(this);
+      },
+    });
+    const logger = newLogger({ ...base, sinks: [sink as never] });
+    const child = logger.child({}, { sinks: [sink as never, sink as never] });
+
+    child.info("x");
+    logger.dispose();
+
+    expect(closed).toEqual([sink]);
+  });
+
+  // 父 dispose 之后子实例再写日志：丢弃（不报错）。子独占的 sink 也不该再被写。
+  test("父 dispose 之后子实例再写日志：静默丢弃", () => {
+    const own = collector();
+    const parent = newLogger({ ...base });
+    const child = parent.child({}, { sinks: [own.sink] });
+
+    parent.dispose();
+
+    expect(() => child.info("after")).not.toThrow();
+    child.flush();
+    expect(own.calls).toHaveLength(0);
   });
 });
 
