@@ -35,5 +35,5 @@
   "incrementalFile": "reports/stryker-incremental.got.json",
   "tempDirName": ".stryker-tmp",
   "disableTypeChecks": false,
-  "thresholds_comment": "break 86.3 = 2026-12-09 排除 sorted-table 后实测 86.63 略下方；high 87 = 向上取整。此前 79.3 是含 sorted-table 的旧分数，只涨不跌。"
+  "thresholds_comment": "break 86.3 = 2026-12-09 排除 sorted-table 后实测 86.63 略下方；high 87 = 向上取整。此前 79.3 是含 sorted-table 时的 break 阈值（那时实测 79.65），只涨不跌。"
 }
