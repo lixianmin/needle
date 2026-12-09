@@ -6,11 +6,12 @@
   },
   "mutate": [
     "packages/got/src/**/*.ts",
-    "!packages/got/src/types.ts"
+    "!packages/got/src/types.ts",
+    "!packages/got/src/collections/sorted-table.ts"
   ],
   "coverageAnalysis": "off",
   "concurrency": 2,
-  "_comment": "concurrency 2：并发受 guard 的 8192 MB RSS 上限约束（2026-12-08 全量 kick 时 concurrency 4 峰值 8375 MB 被杀）。调高前先实测单配置峰值 RSS。",
+  "_comment": "concurrency 2：并发受 guard 的 8192 MB RSS 上限约束（2026-12-08 全量 kick 时 concurrency 4 峰值 8375 MB 被杀）。调高前先实测单配置峰值 RSS。mutate 排除 sorted-table.ts：它的变异会让性能用例炸内存（2026-12-08 实测 8247 MB；不是并发数的锅，单跑本配置峰值 480–660 MB），改为只做单元测试，覆盖欠账记在 docs/01.memory.md。",
   "timeoutMS": 30000,
   "thresholds": {
     "high": 80,
