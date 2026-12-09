@@ -203,6 +203,8 @@
 
 ### 3 代码风格
 
+####  1 括号风格
+
 配置在 `eslint.config.js`：
 
 - **花括号** — `curly: ["error", "all"]`：所有控制流语句体都带花括号，即使只有一条语句。
@@ -213,15 +215,36 @@
 
 ---
 
-### 4 class first
+#### 2 class first
 
-- 业务代码使用 class，禁止使用 interface，方便 IDE 中直接跳转到业务代码
-- 典型的 interface 往往只包含 1~3 个方法，面向抽象能力设计，而非面向业务逻辑。比如 serilizable, disposable 等
-- 只有一个实现的 interface 通常没有意义——直接写具体模块；第二个真实实现出现时再提取抽象
+**类型声明**
+
+- 业务实体、服务契约、领域对象一律用 class 建模，禁止用 interface 描述业务结构，以保证 IDE 可跳转到实现。
+- 以下场景仍可使用 type/interface：函数类型与回调签名、外部库类型、数据传输对象(DTO)、泛型约束、React props。
+- 允许声明"能力型 interface"：仅含行为方法、无数据字段（如 IDisposable），不得用于业务实体建模。
+
+**interface 提取时机**
+
+- 禁止为"只有一个生产实现"的类型提取 interface 或 abstract class。
+- 测试 mock / 测试替身不计入实现数量。
+- 触发提取的条件：出现第二个生产实现，或存在明确的跨模块解耦需求。
+
+**class 成员**
+
+- 所有方法（含构造函数、static 方法）必须显式标注 public/private/protected，禁止省略；protected 仅允许出现在 abstract class 中。
+- getter/setter 视为访问器，必须标注 public/private，规则同方法。
+- 实例 field 必须为 private，命名以 `_` 开头；外部只能通过 getter 访问。
+- static 常量（static readonly）与 POD 数据类（DTO/配置对象，不含行为方法）豁免。
+- 优先使用 TS 4.9+ 的 `accessor` 关键字生成私有字段 + 公共访问器，它视为满足"private + _ 前缀 + getter"要求的等价写法。
+
+**强制执行**
+
+- 上述规则由 ESLint 强制：explicit-member-accessibility、naming-convention、自定义 no-restricted-syntax（限制业务 interface 声明）。
+- 测试代码、框架集成代码（React/Angular/NestJS 装饰器相关）按需豁免。
 
 ---
 
-### 5 版本号
+### 4 版本号
 
 每次变更进入 `main` 把 `package.json` 的 patch 号 +1（`0.1.0` → `0.1.1`），一眼能看出当前跑的是哪一版。
 
@@ -231,7 +254,7 @@
 
 ---
 
-### 6 业务代码入口文件
+### 5 业务代码入口文件
 
 - `app/main.ts` — 进程入口：日志 → 开库 → 迁移 → 装配。
 - `app/app.ts` — 纯装配工厂，不读环境变量、不写全局状态。
