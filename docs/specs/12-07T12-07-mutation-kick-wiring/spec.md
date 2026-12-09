@@ -66,7 +66,7 @@
 
 | 配置 | 范围 | 测试命令 |
 |---|---|---|
-| `stryker.got.conf.json` | `packages/got/src/**/*.ts`，`!types.ts` | `bun test packages/got/test` |
+| `stryker.got.conf.json` | `packages/got/src/**/*.ts`，`!types.ts`、`!collections/sorted-table.ts`（2026-12-09 排除，见 `12-09T09-26-mutate-exclude-sorted-table`） | `bun test packages/got/test` |
 | `stryker.shell.conf.json` | `packages/shell/src/**/*.ts`，`!types.ts`、`!ui/script.generated.ts` | `bun test packages/shell/test` |
 | `stryker.mutate.conf.json` | `packages/mutate/src/**/*.ts` | `bun test packages/mutate/test` |
 
