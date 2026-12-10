@@ -7,11 +7,14 @@
   "mutate": [
     "packages/shell/src/**/*.ts",
     "!packages/shell/src/types.ts",
-    "!packages/shell/src/ui/script.generated.ts"
+    "!packages/shell/src/ui/script.generated.ts",
+    "!packages/shell/src/ui/**",
+    "!packages/shell/src/web/responsex.ts"
   ],
   "coverageAnalysis": "off",
   "concurrency": 2,
-  "_comment": "concurrency 2：并发受 guard 的 8192 MB RSS 上限约束（2026-12-08 全量 kick 时 concurrency 4 峰值 8527 MB 被杀）。调高前先实测单配置峰值 RSS。",
+  "_comment": "concurrency 2：并发受 guard 的 8192 MB RSS 上限约束（2026-12-08 全量 kick 时 concurrency 4 峰值 8527 MB 被杀）。调高前先实测单配置峰值 RSS。收窄 mutate 范围依据 AGENTS §11.2.6：渲染胶水与生成代码不进 mutate；shell 的 11 个 UI 文件贡献了绝大部分变异体（2990 个），断言质量靠 DOM 用例，变异收益低。",
+  "mutate_comment": "排除 ui/** 与 web/responsex.ts：ui 是渲染胶水（DOM 薄壳），断言质量靠 DOM 用例；responsex.ts 是纯状态码→响应映射表。保留 auth / authenticate / builtins / commands / exec / index / metrics / node / page / router / source / sse / table 等核心逻辑。web/body.ts 必须留在范围内：readTextLimited 是手写的限额读取器，`declared > maxBytes` 早退与 `bytes > maxBytes` 计数是安全边界（exec.ts:32、authenticate.ts:25 的唯一入口），AGENTS §11.2.6 要求解析必须进 mutate。",
   "timeoutMS": 30000,
   "thresholds": {
     "high": 64,
