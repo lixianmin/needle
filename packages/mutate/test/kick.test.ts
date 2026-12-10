@@ -933,12 +933,13 @@ describe("kickMain", () => {
       // (b) 没有写 spec：仓库里没有 docs（哨兵是开跑前自己放的），spec 目录清单也没多一份。
       expect(specDirsOf(root)).toStrictEqual(before);
 
-      // (c) 开单分支真的跑过：去重、写文件、建条目各问一次（不是静默跳过）。
+      // (c) 开单分支真的跑过：去重与建条目各问一次（不是静默跳过）。
+      // 台账先行：台账没成时写文件那一步根本不走，所以「spec 与 tasks」一次都没有。
       const log = readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8");
       const times = (needle: string): number => log.split(needle).length - 1;
 
       expect(times("开单口未注入：去重键")).toBe(1);
-      expect(times("开单口未注入：spec 与 tasks")).toBe(1);
+      expect(times("开单口未注入：spec 与 tasks")).toBe(0);
       expect(times("开单口未注入：台账条目没建")).toBe(1);
       expect(log).toContain("开单未完成（ledger）：开单口未注入：没有外发");
     } finally {

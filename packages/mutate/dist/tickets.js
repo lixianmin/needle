@@ -27,11 +27,17 @@ const PROJECT_HEAD = IDEMPOTENCY_KEY_MAX - KEY_FIXED_CHARS;
 /** 头里不允许出现的字符（非 ASCII、空格、引号……）：一律换成 `-`。 */
 const KEY_ILLEGAL = /[^A-Za-z0-9._-]/gu;
 /**
- * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键) 前 16 位>`，**唯一一处**拼键的地方。
+ * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键 + "\0" + 正文) 前 16 位>`，
+ * **唯一一处**拼键的地方。
  *
  * 为什么必须把原始键换成指纹：`dryrun:` 键带失败用例名（中文 / 空格 / 冒号），实测 HTTP 头层直接
  * 回 `Header 'idempotency-key' has invalid value`，整条 `ledger.add` 没发出去（2026-12-10 三个仓实测）。
  * 超长键同样被拒（`invalid_idempotency_key`）；指纹把所有原始键压成固定长度的 ASCII。
+ *
+ * 为什么正文也进指纹：服务端把「同键、不同正文」当成重放冲突，回 422。去重键跨 head 稳定，
+ * 而正文每轮都变（spec 路径里的 changeId 带时间戳），只由去重键派生就会在首单关闭后必然 422
+ * （`seenKey` 只查 `todo`/`doing`，终态条目查不到）。绑定正文之后两头都对：
+ * 同正文重放仍同键（崩溃重试幂等），新正文自然换键（同一存活集能开下一张单）。
  *
  * 同一原始键恒得同一个键（重放仍幂等），不同键不因截断相撞（16 位十六进制为下限）。
  * 工程 id 也进指纹：它只是可读前缀，`工程 1` 与 `工程-1` 都会被换成 `工程-1`，
@@ -39,13 +45,27 @@ const KEY_ILLEGAL = /[^A-Za-z0-9._-]/gu;
  * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**：去重查询靠它，不靠幂等键，
  * 所以从旧口径换过来时既有条目仍能被 `findByDedupe` 找到。
  */
-export function idempotencyKeyOf(project, dedupeKey) {
+export function idempotencyKeyOf(project, dedupeKey, body) {
     const safeProject = project.replaceAll(KEY_ILLEGAL, "-").slice(0, PROJECT_HEAD);
     const fingerprint = createHash("sha256")
-        .update(`${project}\u0000${dedupeKey}`)
+        .update(`${project}\u0000${dedupeKey}\u0000${body}`)
         .digest("hex")
         .slice(0, KEY_FINGERPRINT_HEAD);
     return `p-${safeProject}:${fingerprint}`;
+}
+/** 服务端的「同键、不同正文」回 422：与「连不上」必须能一眼分开。 */
+const LEDGER_KEY_CONFLICT = /HTTP 422\b/u;
+/** 宿主把传输层异常（拒绝连接 / 超时）写成「没回话」（`scripts/mutate-host.ts` 的 `fetchJson`）。 */
+const LEDGER_UNREACHABLE = /没回话/u;
+/** 台账失败的原因分类：键冲突 / 连不上 / 其它拒绝，其它一律原样透出。 */
+function ledgerFailureOf(failure) {
+    if (LEDGER_KEY_CONFLICT.test(failure)) {
+        return `幂等键冲突（${failure}）`;
+    }
+    if (LEDGER_UNREACHABLE.test(failure)) {
+        return `台账连不上（${failure}）`;
+    }
+    return failure;
 }
 /** 开一张单（或往既有单追加一轮）。 */
 export async function openTicket(request) {
@@ -78,6 +98,25 @@ export async function openTicket(request) {
     }
     const changeId = changeIdOf(request.now, ticketSlugOf(facts));
     const specPath = join(hostSpecsDir(request), changeId, "spec.md");
+    const body = ticketBodyOf({ facts, specPath });
+    // 先建台账、成功后再写文件：台账没成（含 422 键冲突）时一个目录都不留。
+    // 反过来（先写文件、失败再回滚）要额外记「哪些目录是我刚铸的」才能不误删既有目录。
+    // 台账先行的边界是另一侧：写文件失败会留下「有台账条目、没有 spec 目录」的反向孤儿，
+    // 那一侧只留一行痕让人补文件——条目已经存在，删目录修不好它。
+    const created = await ports.createLedger({
+        title: ticketTitleOf(facts),
+        body,
+        specRef: specPath,
+        key,
+        priority: ticketPriorityOf(facts),
+        tags: ticketTagsOf(facts),
+    });
+    if (created.id === null) {
+        const reason = ledgerFailureOf(created.failure ?? "台账没回 id");
+        // 进 kick.log：422 与「连不上」分开写，人一眼看出是键冲突还是服务不可达。
+        request.note(`开单没成（台账）：${reason}`);
+        return notOpened("ledger", reason);
+    }
     const wrote = ports.writeDocs({
         specPath,
         tasksPath: join(hostSpecsDir(request), changeId, "tasks.md"),
@@ -85,18 +124,15 @@ export async function openTicket(request) {
         tasksText: tasksTextOf({ facts, id: changeId }),
     });
     if (wrote !== null) {
-        return notOpened("docs", wrote);
-    }
-    const created = await ports.createLedger({
-        title: ticketTitleOf(facts),
-        body: ticketBodyOf({ facts, specPath }),
-        specRef: specPath,
-        key,
-        priority: ticketPriorityOf(facts),
-        tags: ticketTagsOf(facts),
-    });
-    if (created.id === null) {
-        return notOpened("ledger", created.failure ?? "台账没回 id");
+        request.note(`台账 ${created.id} 已开，spec / tasks 没写（${wrote}）：目录与文件要人工补`);
+        return {
+            opened: false,
+            changeId,
+            specPath,
+            ledgerId: created.id,
+            step: "docs",
+            reason: wrote,
+        };
     }
     if (request.agentId !== null) {
         const failure = ports.notify(request.agentId, notifyPromptOf({ facts, specPath, changeId, ledgerId: created.id }));
@@ -149,9 +185,9 @@ export function ticketPorts(host) {
                 tags: input.tags,
                 specRef: input.specRef,
                 // 正文标记与头里的幂等键必须分开：标记保持原始去重键（`findByDedupe` 靠它），
-                // 头里的值只留 ASCII（`p-<project>:<指纹>`）。
+                // 头里的值只留 ASCII（`p-<project>:<指纹>`），而指纹把这次请求的正文也绑进去。
                 dedupeKey: input.key,
-                idempotencyKey: idempotencyKeyOf(host.ledger.project, input.key),
+                idempotencyKey: idempotencyKeyOf(host.ledger.project, input.key, input.body),
             });
             return reply.ok
                 ? { id: reply.value }

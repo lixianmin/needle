@@ -96,32 +96,48 @@ describe("idempotencyKeyOf", () => {
     ];
 
     for (const key of keys) {
-      expect(idempotencyKeyOf("p-test", key)).toMatch(KEY_SHAPE);
+      expect(idempotencyKeyOf("p-test", key, "正文")).toMatch(KEY_SHAPE);
     }
   });
 
   test("形状是 p-<project>:<16 位十六进制指纹>", () => {
-    // 字面量：`sha256("p-test\\0survivors:abc")` 的前 16 位（工程 id 也进指纹）。
+    // 字面量：`sha256("p-test\\0survivors:abc\\0正文")` 的前 16 位（工程 id 与正文也进指纹）。
     // 拿实现当期望值就抓不住指纹取法被改。
-    expect(idempotencyKeyOf("p-test", "survivors:abc")).toBe("p-p-test:fc8f847df2b52bee");
+    expect(idempotencyKeyOf("p-test", "survivors:abc", "正文")).toBe("p-p-test:7f63011ad200eb26");
   });
 
   test("同一原始键恒得同一个值；不同键不同值", () => {
     const key = "dryrun:core/x.test.ts > 算得对";
 
-    expect(idempotencyKeyOf("p-test", key)).toBe(idempotencyKeyOf("p-test", key));
-    expect(idempotencyKeyOf("p-test", key)).not.toBe(idempotencyKeyOf("p-test", `${key}y`));
+    expect(idempotencyKeyOf("p-test", key, "正文")).toBe(
+      idempotencyKeyOf("p-test", key, "正文"),
+    );
+    expect(idempotencyKeyOf("p-test", key, "正文")).not.toBe(
+      idempotencyKeyOf("p-test", `${key}y`, "正文"),
+    );
+  });
+
+  test("幂等键与正文绑定：正文不同（changeId 变了）→ 键不同；正文相同 → 键相同", () => {
+    const key = "survivors:abc";
+    // 首单关闭后同一存活集再来：去重键不变，正文里的 spec 路径带新 changeId。
+    const first = "spec：docs/specs/12-10T20-35-a/spec.md";
+    const next = "spec：docs/specs/12-10T21-00-b/spec.md";
+
+    expect(idempotencyKeyOf("p-test", key, first)).toBe(idempotencyKeyOf("p-test", key, first));
+    expect(idempotencyKeyOf("p-test", key, first)).not.toBe(
+      idempotencyKeyOf("p-test", key, next),
+    );
   });
 
   test("工程 id 只差一个非法字符：指纹不同，不压成同一个前缀", () => {
-    expect(idempotencyKeyOf("工程 1", "survivors:abc")).not.toBe(
-      idempotencyKeyOf("工程-1", "survivors:abc"),
+    expect(idempotencyKeyOf("工程 1", "survivors:abc", "正文")).not.toBe(
+      idempotencyKeyOf("工程-1", "survivors:abc", "正文"),
     );
   });
 
   test("工程 id 有非 ASCII 或超长：仍落在合法形状里", () => {
-    expect(idempotencyKeyOf("工程 1", "survivors:abc")).toMatch(KEY_SHAPE);
-    expect(idempotencyKeyOf("p".repeat(400), "survivors:abc")).toMatch(KEY_SHAPE);
+    expect(idempotencyKeyOf("工程 1", "survivors:abc", "正文")).toMatch(KEY_SHAPE);
+    expect(idempotencyKeyOf("p".repeat(400), "survivors:abc", "正文")).toMatch(KEY_SHAPE);
   });
 });
 
@@ -160,6 +176,115 @@ describe("openTicket", () => {
     expect(result.ledgerId).toBe("t-old");
     expect(result.step).toBe("ledger");
     expect(result.reason).toBe("条目已关闭");
+  });
+
+  test("台账 422：停在 ledger 步、原因含 422，且不留孤儿 spec 目录", async () => {
+    const root = tempRoot();
+    const notes: string[] = [];
+    const base = hostOf(root);
+    const ports = ticketPorts(
+      hostOf(root, {
+        ledger: {
+          ...base.ledger,
+          addTask: async () => ({
+            ok: false,
+            reason:
+              "开台账条目 被拒（HTTP 422）：idempotency_key_reused 已用于另一次不同正文（http://f.test/api/v1/x）",
+          }),
+        },
+      }),
+    );
+
+    const result = await openTicket({
+      facts: facts(),
+      now: 0,
+      agentId: null,
+      ports,
+      note: (line) => notes.push(line),
+    });
+
+    expect(result.opened).toBe(false);
+    expect(result.step).toBe("ledger");
+    // 键冲突与「连不上」要能一眼分开：422 这一支留在原因里。
+    expect(result.reason).toContain("422");
+    expect(result.reason).toContain("幂等键冲突");
+    // 台账没成时一个目录都不许留（旧症状：目录建了、台账没条目）。
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    expect(notes.some((line) => line.includes("422"))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("台账连不上：原因写明连不上，不与 422 混成一句", async () => {
+    const root = tempRoot();
+    const base = hostOf(root);
+    const ports = ticketPorts(
+      hostOf(root, {
+        ledger: {
+          ...base.ledger,
+          addTask: async () => ({
+            ok: false,
+            reason: "开台账条目 没回话：connect ECONNREFUSED（http://f.test/api/v1/x）",
+          }),
+        },
+      }),
+    );
+
+    const result = await openTicket({
+      facts: facts(),
+      now: 0,
+      agentId: null,
+      ports,
+      note: () => undefined,
+    });
+
+    expect(result.step).toBe("ledger");
+    expect(result.reason).toContain("台账连不上");
+    expect(result.reason).not.toContain("422");
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("台账其它失败：原因原样透出，同样不留目录", async () => {
+    const root = tempRoot();
+    const result = await openTicket({
+      facts: facts(),
+      now: 0,
+      agentId: null,
+      ports: portsOf({ createLedger: async () => ({ id: null, failure: "回执里没有 ledger.id" }) }),
+      note: () => undefined,
+      specsDir: root,
+    });
+
+    expect(result.step).toBe("ledger");
+    expect(result.reason).toBe("回执里没有 ledger.id");
+    expect(existsSync(join(root, "docs"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("台账成功但写文件失败：条目已开，step 停在 docs（不删已开条目）", async () => {
+    const root = tempRoot();
+    // 同名文件占住目录位：写文件必然失败。
+    writeFileSync(join(root, "blocker"), "");
+    const result = await openTicket({
+      facts: facts(),
+      now: 0,
+      agentId: null,
+      ports: ticketPorts(
+        hostOf(root, {
+          ledger: {
+            ...hostOf(root).ledger,
+            addTask: () => Promise.resolve({ ok: true, value: "t-9" }),
+          },
+        }),
+      ),
+      note: () => undefined,
+      // 路径落到一个文件上：写文件必然失败。
+      specsDir: "blocker",
+    });
+
+    expect(result.ledgerId).toBe("t-9");
+    expect(result.step).toBe("docs");
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("specsDir 可换：spec 路径跟着走", async () => {
@@ -246,7 +371,7 @@ describe("ticketPorts", () => {
     // 去重查询按正文标记里的原始键走，键变了会让既有条目失联。
     expect(inputs[0]?.dedupeKey).toBe("dryrun:core/x.test.ts > 算得对");
     // 头里只放 ASCII：非 ASCII 的原始键换来的是 400 invalid value。
-    expect(inputs[0]?.idempotencyKey).toBe("p-p-test:0c5564660bf358a4");
+    expect(inputs[0]?.idempotencyKey).toBe("p-p-test:599da7d15d5a5a21");
   });
 
   test("createLedger / appendRound：成功与失败各自映射成回执", async () => {

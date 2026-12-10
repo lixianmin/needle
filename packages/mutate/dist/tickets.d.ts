@@ -55,11 +55,17 @@ interface TicketRequest {
     readonly specsDir?: string;
 }
 /**
- * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键) 前 16 位>`，**唯一一处**拼键的地方。
+ * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键 + "\0" + 正文) 前 16 位>`，
+ * **唯一一处**拼键的地方。
  *
  * 为什么必须把原始键换成指纹：`dryrun:` 键带失败用例名（中文 / 空格 / 冒号），实测 HTTP 头层直接
  * 回 `Header 'idempotency-key' has invalid value`，整条 `ledger.add` 没发出去（2026-12-10 三个仓实测）。
  * 超长键同样被拒（`invalid_idempotency_key`）；指纹把所有原始键压成固定长度的 ASCII。
+ *
+ * 为什么正文也进指纹：服务端把「同键、不同正文」当成重放冲突，回 422。去重键跨 head 稳定，
+ * 而正文每轮都变（spec 路径里的 changeId 带时间戳），只由去重键派生就会在首单关闭后必然 422
+ * （`seenKey` 只查 `todo`/`doing`，终态条目查不到）。绑定正文之后两头都对：
+ * 同正文重放仍同键（崩溃重试幂等），新正文自然换键（同一存活集能开下一张单）。
  *
  * 同一原始键恒得同一个键（重放仍幂等），不同键不因截断相撞（16 位十六进制为下限）。
  * 工程 id 也进指纹：它只是可读前缀，`工程 1` 与 `工程-1` 都会被换成 `工程-1`，
@@ -67,7 +73,7 @@ interface TicketRequest {
  * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**：去重查询靠它，不靠幂等键，
  * 所以从旧口径换过来时既有条目仍能被 `findByDedupe` 找到。
  */
-export declare function idempotencyKeyOf(project: string, dedupeKey: string): string;
+export declare function idempotencyKeyOf(project: string, dedupeKey: string, body: string): string;
 /** 开一张单（或往既有单追加一轮）。 */
 export declare function openTicket(request: TicketRequest): Promise<TicketResult>;
 /**
