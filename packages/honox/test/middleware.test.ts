@@ -322,7 +322,46 @@ describe("访问日志的 msg", () => {
     expect(access[0]).toMatchObject({ path: "/boom5", status: 500, level: "error" });
   });
 
-  test("401 与 404：各只有一条，且都带 msg", async () => {
+  // 业务自己抛 401 / 404 时门禁与 notFound 都没经过，一行都没有；兜底层按
+  // `status === 401 || 404` 近似判断会连这一行也吞掉。
+  test("业务抛 RequestError(404)：恰好一条 warn", async () => {
+    const { app, records } = setup();
+    app.allowAnonymous(["/gone"]);
+    app.get("/gone", () => {
+      throw new RequestError(404, "not_found", "查不到该记录");
+    });
+
+    const res = await app.request("/gone");
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: "not_found", message: "查不到该记录" });
+    const access = records.filter((r) => r.msg === "http.access");
+    expect(records).toHaveLength(1);
+    expect(access).toHaveLength(1);
+    expect(access[0]).toMatchObject({ path: "/gone", status: 404, level: "warn" });
+    expect(typeof access[0]?.durationMs).toBe("number");
+  });
+
+  test("业务抛 RequestError(401)：恰好一条 warn", async () => {
+    const { app, records } = setup();
+    app.allowAnonymous(["/relogin"]);
+    app.get("/relogin", () => {
+      throw new RequestError(401, "unauthorized", "请重新登录");
+    });
+
+    const res = await app.request("/relogin");
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ code: "unauthorized", message: "请重新登录" });
+    const access = records.filter((r) => r.msg === "http.access");
+    expect(records).toHaveLength(1);
+    expect(access).toHaveLength(1);
+    expect(access[0]).toMatchObject({ path: "/relogin", status: 401, level: "warn" });
+  });
+
+  // 下面两条钉的是「不重复记」：门禁 / notFound 的 401/404 不带 ctx.error，
+  // 所以兜底层的 4xx 分支根本不会为它们再记一条。
+  test("门禁 401：仍只有一条，且带 msg", async () => {
     const denied = setup();
     denied.app.get("/me401", (ctx) => ctx.text("ok"));
 
@@ -332,7 +371,9 @@ describe("访问日志的 msg", () => {
     expect(denied.records).toHaveLength(1);
     expect(unauthorized).toHaveLength(1);
     expect(unauthorized[0]).toMatchObject({ path: "/me401", status: 401, level: "warn" });
+  });
 
+  test("notFound 404：仍只有一条，且带 msg", async () => {
     const missing = setup();
     missing.app.allowAnonymous(["/nope404"]);
 
