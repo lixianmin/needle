@@ -15,6 +15,8 @@ import {
   type Fetcher,
   type GitRunner,
 } from "../scripts/mutate-host.js";
+import type { TicketFacts } from "../packages/mutate/src/mutation-ticket.js";
+import { openTicket, ticketPorts } from "../packages/mutate/src/tickets.js";
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-host-"));
@@ -270,6 +272,151 @@ describe("ledgerPort", () => {
       id: "t-1",
       body: "old\n新的一行",
     });
+  });
+});
+
+describe("首单已关闭后同一存活集再开单", () => {
+  interface FakeEntry {
+    readonly id: string;
+    readonly key: string;
+    readonly body: string;
+    open: boolean;
+  }
+
+  /**
+   * 只做开单路径必需三件事的假 foreman：查重（按正文标记行）、开条目、同键不同正文回 422。
+   *
+   * 第三个行为是服务端的真实口径：`Idempotency-Key` 重放时正文必须一致。键只由去重键派生时，
+   * 首单关闭后同键、新正文（changeId 带新时间戳）会当场被这一条吐 422。
+   */
+  function fakeForeman(): { readonly fetcher: Fetcher; readonly entries: FakeEntry[] } {
+    const entries: FakeEntry[] = [];
+
+    return {
+      entries,
+      fetcher: (url, init) => {
+        const reply = (body: unknown, status = 200): Promise<Response> =>
+          Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+        if (init?.method !== "POST") {
+          const query = new URL(url).searchParams.get("q") ?? "";
+          const marker = `<!-- mutate-dedupe: ${query} -->`;
+          const rows = entries
+            .filter((entry) => entry.open && entry.body.split("\n").includes(marker))
+            .map((entry) => ({ id: entry.id, body: entry.body }));
+
+          return reply({ ledgers: rows });
+        }
+
+        const posted = JSON.parse(String(init.body)) as { body: string };
+        const headers = init.headers as Record<string, string>;
+        const key = headers["Idempotency-Key"] ?? "";
+        // 没带键也算一个键（空串）：两次不带键的请求同样属于「重放」。
+        const same = entries.find((entry) => entry.key === key);
+        if (same !== undefined) {
+          return same.body === posted.body
+            ? reply({ ledger: { id: same.id } })
+            : reply({ message: "idempotency_key_reused" }, 422);
+        }
+
+        const entry: FakeEntry = {
+          id: `t-${String(entries.length + 1)}`,
+          key,
+          body: posted.body,
+          open: true,
+        };
+        entries.push(entry);
+
+        return reply({ ledger: { id: entry.id } });
+      },
+    };
+  }
+
+  function factsOf(): TicketFacts {
+    return {
+      base: "a".repeat(40),
+      head: "a".repeat(40),
+      score: 50,
+      breaking: 85,
+      survivedFiles: ["core/x.ts"],
+      survivedLocations: { "core/x.ts": 1 },
+      survivedCounts: { "core/x.ts": 2 },
+      noCoverageFiles: [],
+      verdict: "failed",
+      error: null,
+      reportPath: "reports/x/mutation.json",
+    };
+  }
+
+  test("首单关闭（查重只查未关闭）后同一存活集重来：换键开新条目，不再 422", async () => {
+    const dir = tempRoot();
+    const foreman = fakeForeman();
+    const host = {
+      ...makeHost(dir, {}),
+      ledger: ledgerPort("http://f.test", "p-1", foreman.fetcher),
+    };
+    const ports = ticketPorts(host);
+    const notes: string[] = [];
+
+    const first = await openTicket({
+      facts: factsOf(),
+      now: 1_000,
+      agentId: null,
+      ports,
+      note: (line) => notes.push(line),
+    });
+    expect(first.opened).toBe(true);
+
+    // 关闭首单：`findByDedupe` 只看 todo / doing，终态条目因此查不到。
+    for (const entry of foreman.entries) {
+      entry.open = false;
+    }
+
+    // 隔一分钟再来：changeId 带新时间戳，正文跟着变。
+    const reopened = await openTicket({
+      facts: factsOf(),
+      now: 61_000,
+      agentId: null,
+      ports,
+      note: (line) => notes.push(line),
+    });
+
+    expect(reopened.opened).toBe(true);
+    expect(reopened.step).toBeNull();
+    expect(reopened.ledgerId).not.toBe(first.ledgerId);
+    expect(foreman.entries).toHaveLength(2);
+    // 两次的幂等键不同：正文（spec 路径里的 changeId）进了键。
+    expect(foreman.entries[0]?.key).not.toBe(foreman.entries[1]?.key);
+    // 一个孤儿目录都没有：两次都开了条目，两次都写了文件。
+    for (const entry of foreman.entries) {
+      const changeId = /docs\/specs\/([^/]+)\/spec\.md/u.exec(entry.body)?.[1] ?? "";
+      expect(existsSync(join(dir, "docs", "specs", changeId, "spec.md"))).toBe(true);
+    }
+
+    rmSync(dir, { recursive: true, force: true });
+  });
+  test("崩溃重放（同正文同键）：只一条条目", async () => {
+    const dir = tempRoot();
+    const foreman = fakeForeman();
+    const ports = ticketPorts({
+      ...makeHost(dir, {}),
+      ledger: ledgerPort("http://f.test", "p-1", foreman.fetcher),
+    });
+    const input = {
+      title: "t",
+      body: "spec：docs/specs/12-10T20-35-a/spec.md",
+      specRef: "docs/specs/12-10T20-35-a/spec.md",
+      key: "survivors:abc",
+      priority: "P2",
+      tags: ["mutation"],
+    };
+
+    const first = await ports.createLedger(input);
+    const again = await ports.createLedger(input);
+
+    expect(again).toStrictEqual(first);
+    expect(foreman.entries).toHaveLength(1);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
