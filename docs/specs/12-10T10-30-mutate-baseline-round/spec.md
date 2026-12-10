@@ -24,6 +24,11 @@
   现在这 11 个 UI 文件贡献了绝大部分变异体，而它们的断言质量靠 DOM 用例，变异收益低。
 - `!packages/shell/src/web/**` —— HTTP 响应构造与 body 解析的薄壳，同理。
 
+  2026-12-10 评审更正：`web/**` 整目录排除是错的。`web/body.ts` 的 `readTextLimited` 是手写的限额读取器，
+  `declared > maxBytes` 早退与 `bytes > maxBytes` 计数是安全边界（`exec.ts:32`、`authenticate.ts:25` 的唯一入口），
+  边界变异正是变异测试唯一能抓到的东西；AGENTS §11.2.6 也要求解析必须进范围。
+  只排除 `!packages/shell/src/web/responsex.ts`（纯状态码→响应映射表）。
+
 保留：`auth` / `authenticate` / `builtins` / `commands` / `exec` / `index` / `metrics` / `node` /
 `page` / `router` / `source` / `sse` / `table`（核心逻辑）。
 
