@@ -2,6 +2,7 @@ import { ResponseX } from "@needle/shell";
 import { getCookie } from "hono/cookie";
 import { verify } from "hono/jwt";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
+import { ACCESS_MSG } from "./access.js";
 function matchesPattern(pattern, path) {
     // 尾通配连基路径本身也算命中（`/assets/*` 命中 `/assets`）。
     // 不这么做的话，挂在子路径下的面板页（`/shell`）要额外再登记一条。
@@ -101,7 +102,7 @@ export function createAuthGuard(options, entries, logger) {
         const authError = ctx.get("authError") ?? "missing";
         if (ctx.get("uid") === null) {
             // 门禁是能拦下请求的最后一层，这里不记就没有任何地方会记。
-            logger.warn({
+            logger.warn(ACCESS_MSG, {
                 rid: ctx.get("rid"),
                 path: ctx.req.path,
                 status: 401,

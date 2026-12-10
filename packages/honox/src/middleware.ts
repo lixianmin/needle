@@ -3,6 +3,7 @@ import type { Logger } from "@needle/logo";
 import type { Hono, MiddlewareHandler } from "hono";
 import { createAuthGuard, type AuthOptions } from "./auth.js";
 import { isRequestError } from "./request.js";
+import { ACCESS_MSG } from "./access.js";
 import type { HonoxEnv, PublicEntry } from "./types.js";
 
 /** 入站请求可以自带 rid：`x-rid` 优先，其次是网关常见的 `x-request-id`。 */
@@ -68,7 +69,11 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
       await next();
     } catch (error) {
       // compose 只把 Error 交给 onError；非 Error 抛出会穿到这里，所以这一路也得记。
-      logger.error({ ...base(), status: 500, durationMs: elapsedMs(started), uid: ctx.get("uid") }, error);
+      logger.error(
+        ACCESS_MSG,
+        { ...base(), status: 500, durationMs: elapsedMs(started), uid: ctx.get("uid") },
+        error,
+      );
       throw error;
     }
 
@@ -84,16 +89,22 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
     if (ctx.error !== undefined) {
       // 客户端传错参数不是服务端故障：onError 已经把它映射成 4xx。但
       // `new RequestError(503, …)` 这类 5xx 是服务端故障，必须留一行。
+      // 不带 error 参数：客户端输入问题不需要栈。
       if (isRequestError(ctx.error) && ctx.error.status < 500) {
+        // 401 / 404 已经由门禁 / notFound 记过一行，这里再记就是两条。
+        if (status !== 401 && status !== 404) {
+          logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
+        }
+
         return;
       }
 
       // HTTPException 这类自带 4xx 的错误同样不是服务端故障，记 warn 就够。
       const line = { ...base(), status, durationMs, uid };
       if (status >= 500) {
-        logger.error(line, ctx.error);
+        logger.error(ACCESS_MSG, line, ctx.error);
       } else {
-        logger.warn(line, ctx.error);
+        logger.warn(ACCESS_MSG, line, ctx.error);
       }
 
       return;
@@ -103,6 +114,7 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
       // handler 既没返回 Response 也没 await next()：Hono 到更外层才抛这个错，
       // 中间件这层看不到异常，只能自己判——否则这次请求一条日志都没有。
       logger.error(
+        ACCESS_MSG,
         { ...base(), status: 500, durationMs, uid },
         new Error("请求没有 finalize：handler 既没返回 Response，也没 await next()"),
       );
@@ -112,7 +124,7 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
     // 401 / 404 已经由门禁 / notFound 记过一行；error 行也带 durationMs。
     // 慢请求只补「没人记过」的那一类，避免一次请求记两条。
     if (slowMs > 0 && durationMs >= slowMs && status !== 401 && status !== 404) {
-      logger.warn({ ...base(), status, durationMs, uid });
+      logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
     }
   };
 }

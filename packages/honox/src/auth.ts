@@ -4,6 +4,7 @@ import { getCookie } from "hono/cookie";
 import { verify } from "hono/jwt";
 import type { MiddlewareHandler } from "hono";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
+import { ACCESS_MSG } from "./access.js";
 import type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";
 
 export interface AuthOptions {
@@ -136,7 +137,7 @@ export function createAuthGuard(
     const authError = ctx.get("authError") ?? "missing";
     if (ctx.get("uid") === null) {
       // 门禁是能拦下请求的最后一层，这里不记就没有任何地方会记。
-      logger.warn({
+      logger.warn(ACCESS_MSG, {
         rid: ctx.get("rid"),
         path: ctx.req.path,
         status: 401,

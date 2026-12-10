@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { installMiddleware } from "./middleware.js";
 import { isRequestError } from "./request.js";
+import { ACCESS_MSG } from "./access.js";
 /** HTTPException 的状态码 → 错误 code。表里没有的用 `http_error`，别现编。 */
 const STATUS_CODES = {
     400: "bad_request",
@@ -56,7 +57,7 @@ export function createHonox(options) {
     });
     // 没命中任何路由：业务补不了，库记。
     app.notFound((ctx) => {
-        logger.info({
+        logger.info(ACCESS_MSG, {
             rid: ctx.get("rid"),
             path: ctx.req.path,
             status: 404,
@@ -89,7 +90,7 @@ export function createHonox(options) {
             // 面板不在 Hono 的路由表里，未命中的 404 由 shell 自己回——不在这里记，
             // 这条路径就一条日志都没有（而它恰好是唯一允许匿名访问的子树）。
             if (res.status === 404) {
-                logger.info({ rid: ctx.get("rid"), path: ctx.req.path, status: 404 });
+                logger.info(ACCESS_MSG, { rid: ctx.get("rid"), path: ctx.req.path, status: 404 });
             }
             return res;
         };
