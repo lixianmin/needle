@@ -18,10 +18,16 @@ import { isoIn8Timezone } from "./time.js";
 /** sha 只显示前 12 位：与摘要同一口径，够定位。 */
 const SHA_HEAD = 12;
 
-const VERDICT_TEXT = { failed: "未过", error: "没跑成" } as const;
+const VERDICT_TEXT = { passed: "通过", failed: "未过", error: "没跑成" } as const;
 
 /** 新铸 tasks.md 只有一个任务组；通知里的 `taskRef` 用组号，`worker_start` 只收数字与点。 */
 export const TICKET_TASK_REF = "1";
+
+/** 落后交人的事实：连续几轮仍落后 main（`mainHead` 是 main 已经到的 sha）。 */
+export interface TicketLag {
+  readonly rounds: number;
+  readonly mainHead: string;
+}
 
 /** 报告没给行号时的写法：不编位置。 */
 const NO_POSITION = "报告未给位置";
@@ -78,7 +84,19 @@ export interface TicketFacts {
    * 活着的存活单不看它（存活单的键仍然是「文件 + 变体」）。
    */
   readonly noCoverageFiles: readonly string[];
-  readonly verdict: "failed" | "error";
+  /**
+   * 这一轮的**真实**结论（`RoundVerdict`）：不造假 verdict。
+   *
+   * `passed` 只会出现在落后单里（通过轮本身不开单）；需要「未过」口径的渲染都在 `lag` 分支之外。
+   */
+  readonly verdict: "passed" | "failed" | "error";
+  /**
+   * 落后交人：连续 {@link TicketLag.rounds} 轮仍落后 main。
+   *
+   * 有它时开的不是「未过」单，而是「续跑没收敛」单：去重键走独立前缀 `lag:`，
+   * 结论行与任务行也换成「让看护者跟上 main」，不冒充成覆盖债。
+   */
+  readonly lag?: TicketLag;
   /** 没跑成的原因；跑了就是 `null`。 */
   readonly error: string | null;
   /** 没跑成的真因（`stryker.log` 抽出的 digest）；台账正文整段念，解析不出来就没有这个字段。 */
@@ -98,6 +116,30 @@ export function ticketFactsOf(facts: RoundFacts): TicketFacts | null {
     return null;
   }
 
+  return pickedFactsOf(facts);
+}
+
+/**
+ * 落后交人的开单事实：**通过轮也要**（`main` 在跑完之后又前进了，结论仍然要落单），
+ * 只多带一个 {@link TicketFacts.lag}。读不到 HEAD 那一支与 {@link ticketFactsOf} 同口径：返回 `null`。
+ */
+export function lagTicketFactsOf(input: {
+  readonly facts: RoundFacts;
+  readonly rounds: number;
+  readonly mainHead: string;
+}): TicketFacts | null {
+  if (input.facts.head === "") {
+    return null;
+  }
+
+  return {
+    ...pickedFactsOf(input.facts),
+    lag: { rounds: input.rounds, mainHead: input.mainHead },
+  };
+}
+
+/** `RoundFacts` → `TicketFacts`（不过滤通过轮：要不要开单由调用方按 verdict 判）。 */
+function pickedFactsOf(facts: RoundFacts): TicketFacts {
   return {
     base: facts.base,
     head: facts.head,
@@ -148,6 +190,15 @@ function shortSha(sha: string): string {
   return sha.slice(0, SHA_HEAD);
 }
 
+/**
+ * 落后交人的根因行：连续几轮、main 已经到哪个 sha、最后跑的是哪个 sha。
+ *
+ * 三个事实都要写：只写「落后」看不出是看护者没跟上还是 main 推得太快，人接手时就得多查一遍。
+ */
+function lagLineOf(facts: TicketFacts, lag: TicketLag): string {
+  return `连续 ${String(lag.rounds)} 轮仍落后（main 已到 ${shortSha(lag.mainHead)}，最后跑的是 ${shortSha(facts.head)}）`;
+}
+
 function sha256Of(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
@@ -157,8 +208,12 @@ function truncate(text: string, head: number): string {
   return text.length <= head ? text : `${text.slice(0, head - 1)}${ELLIPSIS}`;
 }
 
-/** 两类条目分开的标签：没跑成 = `dryrun`，未过 = `survivors`（顺序固定，用例逐字钉住）。 */
+/** 标签按类分开：没跑成 = `dryrun`，未过 = `survivors`，落后交人 = `lag`（顺序固定，用例逐字钉住）。 */
 export function ticketTagsOf(facts: TicketFacts): string[] {
+  if (facts.lag !== undefined) {
+    return [TICKET_TAG, "lag"];
+  }
+
   return [TICKET_TAG, facts.verdict === "error" ? "dryrun" : "survivors"];
 }
 
@@ -225,6 +280,10 @@ function failedScopesOf(scopes: readonly ScopeScore[]): string {
 }
 /** 一句话结论：标题、spec 一级标题、通知的首句都用它，三处不会漂。 */
 export function conclusionOf(facts: TicketFacts): string {
+  if (facts.lag !== undefined) {
+    return lagLineOf(facts, facts.lag);
+  }
+
   if (facts.verdict === "error") {
     // 没跑成时没有任何存活数据：缀上「存活 0 个文件」会被读成「这一轮没存活突变体」，
     // 于是干跑失败被当作覆盖债处置（台账 `t-p4gpswbx` 就是这么被开出来又取消的）。
@@ -280,6 +339,10 @@ function bodyScoreLine(facts: TicketFacts): string {
 }
 
 export function ticketTitleOf(facts: TicketFacts): string {
+  if (facts.lag !== undefined) {
+    return `变异续跑落后：${conclusionOf(facts)}`;
+  }
+
   return `变异${VERDICT_TEXT[facts.verdict]}：${conclusionOf(facts)}`;
 }
 
@@ -366,11 +429,16 @@ function digestHeadOf(facts: TicketFacts): string {
  *   同样**不含 base/head**（spec `11-27T17-55`：跨 head 同文件集只开一张单）。前缀与存活单分开写，
  *   两类键的种子形状不同，共用一个前缀会让人读不出是哪一类。
  * - 没跑成：`dryrun:<失败用例名>`——同一个干跑失败换个提交也是同一个根因，不重开新单。
+ * - 落后交人：`lag:<最后跑的 head>`——与上面三类的种子完全不同，另起前缀。
  *
- * 三类分开写：没跑成的存活集通常是空的，只看存活集会跟「未过但零存活」撞成一个键。
+ * 四类分开写：没跑成的存活集通常是空的，只看存活集会跟「未过但零存活」撞成一个键。
  * 命中同一键时**不新建**，在既有未关闭条目正文里追加一轮（`roundLineOf`）。
  */
 export function dedupeKeyOf(facts: TicketFacts): string {
+  if (facts.lag !== undefined) {
+    return `lag:${facts.head}`;
+  }
+
   if (facts.verdict === "error") {
     return `dryrun:${failureCaseOf(facts)}`;
   }
@@ -387,6 +455,11 @@ export function dedupeKeyOf(facts: TicketFacts): string {
  */
 export function roundLineOf(facts: TicketFacts, now: number): string {
   const when = isoIn8Timezone(now);
+  // 落后单追加的是根因，不是分数：这张单不处置覆盖债（评审第 1 轮 blocking）。
+  if (facts.lag !== undefined) {
+    return `- ${when} 落后：${lagLineOf(facts, facts.lag)}`;
+  }
+
   if (facts.verdict === "error") {
     return `- ${when} 没跑成：${failureCaseOf(facts)}`;
   }
@@ -400,11 +473,14 @@ export function roundLineOf(facts: TicketFacts, now: number): string {
  * 末尾**6 位由去重键的 sha256 派生**，于是「目录名 ↔ 去重键」一一对应：同一个键永远同一个尾巴，
  * 不同键（同一 head 上的两个干跑根因、两组不同存活集）各占一个目录，第二张单不会被
  * 「目录已存在」拒掉。
+ *
+ * 后缀分两类（`survivors` / `lag`）：落后单不是覆盖债，目录名跟着换口径（评审第 1 轮 blocking）。
  */
 export function ticketSlugOf(facts: TicketFacts): string {
   const fingerprint = sha256Of(dedupeKeyOf(facts)).slice(0, SLUG_FINGERPRINT_HEAD);
+  const kind = facts.lag === undefined ? "survivors" : "lag";
 
-  return `mutation-survivors-${shortSha(facts.head)}-${fingerprint}`;
+  return `mutation-${kind}-${shortSha(facts.head)}-${fingerprint}`;
 }
 
 /**
@@ -490,8 +566,15 @@ interface SpecInput {
   readonly now: number;
 }
 
-/** spec.md：本轮事实 + 存活清单 + 复现命令 + 判定口径。 */
+/** spec.md：本轮事实 + 存活清单 + 复现命令 + 判定口径。落后另走一份（{@link lagSpecTextOf}）。 */
 export function specTextOf(input: SpecInput): string {
+  const lag = input.facts.lag;
+
+  return lag === undefined ? failureSpecTextOf(input) : lagSpecTextOf(input, lag);
+}
+
+/** 「未过 / 没跑成」那份 spec：本轮事实 + 存活清单 + 复现命令 + 判定口径。 */
+function failureSpecTextOf(input: SpecInput): string {
   const { facts, id, now } = input;
 
   return [
@@ -527,8 +610,46 @@ export function specTextOf(input: SpecInput): string {
   ].join("\n");
 }
 
-/** tasks.md：一个任务组，每个存活文件一条 `- [ ]`，再加 `## 交付前`。 */
+/**
+ * 「续跑落后」那份 spec：只有根因与处置，**不给覆盖债段落**。
+ *
+ * 为什么单独一份：通过轮触发的落后单分数在门槛之上，照「未过」那份渲染会让 worker 去处置
+ * 存活突变体，而这张单要办的事只有一件——让看护者跟上 main（评审第 1 轮 blocking）。
+ */
+function lagSpecTextOf(input: SpecInput, lag: TicketLag): string {
+  const { facts, id, now } = input;
+
+  return [
+    markerOf(id, now),
+    "",
+    `# ${ticketTitleOf(facts)}`,
+    "",
+    "## 本轮",
+    "",
+    `- base → head：${reachedText(facts)} → ${shortSha(facts.head)}`,
+    `- 最后跑的那轮：${scoreLine(facts)}`,
+    `- 落后：${lagLineOf(facts, lag)}`,
+    "- 结论：交人（落后 main）",
+    `- 报告：${facts.reportPath}（机器产物，不要整份读）`,
+    "",
+    "## 处置",
+    "",
+    "- 这张单不是覆盖债：`main` 在本轮跑动期间一直在前进，看护者几轮都没跟上最后的 HEAD。",
+    "- 让看护者跟上 `main` 后再跑一轮 kick（由编排者 / 人类执行）：分数与存活以跟上之后的那一轮为准。",
+    "- 本条不处置存活突变体，也不改代码。",
+    "",
+  ].join("\n");
+}
+
+/** tasks.md：一个任务组，每个存活文件一条 `- [ ]`，再加 `## 交付前`。落后另走一份。 */
 export function tasksTextOf(input: { facts: TicketFacts; id: string }): string {
+  const lag = input.facts.lag;
+
+  return lag === undefined ? failureTasksTextOf(input) : lagTasksTextOf(input, lag);
+}
+
+/** 「未过 / 没跑成」那份 tasks：逐文件处置 + `## 交付前`。 */
+function failureTasksTextOf(input: { facts: TicketFacts; id: string }): string {
   const { facts, id } = input;
 
   return [
@@ -547,8 +668,48 @@ export function tasksTextOf(input: { facts: TicketFacts; id: string }): string {
   ].join("\n");
 }
 
-/** 台账正文：spec 路径、base..head、存活文件名（人不用点进 spec 也知道是哪一轮）。 */
+/** 「续跑落后」那份 tasks：一个任务组，只写「让看护者跟上 main」。 */
+function lagTasksTextOf(input: { facts: TicketFacts; id: string }, lag: TicketLag): string {
+  const { facts, id } = input;
+
+  return [
+    `# 变异续跑落后：${shortSha(facts.head)}`,
+    "",
+    `- 关联 spec：docs/specs/${id}/spec.md`,
+    "",
+    `## 任务组 ${TICKET_TASK_REF}：让看护者跟上 main`,
+    "",
+    `- [ ] ${TICKET_TASK_REF}.1 让看护者跟上 main：${lagLineOf(facts, lag)}`,
+    "",
+    "## 交付前",
+    "",
+    "- [ ] `bun run gates` 全绿",
+    "",
+  ].join("\n");
+}
+
+/** 落后交人时正文的首行：根因写在最前面，人不用读完整页才知道为什么开单。 */
+function lagBodyText(input: { facts: TicketFacts; specPath: string }, lag: TicketLag): string {
+  const { facts, specPath } = input;
+
+  return [
+    `落后：${lagLineOf(facts, lag)}`,
+    `spec：${specPath}`,
+    `base → head：${reachedText(facts)} → ${shortSha(facts.head)}`,
+    `最后跑的那轮：${scoreLine(facts)}`,
+    "处置：让看护者跟上 main 后再踢一轮（由编排者 / 人类执行）；本条不涉及存活突变体。",
+  ].join("\n");
+}
+
+/** 台账正文：spec 路径、base..head、存活文件名（人不用点进 spec 也知道是哪一轮）。落后另走一份。 */
 export function ticketBodyOf(input: { facts: TicketFacts; specPath: string }): string {
+  const lag = input.facts.lag;
+
+  return lag === undefined ? failureBodyText(input) : lagBodyText(input, lag);
+}
+
+/** 「未过 / 没跑成」那份正文：分数、存活文件名、复现（人不用点进 spec 也知道是哪一轮）。 */
+function failureBodyText(input: { facts: TicketFacts; specPath: string }): string {
   const { facts, specPath } = input;
   const survivors = facts.survivedFiles.length === 0 ? "（无）" : facts.survivedFiles.join("、");
 
@@ -569,14 +730,31 @@ interface NotifyInput {
   readonly ledgerId: string;
 }
 
+/** 落后单的通知：只说让人再踢一轮，**不给派单建议**。 */
+function lagNotifyPromptOf(input: NotifyInput): string {
+  const { facts, specPath, ledgerId } = input;
+
+  return (
+    `${ticketTitleOf(facts)}。spec：${specPath}。` +
+    `建议动作：让看护者跟上 main 后再踢一轮（由编排者 / 人类执行），本条不派 worker（台账 ${ledgerId}）`
+  );
+}
+
 /**
  * 发给编排者的那一行：结论 + spec 路径 + 建议动作（changeId / taskRef / ledgerId 都在正文里）。
  *
  * `taskRef` 用**纯数字组号** {@link TICKET_TASK_REF}：`worker_start` 开头就拿它过
  * `describeInvalid`（`^\d+(?:\.\d+)*$`），写 `任务组 1` 会在派单时当场抛。
+ *
+ * 落后单另走一支：它的处置只能由人踢下一轮，带 `worker_start` 会让 worker 跑一遍 gates 就关单，
+ * 落后没处置、台账却显示已解决（评审第 3 轮 blocking）。
  */
 export function notifyPromptOf(input: NotifyInput): string {
   const { facts, specPath, changeId, ledgerId } = input;
+  const lag = facts.lag;
+  if (lag !== undefined) {
+    return lagNotifyPromptOf(input);
+  }
 
   return (
     `${ticketTitleOf(facts)}。spec：${specPath}。` +

@@ -55,14 +55,19 @@ interface TicketRequest {
     readonly specsDir?: string;
 }
 /**
- * 台账的幂等键：去重键在长度上限内原样用，超了就换成稳定的短指纹。
+ * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键) 前 16 位>`，**唯一一处**拼键的地方。
  *
- * 为什么必须有这一步：`dryrun:` 键带失败用例名，实测有超过 200 字符的，整条 `ledger.add`
- * 回 `invalid_idempotency_key`——目录建了、台账没条目（2026-12-07 foreman 侧实测）。
- * 短指纹用 sha256 前 32 位十六进制：同一个去重键恒得同一个键，重放仍幂等。
- * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**，去重查询靠它，不靠幂等键。
+ * 为什么必须把原始键换成指纹：`dryrun:` 键带失败用例名（中文 / 空格 / 冒号），实测 HTTP 头层直接
+ * 回 `Header 'idempotency-key' has invalid value`，整条 `ledger.add` 没发出去（2026-12-10 三个仓实测）。
+ * 超长键同样被拒（`invalid_idempotency_key`）；指纹把所有原始键压成固定长度的 ASCII。
+ *
+ * 同一原始键恒得同一个键（重放仍幂等），不同键不因截断相撞（16 位十六进制为下限）。
+ * 工程 id 也进指纹：它只是可读前缀，`工程 1` 与 `工程-1` 都会被换成 `工程-1`，
+ * 不带进指纹就会让两个工程撞成同一个键（评审第 1 轮 nit）。
+ * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**：去重查询靠它，不靠幂等键，
+ * 所以从旧口径换过来时既有条目仍能被 `findByDedupe` 找到。
  */
-export declare function idempotencyKeyOf(dedupeKey: string): string;
+export declare function idempotencyKeyOf(project: string, dedupeKey: string): string;
 /** 开一张单（或往既有单追加一轮）。 */
 export declare function openTicket(request: TicketRequest): Promise<TicketResult>;
 /**

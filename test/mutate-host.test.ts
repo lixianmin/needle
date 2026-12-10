@@ -196,7 +196,7 @@ describe("ledgerPort", () => {
     });
   });
 
-  test("开条目：正文写去重标记，幂等键带上 mutation-ticket 前缀", async () => {
+  test("开条目：正文写去重标记，幂等键原样进头", async () => {
     const { fetcher, calls } = recordingFetcher([{ ledger: { id: "t-9" } }]);
     const port = ledgerPort("http://f.test", "p-1", fetcher);
 
@@ -207,14 +207,41 @@ describe("ledgerPort", () => {
       tags: ["mutation"],
       specRef: "docs/specs/x/spec.md",
       dedupeKey: "score:abc",
+      idempotencyKey: "p-p-1:5d5b024507962bbf",
     });
 
     expect(created).toStrictEqual({ ok: true, value: "t-9" });
     const headers = calls[0]?.init?.headers as Record<string, string>;
-    expect(headers["Idempotency-Key"]).toBe("mutation-ticket:score:abc");
+    // 头里的值由包里的 `idempotencyKeyOf` 生成：宿主不再自己拼前缀。
+    expect(headers["Idempotency-Key"]).toBe("p-p-1:5d5b024507962bbf");
     const body = JSON.parse(String(calls[0]?.init?.body)) as Record<string, unknown>;
+    // 正文标记仍是原始去重键：`findByDedupe` 靠它，换了会让既有条目失联。
     expect(body["body"]).toBe("正文\n\n<!-- mutate-dedupe: score:abc -->");
     expect(body["specRef"]).toBe("docs/specs/x/spec.md");
+  });
+
+  test("往返：addTask 写的标记能被 findByDedupe 用原始去重键命中", async () => {
+    const dedupeKey = "dryrun:core/x.test.ts > 算得对";
+    const { fetcher, calls } = recordingFetcher([{ ledger: { id: "t-9" } }]);
+    const port = ledgerPort("http://f.test", "p-1", fetcher);
+
+    await port.addTask({
+      title: "标题",
+      body: "正文",
+      priority: "P1",
+      tags: ["mutation"],
+      specRef: null,
+      dedupeKey,
+      idempotencyKey: "p-p-1:5d5b024507962bbf",
+    });
+
+    // 上一轮真写出去的正文，原样当成第二轮的台账回执艰回来。
+    const written = JSON.parse(String(calls[0]?.init?.body)) as Record<string, unknown>;
+    const next = recordingFetcher([{ ledgers: [{ id: "t-9", body: written["body"] }] }]);
+    const again = ledgerPort("http://f.test", "p-1", next.fetcher);
+
+    expect(await again.findByDedupe(dedupeKey)).toStrictEqual({ ok: true, value: "t-9" });
+    expect(next.calls[0]?.url).toContain("status=todo");
   });
 
   test("读状态 / 追加一轮：终态拒写，未终态把旧正文接上", async () => {

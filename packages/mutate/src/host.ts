@@ -57,7 +57,10 @@ export interface LedgerPort {
     readonly priority: string;
     readonly tags: readonly string[];
     readonly specRef: string | null;
+    /** 原始去重键：写进正文标记，`findByDedupe` 按它查。 */
     readonly dedupeKey?: string;
+    /** 幂等键：包里的 `idempotencyKeyOf` 生成，宿主原样放进 `Idempotency-Key` 头。 */
+    readonly idempotencyKey?: string;
   }): Promise<LedgerReply<string>>;
   statusOf(id: string): Promise<LedgerReply<string | null>>;
   appendRound(id: string, line: string): Promise<LedgerReply<void>>;

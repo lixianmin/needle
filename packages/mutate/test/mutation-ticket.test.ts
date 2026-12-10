@@ -10,6 +10,7 @@ import {
   conclusionOf,
   dedupeKeyOf,
   fingerprintOf,
+  lagTicketFactsOf,
   notifyPromptOf,
   roundLineOf,
   specTextOf,
@@ -606,6 +607,122 @@ describe("specTextOf", () => {
 describe("spec.md 的首行标记", () => {
   test("markedIdOf 能从渲染出来的 spec 认回 changeId（派单闸比的就是这个）", () => {
     expect(markedIdOf(specTextOf({ facts: facts(), id: ID, now: NOW }))).toBe(ID);
+  });
+});
+
+describe("落后交人（lag）", () => {
+  /**
+   * 通过轮触发的落后单：分数在门槛之上，`verdict` 被 `pickedFactsOf` 转成 failed，
+   * 真正的事实是 `lag`（看护者连续几轮没跟上 main）。
+   */
+  function lagFacts(overrides: Partial<TicketFacts> = {}): TicketFacts {
+    return facts({
+      score: 92,
+      survivedFiles: [],
+      survivedLocations: {},
+      survivedCounts: {},
+      lag: { rounds: 3, mainHead: "c".repeat(40) },
+      ...overrides,
+    });
+  }
+
+  test("去重键前缀独立：lag:<最后跑的 head>", () => {
+    expect(dedupeKeyOf(lagFacts())).toBe(`lag:${HEAD}`);
+  });
+
+  test("目录名换成 lag 口径：不叫 mutation-survivors", () => {
+    expect(ticketSlugOf(lagFacts())).toStartWith("mutation-lag-bbbbbbbbbbbb-");
+    expect(ticketSlugOf(lagFacts())).not.toContain("survivors");
+  });
+
+  test("追加行写落后根因，不写分数与存活文件", () => {
+    const line = roundLineOf(lagFacts(), NOW);
+
+    expect(line).toContain("2026-11-24T11:30:00.000+08:00 落后：连续 3 轮仍落后");
+    expect(line).toContain("main 已到 cccccccccccc");
+    expect(line).not.toContain("存活文件");
+  });
+
+  test("spec：只有落后与处置口径，不给覆盖债段落", () => {
+    const text = specTextOf({ facts: lagFacts(), id: ID, now: NOW });
+
+    expect(text).toContain("# 变异续跑落后：连续 3 轮仍落后");
+    expect(text).toContain("- 结论：交人（落后 main）");
+    expect(text).toContain("让看护者跟上 `main`");
+    // 分数在门槛之上，不能再让人去补断言 / 豁免。
+    expect(text).not.toContain("补断言");
+    expect(text).not.toContain("只补测试与豁免");
+    expect(text).not.toContain("Stryker disable");
+    expect(text).not.toContain("## 存活文件");
+  });
+
+  test("tasks：标题与任务组换口径，不写存活处置", () => {
+    const text = tasksTextOf({ facts: lagFacts(), id: ID });
+
+    expect(text).toContain("# 变异续跑落后：bbbbbbbbbbbb");
+    expect(text).toContain(`- 关联 spec：docs/specs/${ID}/spec.md`);
+    expect(text).toContain("## 任务组 1：让看护者跟上 main");
+    expect(text).toContain("- [ ] 1.1 让看护者跟上 main：连续 3 轮仍落后");
+    expect(text).toContain("## 交付前");
+    expect(text).not.toContain("补断言");
+    expect(text).not.toContain("Stryker disable");
+    expect(text).not.toContain("存活处置");
+  });
+
+  test("台账正文：首行是根因，不印存活文件与复现", () => {
+    const body = ticketBodyOf({ facts: lagFacts(), specPath: SPEC_PATH });
+
+    expect(body).toContain(
+      "落后：连续 3 轮仍落后（main 已到 cccccccccccc，最后跑的是 bbbbbbbbbbbb）",
+    );
+    expect(body).toContain(`spec：${SPEC_PATH}`);
+    expect(body).not.toContain("存活文件");
+    expect(body).not.toContain("复现");
+  });
+
+  test("verdict 保真：通过轮触发的落后单不把 passed 改成 failed", () => {
+    const round: RoundFacts = {
+      startAt: NOW,
+      endAt: NOW,
+      base: BASE,
+      head: HEAD,
+      candidates: [],
+      fullLane: false,
+      reason: null,
+      error: null,
+      score: 92,
+      breaking: 85,
+      tally: null,
+      survivedFiles: [],
+      survivedLocations: {},
+      survivedCounts: {},
+      noCoverageFiles: [],
+      verdict: "passed",
+      pushed: true,
+      pushFailure: null,
+      reportPath: "reports/x/mutation.json",
+    };
+
+    const lagged = lagTicketFactsOf({ facts: round, rounds: 3, mainHead: "c".repeat(40) });
+
+    expect(lagged?.verdict).toBe("passed");
+    expect(lagged?.lag).toStrictEqual({ rounds: 3, mainHead: "c".repeat(40) });
+  });
+
+  test("通知一行：只要人再踢一轮，不派 worker", () => {
+    const prompt = notifyPromptOf({
+      facts: lagFacts(),
+      specPath: SPEC_PATH,
+      changeId: ID,
+      ledgerId: "t-1234",
+    });
+
+    expect(prompt).toContain(`spec：${SPEC_PATH}`);
+    expect(prompt).toContain("让看护者跟上 main 后再踢一轮");
+    expect(prompt).toContain("t-1234");
+    // 派 worker 去跑一遍 gates 就关单，是这条单最坏的结局：通知里不能出现派单建议。
+    expect(prompt).not.toContain("worker_start");
+    expect(prompt).not.toContain("taskRef");
   });
 });
 

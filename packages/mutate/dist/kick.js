@@ -11,7 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { acquireMutationLease, heartbeatUrlsOf, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutateCacheDir, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, } from "./lock.js";
 import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFailure, verdictCodeOf, } from "./mutation-kick.js";
 import { renderRoundSummary, } from "./mutation-summary.js";
-import { ticketFactsOf } from "./mutation-ticket.js";
+import { lagTicketFactsOf, ticketFactsOf } from "./mutation-ticket.js";
 import { reportStamp } from "./mutate-args.js";
 import { mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { selectScopedFiles } from "./mutation-diff.js";
@@ -246,13 +246,18 @@ export function appendSummaryLine(cacheDir, logPath, line) {
 /**
  * 跑一轮 → 看 main 有没有前进 → 没前进就处置（红了开单 + 通知）。
  *
- * 前进过就续跑一轮（上限 {@link MAX_ROUNDS}），续跑不通知任何人；超了停手并在摘要里写「交人」。
- * 通过则完全静默：不建单、不通知。
+ * 每轮跑完立刻落结论：`verdict !== "passed"` 就开单（同一去重键命中则在既有单上追加一行）；
+ * 开单成功会通知编排者，**续跑轮也一样**——中间轮没过的结论不能因为后面还有一轮就不落。
+ *
+ * 前进过就续跑一轮（上限 {@link MAX_ROUNDS}）；超了停手：摘要写「交人」，
+ * 同时另开一张「落后」单（独立去重键 `lag:`），不让这个状态只躺在 `kick.log` 里。
+ * 通过轮本身静默（不建单、不通知）；落后这一支是例外：通过轮也会为它开单。
  */
 export async function watch(deps) {
     const maxRounds = deps.maxRounds ?? MAX_ROUNDS;
     let rounds = 1;
     let last = await deps.round(deps.clock());
+    await conclude(deps, last);
     let behind = null;
     for (;;) {
         const now = deps.headNow();
@@ -267,26 +272,41 @@ export async function watch(deps) {
         deps.note(`本轮跑的是 ${shortSha(last.head)}，main 已到 ${shortSha(now)}：续跑下一轮`);
         rounds += 1;
         last = await deps.round(deps.clock());
+        await conclude(deps, last);
     }
     if (behind !== null) {
         const line = `- 续跑：连续 ${String(maxRounds)} 轮仍落后（main 已到 ${shortSha(behind)}），交人`;
         appendSummaryLine(deps.cacheDir, deps.logPath, line);
-        return { code: last.code, rounds, last };
-    }
-    const facts = ticketFactsOf(last.facts);
-    if (facts !== null) {
-        const result = await openTicket({
-            facts,
-            now: deps.clock(),
-            agentId: deps.agentId,
-            ports: deps.ticket,
-            note: deps.note,
-        });
-        if (result.step !== null) {
-            appendSummaryLine(deps.cacheDir, deps.logPath, `- 开单未完成（${result.step}）：${result.reason ?? "原因未知"}`);
-        }
+        await openLagTicket(deps, last, { rounds, mainHead: behind });
     }
     return { code: last.code, rounds, last };
+}
+/** 一轮跑完就落结论：通过静默；没过 / 没跑成就开单（同键走追加）。 */
+async function conclude(deps, outcome) {
+    const facts = ticketFactsOf(outcome.facts);
+    if (facts !== null) {
+        await openOrAppend(deps, facts);
+    }
+}
+/** 续跑追不上 main：开（或追加）一张落后单，正文带根因行。 */
+async function openLagTicket(deps, last, lag) {
+    const facts = lagTicketFactsOf({ facts: last.facts, ...lag });
+    if (facts !== null) {
+        await openOrAppend(deps, facts);
+    }
+}
+/** 开单；卡住时把卡在哪一步写进摘要（同一条失败路径不重复写第二套）。 */
+async function openOrAppend(deps, facts) {
+    const result = await openTicket({
+        facts,
+        now: deps.clock(),
+        agentId: deps.agentId,
+        ports: deps.ticket,
+        note: deps.note,
+    });
+    if (result.step !== null) {
+        appendSummaryLine(deps.cacheDir, deps.logPath, `- 开单未完成（${result.step}）：${result.reason ?? "原因未知"}`);
+    }
 }
 /** `PASEO_AGENT_ID`：空串与缺省都是「拿不到」，绝不编一个 id。 */
 function agentIdOf(env) {
