@@ -2,8 +2,8 @@
 
 ## 任务组 1
 
-- [ ] 1.1 `stryker.shell.conf.json` 的 `mutate` 加 `!packages/shell/src/ui/**` 与 `!packages/shell/src/web/**`，
-      注释写明依据（AGENTS §11.2.6 渲染胶水不进 mutate）
+- [ ] 1.1 `stryker.shell.conf.json` 的 `mutate` 加 `!packages/shell/src/ui/**` 与 `!packages/shell/src/web/responsex.ts`，
+      注释写明依据（AGENTS §11.2.6 渲染胶水不进 mutate；`web/body.ts` 是安全边界，必须留在范围内）
 
 ## 任务组 2
 
