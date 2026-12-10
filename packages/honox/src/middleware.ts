@@ -91,10 +91,10 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
       // `new RequestError(503, …)` 这类 5xx 是服务端故障，必须留一行。
       // 不带 error 参数：客户端输入问题不需要栈。
       if (isRequestError(ctx.error) && ctx.error.status < 500) {
-        // 401 / 404 已经由门禁 / notFound 记过一行，这里再记就是两条。
-        if (status !== 401 && status !== 404) {
-          logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
-        }
+        // 只有「带 ctx.error 的 4xx」才进得来：门禁 401 与 notFound / shell 的 404 直接
+        // 返回响应、不写 ctx.error，本来就到不了这里；业务自己 `throw new RequestError(401/404)`
+        // 则一定带 error。所以这里无条件记一条即可，按状态码近似判断反而会把后者一起吞掉。
+        logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
 
         return;
       }
@@ -121,7 +121,8 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
       return;
     }
 
-    // 401 / 404 已经由门禁 / notFound 记过一行；error 行也带 durationMs。
+    // 走到这里说明没有 ctx.error：带 error 的几条分支已经各自记过一行并 return。
+    // 不带 error 的 401 / 404 只可能是门禁 / notFound / shell 回的，它们自己也记过一行；
     // 慢请求只补「没人记过」的那一类，避免一次请求记两条。
     if (slowMs > 0 && durationMs >= slowMs && status !== 401 && status !== 404) {
       logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
