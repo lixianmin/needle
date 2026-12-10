@@ -15,20 +15,22 @@ if (status === 401 || status === 404) { return; }   // 认为门禁 / notFound �
 门禁、`notFound`、shell 都没记过这一行，兜底层却按状态码把它吞掉——正好回到「4xx 一条日志都没有」，
 只是从「全部 4xx」缩到「业务主动抛的 401/404」。评审把这条列为 defer，本单承接。
 
-## 范围
+## 范围（2026-12-10 评审后更正）
 
-1. **加「已记过」标记**：在 `HonoxEnv` 的 Variables 里加一个布尔标记（名字如 `accessLogged`）。
-   三处「已经记过」的地方各 `ctx.set("accessLogged", true)`：
-   - `auth.ts` 的 401（门禁拦下）；
-   - `index.ts` 的 `notFound` 404；
-   - `index.ts` 的 shell 子树 404。
-2. **兜底层改查标记**：`createFallbackLog` 的 4xx 分支改成「标记为真就不记，否则记一条 warn」，
-   删掉按 `status === 401 || 404` 的近似判断。慢请求那条条件保持现状（它防的是同一请求两条慢日志）。
-3. **用例**：
-   - 业务路由抛 `RequestError(404)`：恰好一条 `msg: "http.access"`、级别 `warn`；
-   - 业务路由抛 `RequestError(401)`：恰好一条 warn；
-   - 门禁 401：仍只有一条（标记生效，兜底层不补）；
-   - notFound 404：仍只有一条。
+0. **原先「加 `accessLogged` 标记」的方案作废。** 唯一的读取点在 `createFallbackLog` 的
+   `ctx.error !== undefined` 4xx 分支里，而三处置位路径（门禁 401、`notFound` 404、shell 404）
+   **都不写 `ctx.error`**，永远到不了那分支——标记恒为 `undefined`，`ctx.set` 是没人读的死写入。
+   真正的去重本来就来自「无 `ctx.error` 的 4xx 不进那条分支」，不需要额外标记。
+
+1. **删掉标记方案**：`types.ts` 的 `accessLogged` 字段与三处 `ctx.set` 全部移除。
+2. **`createFallbackLog` 的 4xx 分支直接记 warn**：去掉按 `status === 401 || 404` 的近似判断，
+   也去掉标记判断；进到这条分支就是「带 `ctx.error` 的 4xx」，业务自己抛的 401/404 自然被记上，
+   门禁 / notFound / shell 的 401/404 本来就不带 `ctx.error`，不会被重复记。
+3. **注释同步**：`middleware.ts` 慢请求那段写「401 / 404 已经由门禁 / notFound 记过一行」的旧口径，
+   改成按「是否带 `ctx.error`」解释；测试里关于「标记置位」的那段注释删掉。
+4. **用例**：业务抛 `RequestError(404)` → 一条 warn；业务抛 `RequestError(401)` → 一条 warn；
+   门禁 401 → 一条；notFound 404 → 一条。前两条在现有实现下必须红。
+
 
 ## 不在范围
 
