@@ -242,7 +242,8 @@ describe("兜底日志", () => {
     await Promise.resolve(app.request("/nofin2")).catch(() => null);
 
     const record = records.find((r) => r.level === "error");
-    expect(String(record?.msg ?? JSON.stringify(record))).toMatch(/没有 finalize/);
+    // msg 现在是访问日志的固定标签，原因写在 Error 展开出的 message 字段里。
+    expect(String(record?.message)).toMatch(/没有 finalize/);
   });
 
   test("慢请求阈值 0 时关闭", async () => {
@@ -281,5 +282,65 @@ describe("兜底日志", () => {
     await app.request("/health");
 
     expect(records).toHaveLength(0);
+  });
+});
+
+// teacher 的日志解析器按 `msg` 认访问日志行；没有 msg 就得为每处单开分支。
+// 4xx 原来一条都不落（`createFallbackLog` 直接 return），这里把三类各钉一遍。
+describe("访问日志的 msg", () => {
+  test("4xx：恰好一条 warn，带 msg 与 status，不带栈", async () => {
+    const { app, records } = setup();
+    app.allowAnonymous(["/bad4"]);
+    app.post("/bad4", () => {
+      throw new RequestError(400, "bad_request", "参数不对");
+    });
+
+    const res = await app.request("/bad4", { method: "POST" });
+
+    expect(res.status).toBe(400);
+    const access = records.filter((r) => r.msg === "http.access");
+    expect(records).toHaveLength(1);
+    expect(access).toHaveLength(1);
+    expect(access[0]).toMatchObject({ path: "/bad4", status: 400, level: "warn" });
+    // 客户端输入问题不需要栈：有栈说明把 error 参数也带进去了。
+    expect(access[0]).not.toHaveProperty("stack");
+  });
+
+  test("5xx：恰好一条 error，带 msg", async () => {
+    const { app, records } = setup();
+    app.allowAnonymous(["/boom5"]);
+    app.get("/boom5", () => {
+      throw new Error("boom");
+    });
+
+    const res = await app.request("/boom5");
+
+    expect(res.status).toBe(500);
+    const access = records.filter((r) => r.msg === "http.access");
+    expect(records).toHaveLength(1);
+    expect(access).toHaveLength(1);
+    expect(access[0]).toMatchObject({ path: "/boom5", status: 500, level: "error" });
+  });
+
+  test("401 与 404：各只有一条，且都带 msg", async () => {
+    const denied = setup();
+    denied.app.get("/me401", (ctx) => ctx.text("ok"));
+
+    await denied.app.request("/me401");
+
+    const unauthorized = denied.records.filter((r) => r.msg === "http.access");
+    expect(denied.records).toHaveLength(1);
+    expect(unauthorized).toHaveLength(1);
+    expect(unauthorized[0]).toMatchObject({ path: "/me401", status: 401, level: "warn" });
+
+    const missing = setup();
+    missing.app.allowAnonymous(["/nope404"]);
+
+    await missing.app.request("/nope404");
+
+    const notFound = missing.records.filter((r) => r.msg === "http.access");
+    expect(missing.records).toHaveLength(1);
+    expect(notFound).toHaveLength(1);
+    expect(notFound[0]).toMatchObject({ path: "/nope404", status: 404, level: "info" });
   });
 });
