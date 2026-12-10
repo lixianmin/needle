@@ -122,8 +122,8 @@ function createFallbackLog(logger: Logger, slowMs: number): MiddlewareHandler<Ho
     }
 
     // 走到这里说明没有 ctx.error：带 error 的几条分支已经各自记过一行并 return。
-    // 不带 error 的 401 / 404 只可能是门禁 / notFound / shell 回的，它们自己也记过一行；
-    // 慢请求只补「没人记过」的那一类，避免一次请求记两条。
+    // 不带 error 的 401 / 404 由门禁 / notFound / shell 自己各记一条；业务直接 `ctx.json(…, 404)`
+    // 这类不会自动记（业务该用 `traceOf(ctx)` 自己写），所以慢请求补的是「库没记过、业务也没记」的情形。
     if (slowMs > 0 && durationMs >= slowMs && status !== 401 && status !== 404) {
       logger.warn(ACCESS_MSG, { ...base(), status, durationMs, uid });
     }

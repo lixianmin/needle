@@ -339,6 +339,7 @@ describe("访问日志的 msg", () => {
     expect(records).toHaveLength(1);
     expect(access).toHaveLength(1);
     expect(access[0]).toMatchObject({ path: "/gone", status: 404, level: "warn" });
+    expect(access[0]).not.toHaveProperty("stack");
     expect(typeof access[0]?.durationMs).toBe("number");
   });
 
@@ -357,6 +358,7 @@ describe("访问日志的 msg", () => {
     expect(records).toHaveLength(1);
     expect(access).toHaveLength(1);
     expect(access[0]).toMatchObject({ path: "/relogin", status: 401, level: "warn" });
+    expect(access[0]).not.toHaveProperty("stack");
   });
 
   // 下面两条钉的是「不重复记」：门禁 / notFound 的 401/404 不带 ctx.error，
