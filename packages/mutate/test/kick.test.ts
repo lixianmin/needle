@@ -524,6 +524,138 @@ describe("watch", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  test("连续 3 轮仍落后：开一张「落后」单，正文写根因行", async () => {
+    const root = tempRoot();
+    let counter = 0;
+    const created: { key: string; title: string; body: string; tags: readonly string[] }[] = [];
+    const docs: { specPath: string; specText: string; tasksText: string }[] = [];
+    const result = await watch({
+      round: async () => {
+        counter += 1;
+
+        return roundOutcomeOf(
+          roundOf({ head: `${String(counter)}`.padStart(40, "a"), verdict: "passed" }),
+        );
+      },
+      headNow: () => `${String(counter + 1)}`.padStart(40, "b"),
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({
+        writeDocs: (input) => {
+          docs.push({ specPath: input.specPath, specText: input.specText, tasksText: input.tasksText });
+
+          return null;
+        },
+        createLedger: async (input) => {
+          created.push({ key: input.key, title: input.title, body: input.body, tags: input.tags });
+
+          return { id: "t-1" };
+        },
+      }),
+      agentId: null,
+      maxRounds: 3,
+    });
+
+    expect(result.rounds).toBe(3);
+    // 三个通过轮一张单都不开：只有落后这一张。
+    expect(created).toHaveLength(1);
+    // 独立前缀：不跟 `survivors:` / `nocov:` / `dryrun:` 混用。
+    expect(created[0]?.key).toStartWith("lag:");
+    expect(created[0]?.title).toContain("续跑落后");
+    expect(created[0]?.body).toContain("连续 3 轮仍落后");
+    expect(created[0]?.body).toContain("main 已到 bbbb");
+    expect(created[0]?.body).toContain("最后跑的是 aaaa");
+    expect(created[0]?.tags).toStrictEqual(["mutation", "lag"]);
+    // 单子本体也得是「落后」口径：目录名、spec、tasks 都不能把人引去补断言。
+    expect(docs[0]?.specPath).toContain("mutation-lag-");
+    expect(docs[0]?.tasksText).toContain("让看护者跟上 main");
+    for (const text of [docs[0]?.specText, docs[0]?.tasksText]) {
+      expect(text).not.toContain("补断言");
+      expect(text).not.toContain("只补测试与豁免");
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("第一轮没跑成、第二轮通过：第一轮的结论仍落单", async () => {
+    const root = tempRoot();
+    const heads = [`${String(1).padStart(40, "a")}`, `${String(2).padStart(40, "a")}`];
+    let index = 0;
+    const created: string[] = [];
+    const result = await watch({
+      round: async () => {
+        const head = heads[index] ?? HEAD;
+        index += 1;
+
+        // 第一轮 failed，第二轮 passed：第二轮通过不能让第一轮的结论消失。
+        return roundOutcomeOf(
+          roundOf({ head, verdict: index === 1 ? "failed" : "passed" }),
+        );
+      },
+      headNow: () => heads[1] ?? HEAD,
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({
+        createLedger: async (input) => {
+          created.push(input.key);
+
+          return { id: "t-1" };
+        },
+      }),
+      agentId: null,
+    });
+
+    expect(result.rounds).toBe(2);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toStartWith("survivors:");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("两轮都没过且存活集相同：只开一条，第二轮追加一行", async () => {
+    const root = tempRoot();
+    const heads = [`${String(1).padStart(40, "a")}`, `${String(2).padStart(40, "a")}`];
+    let index = 0;
+    const created: string[] = [];
+    const appended: string[] = [];
+    const result = await watch({
+      round: async () => {
+        const head = heads[index] ?? HEAD;
+        index += 1;
+
+        return roundOutcomeOf(roundOf({ head }));
+      },
+      headNow: () => heads[1] ?? HEAD,
+      clock: () => 0,
+      note: () => undefined,
+      cacheDir: join(root, "cache"),
+      logPath: join(root, "cache", "kick.log"),
+      ticket: ticketPortsOf({
+        // 第二轮命中第一轮开的那条。
+        seenKey: async () => (created.length === 0 ? null : "t-1"),
+        createLedger: async (input) => {
+          created.push(input.key);
+
+          return { id: "t-1" };
+        },
+        appendRound: async (input) => {
+          appended.push(input.round);
+
+          return { ok: true };
+        },
+      }),
+      agentId: null,
+    });
+
+    expect(result.rounds).toBe(2);
+    expect(created).toHaveLength(1);
+    expect(appended).toHaveLength(1);
+    expect(appended[0]).toContain("分数");
+    rmSync(root, { recursive: true, force: true });
+  });
+
   test("读不到 HEAD（空串）：不当成 main 前进，不续跑", async () => {
     const root = tempRoot();
     const result = await watch({

@@ -9,7 +9,13 @@ import { describe, expect, test } from "bun:test";
 
 import type { Host } from "../src/host.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
-import { openTicket, logOnlyTicketPorts, ticketPorts, type TicketPorts } from "../src/tickets.js";
+import {
+  idempotencyKeyOf,
+  openTicket,
+  logOnlyTicketPorts,
+  ticketPorts,
+  type TicketPorts,
+} from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
 
@@ -75,6 +81,49 @@ function portsOf(overrides: Partial<TicketPorts> = {}): TicketPorts {
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-ticket-"));
 }
+
+/** `Idempotency-Key` 头的合法形状：只含 ASCII，长度不超过 200。 */
+const KEY_SHAPE = /^[A-Za-z0-9:._-]{1,200}$/u;
+
+describe("idempotencyKeyOf", () => {
+  test("中文 / 空格 / 冒号 / 超长：进头的值只含 ASCII 且长度 ≤ 200", () => {
+    const keys = [
+      "survivors:abc",
+      "dryrun:core/x.test.ts > 算得对",
+      "dryrun:core/x.test.ts > 算得对: 一堆 空格 与 冒号",
+      `dryrun:${"x".repeat(300)}`,
+      "",
+    ];
+
+    for (const key of keys) {
+      expect(idempotencyKeyOf("p-test", key)).toMatch(KEY_SHAPE);
+    }
+  });
+
+  test("形状是 p-<project>:<16 位十六进制指纹>", () => {
+    // 字面量：`sha256("p-test\\0survivors:abc")` 的前 16 位（工程 id 也进指纹）。
+    // 拿实现当期望值就抓不住指纹取法被改。
+    expect(idempotencyKeyOf("p-test", "survivors:abc")).toBe("p-p-test:fc8f847df2b52bee");
+  });
+
+  test("同一原始键恒得同一个值；不同键不同值", () => {
+    const key = "dryrun:core/x.test.ts > 算得对";
+
+    expect(idempotencyKeyOf("p-test", key)).toBe(idempotencyKeyOf("p-test", key));
+    expect(idempotencyKeyOf("p-test", key)).not.toBe(idempotencyKeyOf("p-test", `${key}y`));
+  });
+
+  test("工程 id 只差一个非法字符：指纹不同，不压成同一个前缀", () => {
+    expect(idempotencyKeyOf("工程 1", "survivors:abc")).not.toBe(
+      idempotencyKeyOf("工程-1", "survivors:abc"),
+    );
+  });
+
+  test("工程 id 有非 ASCII 或超长：仍落在合法形状里", () => {
+    expect(idempotencyKeyOf("工程 1", "survivors:abc")).toMatch(KEY_SHAPE);
+    expect(idempotencyKeyOf("p".repeat(400), "survivors:abc")).toMatch(KEY_SHAPE);
+  });
+});
 
 describe("openTicket", () => {
   test("去重读不到：停在 ledger 步，不建单", async () => {
@@ -167,6 +216,37 @@ describe("ticketPorts", () => {
       }),
     ).toContain("写文件失败");
     rmSync(root, { recursive: true, force: true });
+  });
+
+  test("createLedger：正文去重键保持原样，进头的幂等键按 p-<project>:<指纹> 派生", async () => {
+    const inputs: { dedupeKey?: string; idempotencyKey?: string }[] = [];
+    const base = hostOf("/tmp/x");
+    const ports = ticketPorts(
+      hostOf("/tmp/x", {
+        ledger: {
+          ...base.ledger,
+          addTask: async (input) => {
+            inputs.push(input);
+
+            return { ok: true, value: "t-1" };
+          },
+        },
+      }),
+    );
+
+    await ports.createLedger({
+      title: "t",
+      body: "b",
+      specRef: "s",
+      key: "dryrun:core/x.test.ts > 算得对",
+      priority: "P1",
+      tags: ["mutation"],
+    });
+
+    // 去重查询按正文标记里的原始键走，键变了会让既有条目失联。
+    expect(inputs[0]?.dedupeKey).toBe("dryrun:core/x.test.ts > 算得对");
+    // 头里只放 ASCII：非 ASCII 的原始键换来的是 400 invalid value。
+    expect(inputs[0]?.idempotencyKey).toBe("p-p-test:0c5564660bf358a4");
   });
 
   test("createLedger / appendRound：成功与失败各自映射成回执", async () => {

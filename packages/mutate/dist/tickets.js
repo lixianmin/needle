@@ -18,19 +18,34 @@ function notOpened(step, reason) {
 }
 /** foreman-server 的幂等键上限（`Idempotency-Key` 头，超了整条 ledger.add 被拒 422）。 */
 const IDEMPOTENCY_KEY_MAX = 200;
+/** 幂等键里指纹的位数：16 位十六进制（64 位）够拉开不同键，同一去重键恒同值。 */
+const KEY_FINGERPRINT_HEAD = 16;
+/** 前缀（`p-`）与分隔符（`:`）占掉的字符数：留给工程 id 的额度从上限里扣。 */
+const KEY_FIXED_CHARS = "p-".length + ":".length + KEY_FINGERPRINT_HEAD;
+/** 工程 id 在键里最多留多少字符：整键因此不超过 {@link IDEMPOTENCY_KEY_MAX}。 */
+const PROJECT_HEAD = IDEMPOTENCY_KEY_MAX - KEY_FIXED_CHARS;
+/** 头里不允许出现的字符（非 ASCII、空格、引号……）：一律换成 `-`。 */
+const KEY_ILLEGAL = /[^A-Za-z0-9._-]/gu;
 /**
- * 台账的幂等键：去重键在长度上限内原样用，超了就换成稳定的短指纹。
+ * 台账的幂等键：`p-<project>:<sha256(project + "\0" + 原始去重键) 前 16 位>`，**唯一一处**拼键的地方。
  *
- * 为什么必须有这一步：`dryrun:` 键带失败用例名，实测有超过 200 字符的，整条 `ledger.add`
- * 回 `invalid_idempotency_key`——目录建了、台账没条目（2026-12-07 foreman 侧实测）。
- * 短指纹用 sha256 前 32 位十六进制：同一个去重键恒得同一个键，重放仍幂等。
- * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**，去重查询靠它，不靠幂等键。
+ * 为什么必须把原始键换成指纹：`dryrun:` 键带失败用例名（中文 / 空格 / 冒号），实测 HTTP 头层直接
+ * 回 `Header 'idempotency-key' has invalid value`，整条 `ledger.add` 没发出去（2026-12-10 三个仓实测）。
+ * 超长键同样被拒（`invalid_idempotency_key`）；指纹把所有原始键压成固定长度的 ASCII。
+ *
+ * 同一原始键恒得同一个键（重放仍幂等），不同键不因截断相撞（16 位十六进制为下限）。
+ * 工程 id 也进指纹：它只是可读前缀，`工程 1` 与 `工程-1` 都会被换成 `工程-1`，
+ * 不带进指纹就会让两个工程撞成同一个键（评审第 1 轮 nit）。
+ * **正文里的 `<!-- mutate-dedupe: … -->` 标记不动**：去重查询靠它，不靠幂等键，
+ * 所以从旧口径换过来时既有条目仍能被 `findByDedupe` 找到。
  */
-export function idempotencyKeyOf(dedupeKey) {
-    if (dedupeKey.length <= IDEMPOTENCY_KEY_MAX) {
-        return dedupeKey;
-    }
-    return `sha256:${createHash("sha256").update(dedupeKey).digest("hex").slice(0, 32)}`;
+export function idempotencyKeyOf(project, dedupeKey) {
+    const safeProject = project.replaceAll(KEY_ILLEGAL, "-").slice(0, PROJECT_HEAD);
+    const fingerprint = createHash("sha256")
+        .update(`${project}\u0000${dedupeKey}`)
+        .digest("hex")
+        .slice(0, KEY_FINGERPRINT_HEAD);
+    return `p-${safeProject}:${fingerprint}`;
 }
 /** 开一张单（或往既有单追加一轮）。 */
 export async function openTicket(request) {
@@ -76,7 +91,7 @@ export async function openTicket(request) {
         title: ticketTitleOf(facts),
         body: ticketBodyOf({ facts, specPath }),
         specRef: specPath,
-        key: idempotencyKeyOf(key),
+        key,
         priority: ticketPriorityOf(facts),
         tags: ticketTagsOf(facts),
     });
@@ -133,7 +148,10 @@ export function ticketPorts(host) {
                 priority: input.priority,
                 tags: input.tags,
                 specRef: input.specRef,
+                // 正文标记与头里的幂等键必须分开：标记保持原始去重键（`findByDedupe` 靠它），
+                // 头里的值只留 ASCII（`p-<project>:<指纹>`）。
                 dedupeKey: input.key,
+                idempotencyKey: idempotencyKeyOf(host.ledger.project, input.key),
             });
             return reply.ok
                 ? { id: reply.value }

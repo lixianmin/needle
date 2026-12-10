@@ -430,8 +430,9 @@ export function ledgerPort(
           actor: "orch",
         },
         "开台账条目",
-        // 与服务端同口径：同键重放拿回同一个 id。
-        dedupeKey === undefined ? undefined : `mutation-ticket:${dedupeKey}`,
+        // 与服务端同口径：同键重放拿回同一个 id。键的形态由包里的 `idempotencyKeyOf`
+        // （`p-<project>:<指纹>`）决定，宿主不再自己拼前缀——两处拼键就会只修好一处。
+        input.idempotencyKey,
       );
       if (!fetched.ok) {
         return { ok: false, reason: fetched.reason };
