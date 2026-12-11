@@ -422,7 +422,7 @@ export async function runKick(host, options) {
             patterns: options.config.mutate,
             breaking: options.config.break,
             mutate: options.mutate ??
-                ((run) => runMutationOutcome({ ...run, root: run.root }, host.guardScript)),
+                ((run) => runMutationOutcome({ ...run, root: run.root }, host.guardScript, host.guardPlan)),
             note: options.note,
             clock: options.clock,
         }),

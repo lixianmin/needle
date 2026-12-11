@@ -1,4 +1,4 @@
-import type { Host } from "./host.js";
+import type { GuardPlanOverride, Host } from "./host.js";
 import { type HeartbeatJob, type LeasePort } from "./lock.js";
 import { type MutantTally, type SurvivedCounts, type SurvivedLocations } from "./mutation-tally.js";
 /** 报告与日志的根目录（仓库相对路径）。 */
@@ -105,12 +105,25 @@ export declare const STRYKER_GUARD_PLAN: {
     timeoutMs: number;
 };
 /**
+ * 本次真正交给看护的计划：缺省 {@link STRYKER_GUARD_PLAN}，宿主给了覆盖就只换对应的那两个值。
+ *
+ * 校验放在拼 argv 之前：非法值当场抛，不能带着一个「看着像真的」的阈值跑几小时。
+ */
+export declare function strykerGuardPlan(override?: GuardPlanOverride): {
+    stallMs?: number;
+    rssMb: number;
+    timeoutBin: string;
+    label: string;
+    timeoutMs: number;
+};
+/**
  * 生产实现：`bunx stryker …`，输出收进管道。
  *
  * 不能用 `stdio: "inherit"`：kick 是 detach 起的，那条管道没人读。输出落盘后再回显。
  * 套护栏脚本：**总时长不设上限**（变异跑几小时是正常的），按整棵树 RSS 与「多久没有新输出」杀。
+ * 门限可由宿主覆盖（`host.guardPlan`）；不给就是 8 GB / 20 分钟。
  */
-export declare function runStryker(root: string, args: readonly string[], guardScript?: string): StrykerRun;
+export declare function runStryker(root: string, args: readonly string[], guardScript?: string, guardPlan?: GuardPlanOverride): StrykerRun;
 /**
  * 包自带护栏脚本的路径：编译后是 `dist/guard.js`，源码态是 `src/guard.ts`。
  *
@@ -157,9 +170,9 @@ export declare function scopedFilesOf(config: StrykerConfig, only: string): stri
  */
 export declare function configTargetsOf(run: MutationRun): ConfigTarget[];
 /** 跑一轮变异（多配置逐个跑）并返回结构化结论；没有报告的那份配置会让 `tally = null`。 */
-export declare function runMutationOutcome(run: MutationRun, guardScript?: string): MutationOutcome;
+export declare function runMutationOutcome(run: MutationRun, guardScript?: string, guardPlan?: GuardPlanOverride): MutationOutcome;
 /** 跑一轮变异并打印结论；返回退出码。 */
-export declare function runMutation(run: MutationRun, guardScript?: string): number;
+export declare function runMutation(run: MutationRun, guardScript?: string, guardPlan?: GuardPlanOverride): number;
 /** `mutate` 入口的注入面：用例只换要看的那几项。 */
 export interface MutateDeps {
     readonly argv?: readonly string[];

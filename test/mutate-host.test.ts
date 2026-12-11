@@ -7,6 +7,7 @@ import {
   eventLog,
   foremanUrlOf,
   gitPort,
+  guardPlanOf,
   kvPort,
   ledgerPort,
   makeHost,
@@ -15,6 +16,7 @@ import {
   type Fetcher,
   type GitRunner,
 } from "../scripts/mutate-host.js";
+import { runStryker } from "../packages/mutate/src/run.js";
 import type { TicketFacts } from "../packages/mutate/src/mutation-ticket.js";
 import { openTicket, ticketPorts } from "../packages/mutate/src/tickets.js";
 
@@ -457,9 +459,49 @@ describe("eventLog 与 makeHost", () => {
     expect(host.root).toBe(dir);
     expect(host.kv.baseUrl).toBe("http://f.test");
     expect(host.ledger.project).toBe("");
+    // 环境变量没设：门限覆盖是空对象，走包里的 8192 MB / 1200000 ms。
+    expect(host.guardPlan).toStrictEqual({});
     expect(host.prepareTree).toBe(prepareExampleDeps);
     expect(host.git.isMainWorktree(dir)).toBe(false);
     expect(existsSync(join(dir, ".worktree"))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("guardPlanOf（NEEDLE_MUTATE_RSS_MB / NEEDLE_MUTATE_STALL_MS）", () => {
+  test("未设：不传字段，走包里的缺省", () => {
+    expect(guardPlanOf({})).toStrictEqual({});
+  });
+
+  test("设了合法值：转成数字，只带设了的那几个", () => {
+    expect(
+      guardPlanOf({ NEEDLE_MUTATE_RSS_MB: "16384", NEEDLE_MUTATE_STALL_MS: "3600000" }),
+    ).toStrictEqual({ rssMb: 16384, stallMs: 3_600_000 });
+    expect(guardPlanOf({ NEEDLE_MUTATE_STALL_MS: "3600000" })).toStrictEqual({
+      stallMs: 3_600_000,
+    });
+  });
+
+  test("设了非法值：跑轮时抛，消息含字段名（不静默回落）", () => {
+    for (const bad of ["0", "-1", "1.5"]) {
+      expect(() =>
+        runStryker("/nonexistent", ["--version"], "guard.ts", guardPlanOf({ NEEDLE_MUTATE_RSS_MB: bad })),
+      ).toThrow(/guardPlan\.rssMb/u);
+      expect(() =>
+        runStryker("/nonexistent", ["--version"], "guard.ts", guardPlanOf({ NEEDLE_MUTATE_STALL_MS: bad })),
+      ).toThrow(/guardPlan\.stallMs/u);
+    }
+  });
+
+  test("环境变量写成非数字：整句钉住，印出的是 NaN 而不是 null", () => {
+    // `Number("abc")` 是 NaN：用 `JSON.stringify` 会印成 `null`，读者看不出自己设的是 `abc`。
+    expect(() =>
+      runStryker(
+        "/nonexistent",
+        ["--version"],
+        "guard.ts",
+        guardPlanOf({ NEEDLE_MUTATE_RSS_MB: "abc" }),
+      ),
+    ).toThrow("guardPlan.rssMb 需要正整数，收到 NaN");
   });
 });
