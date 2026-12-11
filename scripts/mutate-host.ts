@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import type {
   EventLogPort,
   GitPort,
+  GuardPlanOverride,
   Host,
   KvPort,
   LedgerPort,
@@ -55,6 +56,12 @@ const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 /** 工程没配出来时的说法（四条台账动作共用一句）。 */
 const MISSING_PROJECT = "读不到 .pi/orch.json 的 foreman.project";
+
+/** stryker 车道护栏的 RSS 上限（单位 MB）：设了才覆盖，缺省 8192。 */
+const ENV_RSS_MB = "NEEDLE_MUTATE_RSS_MB";
+
+/** stryker 车道护栏的「无进展」阈值（单位毫秒）：设了才覆盖，缺省 1200000（20 分钟）。 */
+const ENV_STALL_MS = "NEEDLE_MUTATE_STALL_MS";
 
 /** 错误对象的一句话（口子不抛，抛了也要落成原因）。 */
 function messageOf(error: unknown): string {
@@ -543,6 +550,22 @@ export function prepareExampleDeps(root: string): void {
   }
 }
 
+/**
+ * stryker 车道的门限覆盖：`NEEDLE_MUTATE_RSS_MB`（MB）/ `NEEDLE_MUTATE_STALL_MS`（毫秒）。
+ *
+ * 未设的变量就不传字段（走包里的 8192 MB / 1200000 ms）。设了但坏掉的值交给包里的校验抛：
+ * 这里不重复判一遍——两处判定到头来只会修好一处，而静默回落成缺省比抛更坏。
+ */
+export function guardPlanOf(env: NodeJS.ProcessEnv = process.env): GuardPlanOverride {
+  const rssMb = env[ENV_RSS_MB];
+  const stallMs = env[ENV_STALL_MS];
+
+  return {
+    ...(rssMb === undefined ? {} : { rssMb: Number(rssMb) }),
+    ...(stallMs === undefined ? {} : { stallMs: Number(stallMs) }),
+  };
+}
+
 /** 装配：四个口子 + 示例依赖的准备步骤，绑到一棵仓库根上。 */
 export function makeHost(root: string = REPO_ROOT, env: NodeJS.ProcessEnv = process.env): Host {
   const baseUrl = foremanUrlOf(root, env);
@@ -554,6 +577,7 @@ export function makeHost(root: string = REPO_ROOT, env: NodeJS.ProcessEnv = proc
     ledger: ledgerPort(baseUrl, projectOf(root)),
     log: eventLog(root),
     prepareTree: prepareExampleDeps,
+    guardPlan: guardPlanOf(env),
   };
 }
 

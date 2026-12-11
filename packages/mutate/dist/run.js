@@ -143,15 +143,42 @@ export function spawnFailure(spawned) {
  * 否则日志会报一个从没生效过的秒数。
  */
 export const STRYKER_GUARD_PLAN = { ...GUARD_DEFAULT_PLAN, label: "stryker", timeoutMs: 0 };
+/** 覆盖值的校验：只收正整数。0 / 负数 / 小数 / NaN 一律抛，静默回落等于骗人。 */
+function positiveInt(field, value) {
+    if (!Number.isInteger(value) || value <= 0) {
+        // 用 `String` 而不是 `JSON.stringify`：宿主把环境变量写坏时 `Number("abc")` 是 NaN，
+        // `JSON.stringify(NaN)` 会印成 `null`，读者会以为是别处传了 null，看不出自己设了什么。
+        throw new Error(`guardPlan.${field} 需要正整数，收到 ${String(value)}`);
+    }
+    return value;
+}
+/**
+ * 本次真正交给看护的计划：缺省 {@link STRYKER_GUARD_PLAN}，宿主给了覆盖就只换对应的那两个值。
+ *
+ * 校验放在拼 argv 之前：非法值当场抛，不能带着一个「看着像真的」的阈值跑几小时。
+ */
+export function strykerGuardPlan(override) {
+    return {
+        ...STRYKER_GUARD_PLAN,
+        ...(override?.rssMb === undefined
+            ? {}
+            : { rssMb: positiveInt("rssMb", override.rssMb) }),
+        ...(override?.stallMs === undefined
+            ? {}
+            : { stallMs: positiveInt("stallMs", override.stallMs) }),
+    };
+}
 /**
  * 生产实现：`bunx stryker …`，输出收进管道。
  *
  * 不能用 `stdio: "inherit"`：kick 是 detach 起的，那条管道没人读。输出落盘后再回显。
  * 套护栏脚本：**总时长不设上限**（变异跑几小时是正常的），按整棵树 RSS 与「多久没有新输出」杀。
+ * 门限可由宿主覆盖（`host.guardPlan`）；不给就是 8 GB / 20 分钟。
  */
-export function runStryker(root, args, guardScript) {
+export function runStryker(root, args, guardScript, guardPlan) {
     const guard = guardScript ?? packagedGuard();
-    const argv = guardArgv(guard, STRYKER_GUARD_PLAN, ["bunx", ...args]);
+    const plan = strykerGuardPlan(guardPlan);
+    const argv = guardArgv(guard, plan, ["bunx", ...args]);
     const spawned = spawnSync("bun", argv, {
         cwd: root,
         encoding: "utf8",
@@ -164,7 +191,7 @@ export function runStryker(root, args, guardScript) {
         // 看护按「无进展超时」杀树时以专用码退出：翻成人话，`kick.log` 的「本轮没跑成」才有根因可留；
         // 不翻的话只剩「stryker 没有产出报告（退出码 76）」，读者还得自己去 `watchdog.log` 里挖。
         spawnError: spawned.status === GUARD_STALL_EXIT
-            ? stallReasonText(stallMsOf(STRYKER_GUARD_PLAN))
+            ? stallReasonText(stallMsOf(plan))
             : spawnFailure(spawned),
     };
 }
@@ -317,11 +344,11 @@ function mergeOutcomes(outcomes) {
     };
 }
 /** 跑一轮变异（多配置逐个跑）并返回结构化结论；没有报告的那份配置会让 `tally = null`。 */
-export function runMutationOutcome(run, guardScript) {
-    return mergeOutcomes(configTargetsOf(run).map((target) => runConfig(run, target, guardScript)));
+export function runMutationOutcome(run, guardScript, guardPlan) {
+    return mergeOutcomes(configTargetsOf(run).map((target) => runConfig(run, target, guardScript, guardPlan)));
 }
 /** 跑一份配置：报告按配置名落盘，日志同理，多份之间互不覆盖。 */
-function runConfig(run, target, guardScript) {
+function runConfig(run, target, guardScript, guardPlan) {
     const { config } = target;
     const reportFile = resolve(run.root, config.reportFile);
     const reportDir = resolve(run.root, run.reportDir);
@@ -329,7 +356,8 @@ function runConfig(run, target, guardScript) {
     const logPath = strykerLogPath(reportDir, strykerLogNameOf(config.file));
     // 上一轮的报告必须删掉：否则这一轮 stryker 起不来时，会把旧分数当成新结论念出来。
     rmSync(reportFile, { force: true });
-    const spawned = (run.stryker ?? ((root, args) => runStryker(root, args, guardScript)))(run.root, strykerArgs({
+    const spawned = (run.stryker ??
+        ((root, args) => runStryker(root, args, guardScript, guardPlan)))(run.root, strykerArgs({
         configFile: config.file,
         inPlace: config.inPlace,
         ...(run.force === true ? { force: true } : {}),
@@ -401,8 +429,8 @@ function runConfig(run, target, guardScript) {
     };
 }
 /** 跑一轮变异并打印结论；返回退出码。 */
-export function runMutation(run, guardScript) {
-    return runMutationOutcome(run, guardScript).code;
+export function runMutation(run, guardScript, guardPlan) {
+    return runMutationOutcome(run, guardScript, guardPlan).code;
 }
 /**
  * `mutate` 入口。
@@ -415,7 +443,8 @@ export async function mutateMain(host, deps = {}) {
     const root = host.root;
     const now = deps.now ?? Date.now;
     const write = deps.write ?? ((line) => process.stdout.write(`${line}\n`));
-    const run = deps.run ?? ((options) => runMutation(options, host.guardScript));
+    const run = deps.run ??
+        ((options) => runMutation(options, host.guardScript, host.guardPlan));
     try {
         const args = parseArgs(deps.argv ?? process.argv.slice(2));
         const reportDir = args.reportDir ?? join(REPORTS_DIR, reportStamp(now()));

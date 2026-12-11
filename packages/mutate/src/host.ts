@@ -78,4 +78,23 @@ export interface Host {
   readonly prepareTree?: (worktreePath: string) => void;
   /** 一轮变异的护栏脚本（超时 + 内存上限）；缺省不套护栏，直接 `bunx`。 */
   readonly guardScript?: string;
+  /**
+   * stryker 车道的护栏门限覆盖（RSS 与「无进展」两条判据）；不给就取包里的缺省。
+   *
+   * 为什么不由包里按测试规模换算：突变体数 / 测试数不是可靠的 RSS 预测输入（同一个突变体数下
+   * fixture 差异巨大），换算出来的阈值看似合理、实则危险。要更大规模时由宿主显式给值。
+   */
+  readonly guardPlan?: GuardPlanOverride;
+}
+
+/**
+ * stryker 车道的门限覆盖：只换 `rssMb` / `stallMs` 这两个字段，不改 `GUARD_DEFAULT_PLAN` 本身。
+ *
+ * 缺省是 8192 MB / 1200000 ms（8 GB / 20 分钟）；非法值由包里在跑之前抛，宿主不要自己吞。
+ */
+export interface GuardPlanOverride {
+  /** 整棵进程树 RSS 的上限（MB）。 */
+  readonly rssMb?: number;
+  /** 多久没有任何新输出就杀树（毫秒）。 */
+  readonly stallMs?: number;
 }

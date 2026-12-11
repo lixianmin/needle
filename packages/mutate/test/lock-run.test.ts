@@ -516,6 +516,95 @@ describe("runStryker 与 packagedGuard", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  /** 假看护：把收到的 argv 落到文件再退 0，用来钉住真正交给看护的那几个值。 */
+  function argvRecorder(dir: string): { readonly guard: string; readonly argvOf: () => string[] } {
+    const guard = join(dir, "guard.ts");
+    const out = join(dir, "argv.json");
+    writeFileSync(
+      guard,
+      'import { writeFileSync } from "node:fs";\n' +
+        `writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)));\n`,
+    );
+
+    return {
+      guard,
+      argvOf: () => JSON.parse(readFileSync(out, "utf8")) as string[],
+    };
+  }
+
+  /** 看护 argv 里某个开关的值。 */
+  function flagValue(argv: readonly string[], flag: string): string {
+    return argv[argv.indexOf(flag) + 1] ?? "";
+  }
+
+  test("不给 guardPlan：stryker 车道仍是 8 GB / 20 分钟", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const { guard, argvOf } = argvRecorder(dir);
+
+    expect(runStryker(dir, ["--version"], guard).status).toBe(0);
+
+    const argv = argvOf();
+    expect(flagValue(argv, "--rss-mb")).toBe("8192");
+    expect(flagValue(argv, "--stall-ms")).toBe("1200000");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("给 guardPlan：rssMb / stallMs 覆盖缺省", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const { guard, argvOf } = argvRecorder(dir);
+
+    expect(
+      runStryker(dir, ["--version"], guard, { rssMb: 16384, stallMs: 3_600_000 }).status,
+    ).toBe(0);
+
+    const argv = argvOf();
+    expect(flagValue(argv, "--rss-mb")).toBe("16384");
+    expect(flagValue(argv, "--stall-ms")).toBe("3600000");
+    // 只换门限：标签与总时长不跟着变。
+    expect(flagValue(argv, "--label")).toBe("stryker");
+    expect(flagValue(argv, "--timeout-ms")).toBe("0");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("非法 guardPlan：0 / 负数 / 小数 / NaN 都抛，消息含字段名", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      expect(() => runStryker(dir, ["--version"], "guard.ts", { rssMb: bad })).toThrow(
+        /guardPlan\.rssMb/u,
+      );
+      expect(() => runStryker(dir, ["--version"], "guard.ts", { stallMs: bad })).toThrow(
+        /guardPlan\.stallMs/u,
+      );
+    }
+
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("给一个字段：另一个字段仍走缺省", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const { guard, argvOf } = argvRecorder(dir);
+
+    expect(runStryker(dir, ["--version"], guard, { rssMb: 16384 }).status).toBe(0);
+
+    const argv = argvOf();
+    expect(flagValue(argv, "--rss-mb")).toBe("16384");
+    expect(flagValue(argv, "--stall-ms")).toBe("1200000");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("给覆盖：spawnError 念的是生效的那个 stallMs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+    const guard = join(dir, "guard.ts");
+    writeFileSync(guard, `process.exit(${String(GUARD_STALL_EXIT)});\n`);
+
+    const run = runStryker(dir, ["--version"], guard, { stallMs: 600_000 });
+
+    // 日志里报一个从没生效过的秒数比不报还坏：放弃原因必须与交给看护的 `--stall-ms` 同一个值。
+    expect(run.spawnError).toBe(stallReasonText(600_000));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   test("packagedGuard：给出的路径真实存在", () => {
     const guard = packagedGuard();
 
