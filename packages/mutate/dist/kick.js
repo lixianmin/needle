@@ -8,6 +8,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { healInplace, healNotices } from "./inplace-heal.js";
 import { acquireMutationLease, heartbeatUrlsOf, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutateCacheDir, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, } from "./lock.js";
 import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFailure, verdictCodeOf, } from "./mutation-kick.js";
 import { renderRoundSummary, } from "./mutation-summary.js";
@@ -51,6 +52,21 @@ export function note(logPath, line, now) {
     }
     catch (error) {
         process.stderr.write(`✗ 看护者日志写不进去（${logPath}）：${String(error)}\n`);
+    }
+}
+/**
+ * 启动前自愈：上一轮 stryker 被强杀留下的变异源码先用备份覆盖回去。
+ *
+ * 异常只留痕、不拦本轮：自愈是兜底，它本身失败不该让整轮 kick 起不来。
+ */
+function healBeforeRound(root, noteLine) {
+    try {
+        for (const line of healNotices(healInplace({ root }))) {
+            noteLine(line);
+        }
+    }
+    catch (error) {
+        noteLine(`启动前自愈没做成：${messageOf(error)}（继续跑）`);
     }
 }
 async function readBase(host) {
@@ -352,8 +368,10 @@ export async function kickMain(host, deps = {}) {
     });
     const headNow = () => host.git.head(root);
     const agentId = agentIdOf(deps.env ?? process.env);
-    let stage = "读 stryker.conf.json";
+    let stage = "启动前自愈";
     try {
+        healBeforeRound(root, noteLine);
+        stage = "读 stryker.conf.json";
         // 多配置：候选范围取所有配置的并集；门槛不合并（合并分与单份门槛不可比，摘要逐份印）。
         const config = mergedScope(readStrykerConfigs(root));
         stage = "跑轮 / 写摘要";
