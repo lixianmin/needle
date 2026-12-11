@@ -4,20 +4,20 @@
  *
  * 污染标记不是猜的（2026-12-11 核过 stryker 10.1.1 的 instrumenter）：
  * `@stryker-mutator/instrumenter/dist/src/util/syntax-helpers.js` 生成三个固定名字的辅助函数
- * `stryNS_9fa48` / `stryCov_9fa48`，以及激活函数 `stryMutAct` 加后缀 `_9fa48`。变异点被包成
- * `if (<激活函数>("0")) {} else { ... }`，而这三个函数声明会插在每个被变异文件的开头，
- * 所以只要文件里出现那个激活函数名就是被 stryker 改过；正常源码不可能自带这个名字。
+ * `stryNS` / `stryCov` / `stryMutAct`，都带后缀 `_9fa48`；变异点被包成
+ * `if (<激活函数>("0")) {} else { ... }`，而这三个函数声明会插在每个被变异文件的开头。
+ * 所以按前缀 `stry(MutAct|Cov|NS)_` 匹配：三个名字都算，且不把后缀绑死在某个 stryker 版本上。
  *
- * 标记常量用片段拼出来（{@link MUTANT_MARKER}）：源码里写成连续字面量的话，扫描会把这个模块
- * 与它的用例自己报成「无备份，需人工核对」——自愈工具的自引用假阳性。
+ * 标记常量用正则拼出来：源码里写成连续字面量的话，扫描会把这个模块与它的用例自己报成
+ * 「无备份，需人工核对」——自愈工具的自引用假阳性。
  *
  * **只做文件覆盖，不调任何 VCS 命令**：`git checkout` / `git restore` 会把未提交的真实改动一起冲掉。
  * 备份里没有该路径时不动文件，只留痕交人核对。
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-/** stryker 变异激活函数名；出现即视为被改过（见模块注释）。拼出来避免自引用。 */
-const MUTANT_MARKER = ["stryMutAct", "9fa48"].join("_");
+/** stryker 变异辅助函数名前缀；命中即视为被改过（见模块注释）。用正则避免自引用。 */
+const MUTANT_MARKER = /stry(?:MutAct|Cov|NS)_/u;
 /** stryker 的临时目录名（配置里的 `tempDirName`）。 */
 const STRYKER_TMP = ".stryker-tmp";
 /** 备份目录前缀（同目录下还有 `sandbox-*`，那不是备份）。 */
@@ -66,7 +66,7 @@ export const nodeHealIo = {
 };
 /** 文件内容里有没有 stryker 的变异标记。 */
 export function isPolluted(text) {
-    return text.includes(MUTANT_MARKER);
+    return MUTANT_MARKER.test(text);
 }
 /**
  * 多个 `backup-*` 里取最新的一个（按 mtime；同 mtime 按名字降序，结果与目录返回顺序无关）。
@@ -91,9 +91,11 @@ export function planHeal(input) {
     }
     return { restored: restore, orphaned };
 }
-/** 三支各一行：还原 / 无备份需人工核对 / 无需还原。 */
+/** 四支各一行：还原 / 无备份需人工核对 / 备份亦含标记 / 无需还原。 */
 export function healNotices(report) {
-    if (report.restored.length === 0 && report.orphaned.length === 0) {
+    if (report.restored.length === 0 &&
+        report.orphaned.length === 0 &&
+        report.tainted.length === 0) {
         return ["无需还原"];
     }
     const lines = [];
@@ -102,6 +104,9 @@ export function healNotices(report) {
     }
     if (report.orphaned.length > 0) {
         lines.push(`无备份，需人工核对：${pathList(report.orphaned)}`);
+    }
+    if (report.tainted.length > 0) {
+        lines.push(`备份亦含标记，需人工核对：${pathList(report.tainted)}`);
     }
     return lines;
 }
@@ -157,17 +162,18 @@ export function healInplace(input) {
         .filter((path) => isPolluted(io.readText(join(input.root, path)) ?? ""))
         .sort();
     if (polluted.length === 0) {
-        return { restored: [], orphaned: [] };
+        return { restored: [], orphaned: [], tainted: [] };
     }
     const backupDir = latestBackupDir(input.root, io);
     if (backupDir === null) {
-        return { restored: [], orphaned: polluted };
+        return { restored: [], orphaned: polluted, tainted: [] };
     }
     // keep: () => true —— 备份里是 stryker 复制过的任意文件，按路径集合比对，不按后缀猜。
     const backupFiles = new Set(listFiles(backupDir, io, () => true));
     const plan = planHeal({ polluted, backupFiles });
     const restored = [];
     const orphaned = [...plan.orphaned];
+    const tainted = [];
     for (const path of plan.restored) {
         const text = io.readText(join(backupDir, path));
         if (text === null) {
@@ -175,8 +181,13 @@ export function healInplace(input) {
             orphaned.push(path);
             continue;
         }
+        if (isPolluted(text)) {
+            // 上轮自愈失败后 stryker 在污染树上起的备份：写回去污染依旧，还要报「已还原」。
+            tainted.push(path);
+            continue;
+        }
         io.writeText(join(input.root, path), text);
         restored.push(path);
     }
-    return { restored, orphaned };
+    return { restored, orphaned, tainted };
 }

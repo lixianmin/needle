@@ -12,8 +12,13 @@ export interface HealIo {
 }
 /** 失败一律折成 `null`：自愈是兜底，读不到不能把 kick 一起带崩。 */
 export declare const nodeHealIo: HealIo;
-/** 自愈结论：还原了哪些、哪些要人工核对（路径都是仓库相对路径）。 */
-export interface HealReport {
+/** 自愈结论：还原了哪些，以及两拨要人工核对的（路径都是仓库相对路径）。 */
+export interface HealReport extends HealPlan {
+    /** 备份文件自己带标记：写回去等于没修，不覆盖。 */
+    readonly tainted: readonly string[];
+}
+/** 纯判定结果：污染的源文件里哪些有备份可用、哪些没有。 */
+export interface HealPlan {
     readonly restored: readonly string[];
     readonly orphaned: readonly string[];
 }
@@ -34,8 +39,8 @@ export declare function pickLatestBackup(entries: readonly {
 export declare function planHeal(input: {
     readonly polluted: readonly string[];
     readonly backupFiles: ReadonlySet<string>;
-}): HealReport;
-/** 三支各一行：还原 / 无备份需人工核对 / 无需还原。 */
+}): HealPlan;
+/** 四支各一行：还原 / 无备份需人工核对 / 备份亦含标记 / 无需还原。 */
 export declare function healNotices(report: HealReport): string[];
 /**
  * 扫工作树找污染文件，再用最新备份覆盖可还原的那些。

@@ -4,11 +4,9 @@
  * 断言的是「判定 + 覆盖」这两层；真实 stryker 产物结构在模块注释里核过，用例按同构造。
  */
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -32,8 +30,10 @@ import type { LeasePort } from "../src/mutate-lease.js";
 import type { MutationOutcome } from "../src/run.js";
 import { logOnlyTicketPorts } from "../src/tickets.js";
 
-/** stryker 10.1.1 写进变异源码的激活函数名（`stry` + `MutAct` + `_9fa48`；同批还有 `stryNS_` / `stryCov_`）。 */
+/** stryker 写进变异源码的三个辅助函数前缀（后缀 `_9fa48`；拼出来避免自引用假阳性）。 */
 const MARKER = ["stryMutAct", "9fa48"].join("_");
+const COVER_MARKER = ["stryCov", "9fa48"].join("_");
+const NAMESPACE_MARKER = ["stryNS", "9fa48"].join("_");
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-heal-"));
@@ -68,8 +68,10 @@ const CLEAN = "export const answer = 42;\n";
 const POLLUTED = `function ${MARKER}(id) { return false; }\n${CLEAN}`;
 
 describe("isPolluted", () => {
-  test("带 stryker 激活函数的源码算污染", () => {
+  test("三个辅助函数里的任意一个都算污染（后缀不绑 stryker 版本）", () => {
     expect(isPolluted(POLLUTED)).toBe(true);
+    expect(isPolluted(`function ${COVER_MARKER}() {}\n`)).toBe(true);
+    expect(isPolluted(`function ${NAMESPACE_MARKER}() {}\n`)).toBe(true);
   });
 
   test("干净源码不算污染", () => {
@@ -138,6 +140,36 @@ describe("healInplace", () => {
 
     expect(report.restored).toStrictEqual([]);
     expect(report.orphaned).toStrictEqual(["core/a.ts"]);
+    expect(report.tainted).toStrictEqual([]);
+    expect(readFileSync(join(root, "core/a.ts"), "utf8")).toBe(POLLUTED);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("连 .stryker-tmp 都没有：文件不动，全部归「无备份」", () => {
+    const root = tempRoot();
+    put(root, "core/a.ts", POLLUTED);
+
+    const report = healInplace({ root });
+
+    expect(report.restored).toStrictEqual([]);
+    expect(report.orphaned).toStrictEqual(["core/a.ts"]);
+    expect(report.tainted).toStrictEqual([]);
+    expect(readFileSync(join(root, "core/a.ts"), "utf8")).toBe(POLLUTED);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("备份自己也带标记（上轮自愈失败后 stryker 在污染树上起的备份）：不覆盖，归人工核对", () => {
+    const root = tempRoot();
+    put(root, "core/a.ts", POLLUTED);
+    put(root, ".stryker-tmp/backup-aaa/core/a.ts", POLLUTED);
+    const { io, writes } = recordingIo();
+
+    const report = healInplace({ root, io });
+
+    expect(report.restored).toStrictEqual([]);
+    expect(report.orphaned).toStrictEqual([]);
+    expect(report.tainted).toStrictEqual(["core/a.ts"]);
+    expect(writes).toStrictEqual([]);
     expect(readFileSync(join(root, "core/a.ts"), "utf8")).toBe(POLLUTED);
     rmSync(root, { recursive: true, force: true });
   });
@@ -152,6 +184,7 @@ describe("healInplace", () => {
 
     expect(report.restored).toStrictEqual([]);
     expect(report.orphaned).toStrictEqual([]);
+    expect(report.tainted).toStrictEqual([]);
     expect(writes).toStrictEqual([]);
     rmSync(root, { recursive: true, force: true });
   });
@@ -175,19 +208,25 @@ describe("healInplace", () => {
 
 describe("healNotices", () => {
   test("还原支：一行带数量和前几个路径", () => {
-    expect(healNotices({ restored: ["a.ts", "b.ts"], orphaned: [] })).toStrictEqual([
-      "已还原 2 个文件（a.ts, b.ts）",
-    ]);
+    expect(
+      healNotices({ restored: ["a.ts", "b.ts"], orphaned: [], tainted: [] }),
+    ).toStrictEqual(["已还原 2 个文件（a.ts, b.ts）"]);
   });
 
   test("无备份支：一行列出需人工核对的路径", () => {
-    expect(healNotices({ restored: [], orphaned: ["a.ts"] })).toStrictEqual([
+    expect(healNotices({ restored: [], orphaned: ["a.ts"], tainted: [] })).toStrictEqual([
       "无备份，需人工核对：a.ts",
     ]);
   });
 
+  test("备份也污染支：单独一行，不能说成「已还原」", () => {
+    expect(healNotices({ restored: [], orphaned: [], tainted: ["a.ts"] })).toStrictEqual([
+      "备份亦含标记，需人工核对：a.ts",
+    ]);
+  });
+
   test("干净树：一行「无需还原」", () => {
-    expect(healNotices({ restored: [], orphaned: [] })).toStrictEqual(["无需还原"]);
+    expect(healNotices({ restored: [], orphaned: [], tainted: [] })).toStrictEqual(["无需还原"]);
   });
 });
 
@@ -276,18 +315,6 @@ describe("kickMain 接线", () => {
     expect(readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8")).toContain(
       "已还原 1 个文件（core/a.ts）",
     );
-    rmSync(root, { recursive: true, force: true });
-  });
-});
-
-describe("backup 目录结构", () => {
-  test("备份目录与工作树同构（stryker 按相对路径复制）", () => {
-    const root = tempRoot();
-    put(root, "core/a.ts", POLLUTED);
-    put(root, ".stryker-tmp/backup-aaa/core/a.ts", CLEAN);
-
-    expect(readdirSync(join(root, ".stryker-tmp", "backup-aaa", "core"))).toStrictEqual(["a.ts"]);
-    expect(existsSync(join(root, ".stryker-tmp", "backup-aaa", "core", "a.ts"))).toBe(true);
     rmSync(root, { recursive: true, force: true });
   });
 });
