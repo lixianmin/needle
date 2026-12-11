@@ -1,6 +1,6 @@
 {
   "name": "needle",
-  "version": "0.3.112",
+  "version": "0.3.113",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -28,7 +28,7 @@
     "mutate": "bunx needle-mutate mutate --host scripts/mutate-host.ts",
     "mutate:full": "bunx needle-mutate mutate --force --host scripts/mutate-host.ts",
     "mutate:diff": "bunx needle-mutate mutate --diff --wait --host scripts/mutate-host.ts",
-    "mutate:kick": "bunx needle-mutate kick --host scripts/mutate-host.ts",
+    "mutate:kick": "bun scripts/mutate-kick.ts",
     "coverage": "bun test --smol --coverage-reporter=lcov --coverage-dir=coverage && bun scripts/check-coverage.ts"
   },
   "devDependencies": {
