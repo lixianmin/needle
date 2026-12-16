@@ -1,5 +1,5 @@
 /**
- * model class → TypeBox schema 生成器。
+ * model class → pi-schema JSON Schema 生成器。
  *
  * 用法：bun scripts/gen-models.ts <model 文件...>
  *
@@ -8,7 +8,7 @@
  *
  * 支持的字段类型：标量、`T[]` / `Array<T>`、同文件与跨文件 class 嵌套、`?` 可选。
  * 其余（方法 / getter / 装饰器 / 泛型 / 任意联合 / 递归）一律报错，不静默降级——
- * 悄悄生成一个 `Type.Any()` 比生成失败危险得多。
+ * 悄悄生成一个 `unknown()` 比生成失败危险得多。
  *
  * 解析器用 `typescript-6`（npm 别名 typescript@6）：项目编译器是 7.0（native）,
  * 它不提供 `createSourceFile` 这类 AST API。
@@ -18,13 +18,24 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 const SCALARS: Partial<Record<ts.SyntaxKind, string>> = {
-  [ts.SyntaxKind.NumberKeyword]: "Type.Number()",
-  [ts.SyntaxKind.StringKeyword]: "Type.String()",
-  [ts.SyntaxKind.BooleanKeyword]: "Type.Boolean()",
+  [ts.SyntaxKind.NumberKeyword]: "num()",
+  [ts.SyntaxKind.StringKeyword]: "str()",
+  [ts.SyntaxKind.BooleanKeyword]: "bool()",
 };
 
 /** 生成物里已经占用的标识符：model 类不能同名，否则产物里重复声明。 */
-const RESERVED_NAMES = new Set(["Type", "Static", "Equals", "Assert", "registerModel"]);
+const RESERVED_NAMES = new Set([
+  "arr",
+  "bool",
+  "num",
+  "obj",
+  "opt",
+  "str",
+  "Static",
+  "Equals",
+  "Assert",
+  "registerModel",
+]);
 
 interface Model {
   name: string;
@@ -91,7 +102,7 @@ function typeExpr(node: ts.TypeNode, models: Map<string, Model>, where: string):
   }
 
   if (ts.isArrayTypeNode(node)) {
-    return `Type.Array(${typeExpr(node.elementType, models, where)})`;
+    return `arr(${typeExpr(node.elementType, models, where)})`;
   }
 
   if (ts.isUnionTypeNode(node)) {
@@ -111,7 +122,7 @@ function typeExpr(node: ts.TypeNode, models: Map<string, Model>, where: string):
         die(`${where}：Array<T> 缺少类型参数`);
       }
 
-      return `Type.Array(${typeExpr(arg, models, where)})`;
+      return `arr(${typeExpr(arg, models, where)})`;
     }
 
     if (name === "Date") {
@@ -248,7 +259,7 @@ function validate(models: Map<string, Model>): void {
   }
 }
 
-/** 递归结构要手写 schema（`Type.Recursive`），这里只认无环图。 */
+/** 递归结构要手写 schema（`recursive()`），这里只认无环图。 */
 function assertAcyclic(models: Map<string, Model>): void {
   const done = new Set<string>();
   const visit = (name: string, stack: string[]): void => {
@@ -318,9 +329,9 @@ function render(file: string, ordered: readonly Model[], all: readonly Model[]):
       const optional = member.questionToken !== undefined;
       const expr = typeExpr(member.type as ts.TypeNode, new Map(all.map((m) => [m.name, m])), model.name);
       const name = member.name.getText();
-      return `  ${name}: ${optional ? `Type.Optional(${expr})` : expr},`;
+      return `  ${name}: ${optional ? `opt(${expr})` : expr},`;
     });
-    return `export const ${model.name}Schema = Type.Object({\n${lines.join("\n")}\n}, { additionalProperties: false });`;
+    return `export const ${model.name}Schema = obj({\n${lines.join("\n")}\n});`;
   });
 
   const imports = [...foreign.entries()]
@@ -332,7 +343,7 @@ function render(file: string, ordered: readonly Model[], all: readonly Model[]):
     .join("\n");
 
   return `// 由 scripts/gen-models.ts 生成，勿手改。
-import { Type, type Static } from "@sinclair/typebox";
+import { arr, bool, num, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { registerModel } from "@needle/honox";
 import type { ${ordered.map((model) => model.name).join(", ")} } from "./${basename(file).replace(/\.ts$/, ".js")}";
 ${isEmpty(imports) ? "" : `${imports}\n`}

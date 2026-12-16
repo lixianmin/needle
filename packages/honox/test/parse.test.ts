@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hono, type Context } from "hono";
-import { Type } from "@sinclair/typebox";
+import { arr, num, obj, opt, str, type Schema } from "@earendil-works/pi-schema";
 import { parseBody, parseQuery } from "../src/parse.js";
 import { RequestError, isRequestError } from "../src/request.js";
 import type { HonoxEnv } from "../src/types.js";
@@ -10,9 +10,9 @@ async function attempt<T>(
   path: string,
   init: RequestInit | undefined,
   parse: (ctx: Context<HonoxEnv>) => T,
-): Promise<{ value: T; error?: undefined } | { value?: undefined; error: unknown }> {
-  let outcome: { value: T; error?: undefined } | { value?: undefined; error: unknown } = {
-    value: undefined as T,
+): Promise<{ value: Awaited<T>; error?: undefined } | { value?: undefined; error: unknown }> {
+  let outcome: { value: Awaited<T>; error?: undefined } | { value?: undefined; error: unknown } = {
+    value: undefined as Awaited<T>,
   };
   const app = new Hono<HonoxEnv>();
   app.all("*", async (ctx) => {
@@ -36,11 +36,11 @@ function jsonInit(payload: unknown): RequestInit {
   };
 }
 
-async function parseBodyOf(schema: Parameters<typeof parseBody>[1], payload: unknown) {
+async function parseBodyOf<T extends Schema>(schema: T, payload: unknown) {
   return attempt("/x", jsonInit(payload), (ctx) => parseBody(ctx, schema));
 }
 
-async function parseQueryOf(schema: Parameters<typeof parseQuery>[1], path: string) {
+async function parseQueryOf<T extends Schema>(schema: T, path: string) {
   return attempt(path, undefined, (ctx) => parseQuery(ctx, schema));
 }
 
@@ -48,9 +48,9 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const BotsBody = Type.Object({
-  ids: Type.Array(Type.Number()),
-  page: Type.Number({ default: 1 }),
+const BotsBody = obj({
+  ids: arr(num()),
+  page: num({ default: 1 }),
 });
 
 describe("parseBody", () => {
@@ -62,18 +62,31 @@ describe("parseBody", () => {
   test("字符串数字被拒（不做类型转换）", async () => {
     const { error } = await parseBodyOf(BotsBody, { ids: ["1"] });
     // 单条错误不加「另有 N 处」，位置直接写 /ids/0，不是空路径的 /
-    expect(messageOf(error)).toBe("body /ids/0 Expected number");
+    expect(messageOf(error)).toBe("body /ids/0 expected number, got string");
   });
 
   test("多处错误只留摘要，其余报数量", async () => {
     const { error } = await parseBodyOf(BotsBody, { ids: ["1", "2"] });
-    expect(messageOf(error)).toBe("body /ids/0 Expected number（另有 1 处）");
+    expect(messageOf(error)).toBe("body /ids/0 expected number, got string（另有 1 处）");
+  });
+
+  test("默认值只补缺失字段，不覆盖传入值", async () => {
+    const { value } = await parseBodyOf(BotsBody, { ids: [1], page: 9 });
+    expect(value).toStrictEqual({ ids: [1], page: 9 });
+  });
+
+  test("嵌套对象与数组元素里的默认值也补上", async () => {
+    const nested = obj({
+      items: arr(obj({ flag: str({ default: "on" }) })),
+    });
+    const { value } = await parseBodyOf(nested, { items: [{}, { flag: "off" }] });
+    expect(value).toStrictEqual({ items: [{ flag: "on" }, { flag: "off" }] });
   });
 
   test("根路径的错误位置渲染成 /", async () => {
-    // body 本身类型不对时 TypeBox 给的 path 是空串，直接拼进 message 会变成 "body  Expected object"
+    // body 本身类型不对时 pi-schema 给的 path 是空串，直接拼进 message 会变成 "body  expected object..."
     const { error } = await parseBodyOf(BotsBody, null);
-    expect(messageOf(error)).toBe("body / Expected object");
+    expect(messageOf(error)).toBe("body / expected object, got null");
   });
 
   test("body 是标量（不是对象）时也走 400，不是崩在补默认值上", async () => {
@@ -108,16 +121,16 @@ describe("parseBody", () => {
   });
 
   test("多余字段被拒（schema 带 additionalProperties: false）", async () => {
-    const strict = Type.Object({ a: Type.Number() }, { additionalProperties: false });
+    const strict = obj({ a: num() });
     const { error } = await parseBodyOf(strict, { a: 1, b: 2 });
-    expect(messageOf(error)).toContain("Unexpected property");
+    expect(messageOf(error)).toBe("body /b unknown field");
   });
 });
 
 describe("parseQuery", () => {
-  const Query = Type.Object({
-    id: Type.Optional(Type.Number()),
-    ids: Type.Optional(Type.Array(Type.Number())),
+  const Query = obj({
+    id: opt(num()),
+    ids: opt(arr(num())),
   });
 
   test("字符串数字转换；重复键按数组收集", async () => {
@@ -132,21 +145,21 @@ describe("parseQuery", () => {
   });
 
   test("schema 外的键直接丢掉，strict schema 也不报错", async () => {
-    const strict = Type.Object({ id: Type.Optional(Type.Number()) }, { additionalProperties: false });
+    const strict = obj({ id: opt(num()) });
     const { value, error } = await parseQueryOf(strict, "/x?id=1&_t=99");
     expect(error).toBeUndefined();
     expect(value).toEqual({ id: 1 });
   });
 
   test("query 的默认值也补上", async () => {
-    const paged = Type.Object({ page: Type.Number({ default: 1 }) });
+    const paged = obj({ page: num({ default: 1 }) });
     const { value } = await parseQueryOf(paged, "/x");
     expect(value).toEqual({ page: 1 });
   });
 
   test("非法值报错", async () => {
     const { error } = await parseQueryOf(Query, "/x?id=abc");
-    expect(messageOf(error)).toContain("query /id Expected number");
+    expect(messageOf(error)).toContain("query /id expected number, got string");
   });
 
   test("多余的键被忽略", async () => {

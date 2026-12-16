@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Type } from "@sinclair/typebox";
+import { arr, num, obj, opt } from "@earendil-works/pi-schema";
 import { newLogger, type LogRecord } from "@needle/logo";
 import { Hono, type Handler } from "hono";
 import { clearModels, registerModel } from "../src/model.js";
@@ -39,8 +39,8 @@ const json = (payload: unknown): RequestInit => ({
 describe("createApi", () => {
   beforeEach(() => {
     clearModels();
-    registerModel("BotsQuery", Type.Object({ id: Type.Optional(Type.Number()) }));
-    registerModel("BotsBody", Type.Object({ ids: Type.Array(Type.Number()) }, { additionalProperties: false }));
+    registerModel("BotsQuery", obj({ id: opt(num()) }));
+    registerModel("BotsBody", obj({ ids: arr(num()) }));
   });
 
   test("POST + 模型：body 解析后作为第二个参数", async () => {
