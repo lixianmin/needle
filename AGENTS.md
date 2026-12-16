@@ -225,22 +225,28 @@
 
 **interface 提取时机**
 
-- 禁止为"只有一个生产实现"的类型提取 interface 或 abstract class。
-- 测试 mock / 测试替身不计入实现数量。
-- 触发提取的条件：出现第二个生产实现，或存在明确的跨模块解耦需求。
+- 禁止为"只有一个生产实现"的类型提取 interface 或 abstract class
+- 测试 mock / 测试替身不计入实现数量
+- 触发提取的条件：出现第二个生产实现，或存在明确的跨模块解耦需求
 
 **class 成员**
 
-- 所有方法（含构造函数、static 方法）必须显式标注 public/private/protected，禁止省略；protected 仅允许出现在 abstract class 中。
-- getter/setter 视为访问器，必须标注 public/private，规则同方法。
-- 实例 field 必须为 private，命名以 `_` 开头；外部只能通过 getter 访问。
-- static 常量（static readonly）与 POD 数据类（DTO/配置对象，不含行为方法）豁免。
-- 优先使用 TS 4.9+ 的 `accessor` 关键字生成私有字段 + 公共访问器，它视为满足"private + _ 前缀 + getter"要求的等价写法。
+- 所有方法（含构造函数、static 方法）必须显式标注 public/private/protected，禁止省略；protected 仅允许出现在 abstract class 中
+- getter/setter 视为访问器，必须标注 public/private，规则同方法
+- 实例 field 必须为 private，命名以 `_` 开头；外部只能通过 getter 访问
+- static 常量（static readonly）与 POD 数据类（DTO/配置对象，不含行为方法）豁免
+- 优先使用 TS 4.9+ 的 `accessor` 关键字生成私有字段 + 公共访问器，它视为满足"private + _ 前缀 + getter"要求的等价写法
 
 **强制执行**
 
-- 上述规则由 ESLint 强制：explicit-member-accessibility、naming-convention、自定义 no-restricted-syntax（限制业务 interface 声明）。
-- 测试代码、框架集成代码（React/Angular/NestJS 装饰器相关）按需豁免。
+- 上述规则由 ESLint 强制：explicit-member-accessibility、naming-convention、自定义 no-restricted-syntax（限制业务 interface 声明）
+- 测试代码、框架集成代码（React/Angular/NestJS 装饰器相关）按需豁免
+
+---
+
+#### 3 语法规则
+
+1. 业务代码中禁止使用 useEffect 系列方法
 
 ---
 
