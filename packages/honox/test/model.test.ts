@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Type } from "@sinclair/typebox";
+import { arr, num, obj, str } from "@earendil-works/pi-schema";
 import { clearModels, modelSchema, registerModel } from "../src/model.js";
 
 describe("model 注册表", () => {
@@ -11,14 +11,14 @@ describe("model 注册表", () => {
     class BotsBody {
       ids: number[] = [];
     }
-    const schema = Type.Object({ ids: Type.Array(Type.Number()) });
+    const schema = obj({ ids: arr(num()) });
     registerModel("BotsBody", schema);
     expect(modelSchema(BotsBody)).toBe(schema);
   });
 
   test("同名注册不同 schema：抛错，不静默顶掉", () => {
-    const first = Type.Object({ a: Type.Number() });
-    const second = Type.Object({ b: Type.String() });
+    const first = obj({ a: num() });
+    const second = obj({ b: str() });
     registerModel("Body", first);
     // 同一个 schema 重复注册（模块被再次求值）无害
     registerModel("Body", first);

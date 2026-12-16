@@ -4,7 +4,7 @@ import "./login.generated.js";
 
 /**
  * `/login` 的请求体模型。手写 class 是唯一真值：`login.generated.ts` 由
- * `scripts/gen-models.ts` 从这些字段生成 TypeBox schema，业务代码里不出现 DSL。
+ * `scripts/gen-models.ts` 从这些字段生成 pi-schema JSON Schema，业务代码里不出现 DSL。
  *
  * `passcode` 是 `sha256hex(盐 + 明文密码)`，不是密码本身：明文密码不出浏览器。
  * 服务端按用户名查记录，用同一份盐重算并比对。两个字段都必填——缺了就是

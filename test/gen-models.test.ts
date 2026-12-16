@@ -50,9 +50,9 @@ export class BotsBody {
 
     expect(run([file]).code).toBe(0);
     const out = readFileSync(join(TMP, "models.generated.ts"), "utf8");
-    expect(out).toContain("ids: Type.Array(Type.Number())");
-    expect(out).toContain("note: Type.Optional(Type.String())");
-    expect(out).toContain("boss: Type.Optional(BossSchema)");
+    expect(out).toContain("ids: arr(num())");
+    expect(out).toContain("note: opt(str())");
+    expect(out).toContain("boss: opt(BossSchema)");
     // 依赖在前：Boss 的 const 必须在 BotsBody 之前（TDZ）
     expect(out.indexOf("export const BossSchema")).toBeLessThan(out.indexOf("export const BotsBodySchema"));
     expect(out).toContain('registerModel("BotsBody", BotsBodySchema);');
@@ -121,7 +121,7 @@ export class BotsBody {
       { label: "未知类型", content: "export class A {\n  x: Unknown = null;\n}\n", pattern: /未知类型 Unknown/ },
       { label: "泛型", content: "export class A<T> {\n  x: number = 0;\n}\n", pattern: /不支持泛型/ },
       { label: "#private", content: "export class A {\n  #x: number = 0;\n}\n", pattern: /#private/ },
-      { label: "保留名", content: "export class Type {\n  x: number = 0;\n}\n", pattern: /不能叫 Type/ },
+      { label: "保留名", content: "export class Static {\n  x: number = 0;\n}\n", pattern: /不能叫 Static/ },
       { label: "readonly", content: "export class A {\n  readonly x: number = 0;\n}\n", pattern: /不支持 readonly/ },
       { label: "private", content: "export class A {\n  private x: number = 0;\n}\n", pattern: /private \/ protected/ },
       { label: "export default", content: "export default class A {\n  x: number = 0;\n}\n", pattern: /不要 export default/ },

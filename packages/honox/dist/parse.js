@@ -1,4 +1,4 @@
-import { Value } from "@sinclair/typebox/value";
+import { compile } from "@earendil-works/pi-schema";
 import { RequestError } from "./request.js";
 /** schema 声明的字段名 → 该字段是不是数组（重复键要收集全部值）。 */
 function arrayKeysOf(schema) {
@@ -11,7 +11,7 @@ function declaredKeysOf(schema) {
     const properties = schema.properties ?? {};
     return new Set(Object.keys(properties));
 }
-/** 首个错误 + 其余数量：message 只留摘要，完整列表在 TypeBox 侧还能再取。 */
+/** 首个错误 + 其余数量：message 只留摘要。 */
 function messageOf(label, errors) {
     const first = errors[0];
     // assert 只在有错时调用本函数，所以 errors 肯定非空；下面两个分支走不到，留着只是给
@@ -25,8 +25,40 @@ function messageOf(label, errors) {
     const rest = errors.length - 1;
     return `${label} ${where} ${first.message}${rest > 0 ? `（另有 ${rest} 处）` : ""}`;
 }
+/**
+ * 按 schema 的 `default` 就地补缺失字段（pi-schema 校验不会自动填默认值）。
+ * 只补缺失的键，不覆盖传入值；对象与数组元素递归处理。
+ */
+function withDefaults(schema, value) {
+    if (value === undefined) {
+        const fallback = schema.default;
+        return structuredClone(fallback);
+    }
+    if (Array.isArray(value)) {
+        const items = schema.items;
+        if (items !== undefined) {
+            for (const item of value) {
+                withDefaults(items, item);
+            }
+        }
+        return value;
+    }
+    if (typeof value === "object" && value !== null) {
+        const properties = schema.properties;
+        if (properties !== undefined) {
+            const record = value;
+            for (const [key, member] of Object.entries(properties)) {
+                const filled = withDefaults(member, record[key]);
+                if (filled !== undefined) {
+                    record[key] = filled;
+                }
+            }
+        }
+    }
+    return value;
+}
 function assert(label, schema, value) {
-    const errors = [...Value.Errors(schema, value)];
+    const errors = compile(schema).errors(value);
     if (errors.length > 0) {
         throw new RequestError(400, "bad_request", messageOf(label, errors));
     }
@@ -35,8 +67,8 @@ function assert(label, schema, value) {
 /**
  * 解析 JSON body 并按 schema 校验。
  *
- * **不做类型转换**：`Value.Parse` / `Value.Convert` 会把 `true` 变成 `1`，
- * 那是替客户端掩饰 bug 的口子，所以这里只用 `Value.Errors` 严格判。
+ * **不做类型转换**：`coerce` 会把 `"1"` 变成 `1` / `true` 变成 `1`，
+ * 那是替客户端掩饰 bug 的口子，所以 body 只用严格校验。
  */
 export async function parseBody(ctx, schema) {
     let parsed;
@@ -52,12 +84,9 @@ export async function parseBody(ctx, schema) {
         }
         throw new RequestError(400, "bad_request", "body 不是合法 JSON");
     }
-    // Stryker disable next-line ConditionalExpression,LogicalOperator: TypeBox 的 Value.Default 对 null / 标量是 no-op，这层护栏不改变可观测行为
-    if (typeof parsed === "object" && parsed !== null) {
-        // 就地补默认值：`ctx.req.json()` 出来的对象是本次请求独占的，改它没有副作用。
-        Value.Default(schema, parsed);
-    }
-    return assert("body", schema, parsed);
+    // 就地补默认值：`ctx.req.json()` 出来的对象是本次请求独占的，改它没有副作用。
+    const filled = withDefaults(schema, parsed);
+    return assert("body", schema, filled);
 }
 /**
  * 解析 query 并按 schema 校验。
@@ -81,8 +110,8 @@ export function parseQuery(ctx, schema) {
         }
         raw[key] = arrays.has(key) ? kept : kept[kept.length - 1];
     }
-    // query 全是字符串，必须转换；`"abc"` 转不动会留在原地，随后被 Errors 拦下。
-    const converted = Value.Convert(schema, raw);
-    Value.Default(schema, converted);
-    return assert("query", schema, converted);
+    // query 全是字符串，必须转换；`"abc"` 转不动会留在原地，随后被 errors 拦下。
+    const converted = compile(schema, { coerce: true }).coerce(raw);
+    const filled = withDefaults(schema, converted);
+    return assert("query", schema, filled);
 }
