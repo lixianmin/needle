@@ -77,6 +77,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const { plan, command } = parsed;
   const stallMs = stallMsOf(plan);
   const [bin = "", ...rest] = command;
+  /** 看护自己所在的进程组：子进程没脱离时它与看护同组，杀树必须跳过整组，否则会把看护与上层一起打掉。 */
+  const ownPgid = psRows().find((row) => row.pid === process.pid)?.pgid;
   return await new Promise<number>((resolve) => {
     let child: ChildProcess | null = null;
     let sampling: ReturnType<typeof setInterval> | null = null;
@@ -116,6 +118,11 @@ export async function main(argv: readonly string[]): Promise<number> {
     const killTree = (): number => {
       const signaled = new Set<number>();
       const send = (pid: number, signal: NodeJS.Signals): void => {
+        // 修 bug：目标表由进程组展开时会包含看护自身，绝不能给自己发信号。
+        if (pid === process.pid) {
+          return;
+        }
+
         try {
           process.kill(pid, signal);
           signaled.add(pid);
@@ -125,6 +132,11 @@ export async function main(argv: readonly string[]): Promise<number> {
       };
 
       const sendGroup = (pgid: number, signal: NodeJS.Signals): void => {
+        // 修 bug：子进程与看护同组时，`groups` 里会出现看护自己的 pgid；对它 `kill(-pgid)` 会杀掉看护与同组上层。
+        if (pgid === ownPgid) {
+          return;
+        }
+
         try {
           process.kill(-pgid, signal);
         } catch {
@@ -136,7 +148,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         const rows = psRows();
         const targets = new Set(killTargets(rows, root, groups));
         for (const row of rows) {
-          if (targets.has(row.pid)) {
+          if (targets.has(row.pid) && row.pgid !== ownPgid) {
             groups.add(row.pgid);
           }
         }
@@ -189,7 +201,9 @@ export async function main(argv: readonly string[]): Promise<number> {
 
       const tree = sampleTree(psRows(), pid);
       for (const group of tree.groups) {
-        groups.add(group);
+        if (group !== ownPgid) {
+          groups.add(group);
+        }
       }
 
       if (!shouldKill(tree.rssMb, plan.rssMb)) {

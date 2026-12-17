@@ -4,10 +4,10 @@
  * 三条判据来自 spec `12-08T12-22-mutate-stall-timeout`：持续有输出不触发、超 `stallMs` 无输出时杀树
  * 并返回非零、`stallMs = 0` 时不触发。删掉「无进展」那条判据时，第二条必须变红（前两条是防误杀）。
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 import { describe, expect, test } from "bun:test";
 
@@ -167,5 +167,98 @@ describe("排空宽限窗", () => {
     expect(run.log).not.toContain("无进展超时");
     // 宽限窗照旧生效（不是悄悄变成「不拆管道」）。
     expect(run.log).toContain("拆掉管道");
+  });
+});
+
+describe("杀树不得打到看护自身进程组", () => {
+  test("子进程与看护同组：看护存活、子树被杀、同组旁进程不受影响", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "needle-self-group-"));
+    const preload = join(cwd, "preload.cjs");
+    const sentinelFile = join(cwd, "sentinel.pid");
+    const childFile = join(cwd, "child.pid");
+    writeFileSync(
+      preload,
+      [
+        'const cp = require("node:child_process");',
+        'const fs = require("node:fs");',
+        "const orig = cp.spawn;",
+        'const sentinelFile = process.env["TEST_SENTINEL_PID_FILE"];',
+        "if (sentinelFile) {",
+        '  const sentinel = orig.call(cp, process.execPath, ["-e", "setTimeout(() => {}, 8000)"], { stdio: "ignore", detached: false });',
+        "  fs.writeFileSync(sentinelFile, String(sentinel.pid));",
+        "  sentinel.unref();",
+        "}",
+        'const childFile = process.env["TEST_CHILD_PID_FILE"];',
+        "cp.spawn = function (cmd, args, opts) {",
+        '  const next = opts && typeof opts === "object" ? { ...opts, detached: false } : opts;',
+        "  const proc = orig.call(this, cmd, args, next);",
+        "  if (childFile && proc.pid) { fs.writeFileSync(childFile, String(proc.pid)); }",
+        "  return proc;",
+        "};",
+      ].join("\n"),
+    );
+
+    const guard = spawn(
+      process.execPath,
+      [
+        "--preload",
+        preload,
+        GUARD,
+        "--label",
+        "test",
+        "--timeout-ms",
+        "0",
+        "--stall-ms",
+        "600",
+        "--",
+        process.execPath,
+        "-e",
+        SILENT,
+      ],
+      {
+        cwd,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          TEST_SENTINEL_PID_FILE: sentinelFile,
+          TEST_CHILD_PID_FILE: childFile,
+        },
+      },
+    );
+
+    const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve) => {
+        guard.once("close", (code, signal) => resolve({ code, signal }));
+      },
+    );
+    const sentinelPid = Number(readFileSync(sentinelFile, "utf8"));
+    const childPid = Number(readFileSync(childFile, "utf8"));
+    const logPath = join(cwd, "logs", "watchdog.log");
+    const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+    const alive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    try {
+      // 旧实现会对看护自身 pgid 发 kill(-pgid)：看护死于 SIGKILL/SIGTERM，拿不到 76。
+      expect(result.code).toBe(GUARD_STALL_EXIT);
+      expect(result.signal).toBeNull();
+      expect(log).toMatch(/无进展超时 0\.6s 没有任何新输出：已杀掉整棵树（1 个进程）/u);
+      expect(alive(childPid)).toBe(false);
+      expect(alive(sentinelPid)).toBe(true);
+    } finally {
+      try {
+        process.kill(sentinelPid, "SIGKILL");
+      } catch {
+        // 已退出。
+      }
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });
