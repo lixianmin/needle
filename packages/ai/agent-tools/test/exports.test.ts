@@ -34,6 +34,15 @@ describe("@needle/agent-tools 的导出映射", () => {
     expect(typeof agentTools.webFetchTool).toBe("function");
     expect(typeof agentTools.webSearchTool).toBe("function");
     expect(typeof agentTools.createSagTool).toBe("function");
+    expect(typeof agentTools.createSagSearch).toBe("function");
+    expect(typeof agentTools.searchSag).toBe("function");
+    expect(typeof agentTools.createSagSearchTool).toBe("function");
+    expect(typeof agentTools.FtsStore).toBe("function");
+    expect(typeof agentTools.chunkOf).toBe("function");
+    expect(typeof agentTools.EvidenceJudge).toBe("function");
+    expect(typeof agentTools.SiliconflowClient).toBe("function");
+    expect(typeof agentTools.retrieve).toBe("function");
+    expect(typeof agentTools.retrieveShallow2).toBe("function");
     expect(typeof agentTools.registerWebTools).toBe("function");
     expect(typeof agentTools.SearchUnavailableError).toBe("function");
     expect(agentTools.WEB_SEARCH_TOOL_NAME).toBe("web_search");

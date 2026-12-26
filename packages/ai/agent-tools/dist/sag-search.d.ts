@@ -1,16 +1,15 @@
 /**
  * `sag_search`：把通用 SAG 知识检索包成 pi 工具，供 agent loop 调用。
  *
- * 这个包只拿到「一组 query → 一次检索」的函数与最小结果形状，不依赖任何业务检索实现；
- * 检索范围与索引由调用方绑定（知识库 / 文档 / 笔记 / 代码等）。
- * - 一次调用收 1–8 条 query，一次交出去；
- * - 返回给模型的是标识、位置、评判分与正文（正文按码点截 512 字）；
- * - 一次调用有 15s 总时限（`SAG_DEADLINE_MS`）：到点不再开新 hop，已有结果按部分结果交出去；
- * - 检索不可用（评判失败 / 缺 key）回错误文本，不抛。
+ * 这个包既支持调用方注入 `SagSearch`，也提供由 `FtsStore` + `Judge`（或 provider key）
+ * 直接驱动的默认入口：`createSagSearch` / `searchSag` / `createSagSearchTool`。
  */
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { SAG_TOOL_NAME } from "./names.js";
-export { SAG_TOOL_NAME };
+import { SearchUnavailableError } from "./sag/errors.js";
+import { type FtsStore, type Judge, type LlmLogStore, type ParentTextResolver, type RetrieveResult, type SagScorer, type SystemOneClient, type SystemOneClientKind } from "./sag/index.js";
+import { pageOf } from "./sag/trace.js";
+export { SAG_TOOL_NAME, SearchUnavailableError, pageOf };
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
 export declare const MAX_QUERIES = 8;
 /** 200 字：一条检索句的长度上限，超了基本是被拆坏的整段问题。 */
@@ -51,13 +50,6 @@ export interface SagSearchResult {
 export type SagSearch = (queries: readonly string[], rounds: SagRounds, 
 /** 总时限的截止时刻（`Date.now()` 口径）：到点不再开新 hop。 */
 deadlineAt?: number) => Promise<SagSearchResult>;
-/** 评判失败：整轮检索不可用。`cause` 留着给日志与错误文案。 */
-export declare class SearchUnavailableError extends Error {
-    readonly cause: unknown;
-    constructor(cause: unknown);
-}
-/** 候选的位置：`position` 可存页码或位置标识，能解析为数字时当页码，解析不出来按 0。 */
-export declare function pageOf(position: string | undefined): number;
 /** 给模型的一段证据。 */
 export interface SagHit {
     readonly unitId: string;
@@ -83,12 +75,6 @@ export interface SagOutcome {
     readonly failure?: SagFailure;
     /** 检索内部三段计时（`sag_search` 专用；校验失败 / 闸拦下 / 检索抛错时没有）。 */
     readonly inner?: SagInnerTiming;
-    /**
-     * 被预算 / 计划闸拦下、没真正跑检索（回给模型的是 `BUDGET_TEXT`）。
-     *
-     * loop 靠它区分「闸拦下的空结果」与「真跑了但 0 命中」：后者要退还计划额度，
-     * 前者没有占过额度、不能退。
-     */
     readonly withheld?: boolean;
 }
 /** 多条 query 在文本里的写法：前端标题、`tool` 事件的 `query` 字段与审计共用一份。 */
@@ -114,4 +100,47 @@ declare const PARAMETERS: import("@earendil-works/pi-schema").Schema<{
     rounds?: 1 | 2 | undefined;
 }>;
 export declare function createSagTool(options: SagToolOptions): ToolRegistration<typeof PARAMETERS>;
-//# sourceMappingURL=sag.d.ts.map
+/** `createSagSearch` 的装配参数：给 store，并给 judge / client / apiKey 之一。 */
+export type CreateSagSearchOptions = {
+    readonly store: FtsStore;
+    readonly judge?: Judge;
+    readonly client?: SystemOneClient;
+    readonly clientKind?: SystemOneClientKind;
+    readonly apiKey?: string;
+    readonly session?: string;
+    readonly endpoints?: readonly string[];
+    readonly model?: string;
+    readonly timeoutMs?: number;
+    readonly retries?: number;
+    readonly retryDelayMs?: number;
+    readonly contextTokens?: number;
+    readonly batchLimit?: number;
+    readonly fetchImpl?: typeof fetch;
+    readonly logStore?: LlmLogStore;
+    readonly candidateK?: number;
+    readonly topK?: number;
+    readonly allowedIds?: ReadonlySet<string>;
+    readonly excludeIds?: ReadonlySet<string>;
+    readonly scorer?: SagScorer;
+    readonly evidenceThreshold?: number;
+    readonly parentTextOf?: ParentTextResolver;
+    readonly requestId?: string;
+    readonly now?: () => number;
+};
+/** `searchSag` 直接查一次所需的参数。 */
+export type SearchSagOptions = CreateSagSearchOptions & {
+    readonly queries: readonly string[];
+    readonly rounds?: 1 | 2;
+    readonly deadlineAt?: number;
+};
+/** `createSagSearchTool` 的参数：默认检索装配 + 工具回调。 */
+export type CreateSagSearchToolOptions = CreateSagSearchOptions & {
+    readonly onCall?: (outcome: SagOutcome) => void;
+    readonly canSearch?: () => boolean;
+};
+export declare function createSagSearch(options: CreateSagSearchOptions): SagSearch;
+/** 直接查一次：按 `CreateSagSearchOptions` 装配后跑 `retrieve`，返回命中与 trace。 */
+export declare function searchSag(options: SearchSagOptions): Promise<RetrieveResult>;
+/** 返回直接可注册的 `sag_search` 工具：内部用 `createSagSearch` 驱动。 */
+export declare function createSagSearchTool(options: CreateSagSearchToolOptions): ToolRegistration<typeof PARAMETERS>;
+//# sourceMappingURL=sag-search.d.ts.map
