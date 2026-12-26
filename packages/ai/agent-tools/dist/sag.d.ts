@@ -1,9 +1,10 @@
 /**
- * `sag_search`：把书内检索包成 pi 工具，供 agent loop 调用。
+ * `sag_search`：把通用 SAG 知识检索包成 pi 工具，供 agent loop 调用。
  *
- * 这个包只拿到「一组 query → 一次检索」的函数与最小结果形状，不依赖任何业务检索实现。
+ * 这个包只拿到「一组 query → 一次检索」的函数与最小结果形状，不依赖任何业务检索实现；
+ * 检索范围与索引由调用方绑定（知识库 / 文档 / 笔记 / 代码等）。
  * - 一次调用收 1–8 条 query，一次交出去；
- * - 返回给模型的是 unitId、页码、评判分与正文（正文按码点截 512 字）；
+ * - 返回给模型的是标识、位置、评判分与正文（正文按码点截 512 字）；
  * - 一次调用有 15s 总时限（`SAG_DEADLINE_MS`）：到点不再开新 hop，已有结果按部分结果交出去；
  * - 检索不可用（评判失败 / 缺 key）回错误文本，不抛。
  */
@@ -55,14 +56,14 @@ export declare class SearchUnavailableError extends Error {
     readonly cause: unknown;
     constructor(cause: unknown);
 }
-/** 候选的页码：片段 `position` 存的就是 unit 的页码，解析不出来按 0。 */
+/** 候选的位置：`position` 可存页码或位置标识，能解析为数字时当页码，解析不出来按 0。 */
 export declare function pageOf(position: string | undefined): number;
 /** 给模型的一段证据。 */
 export interface SagHit {
     readonly unitId: string;
     readonly page: number;
     readonly score: number;
-    /** 正文：父 unit 全文（已按 `MAX_EVIDENCE_CHARS` 截断），不是命中的那一片。 */
+    /** 正文：命中段落的原文（已按 `MAX_EVIDENCE_CHARS` 截断），不是命中的那一片。 */
     readonly text: string;
 }
 /** 失败的两类：检索不可用（评判 / 缺 key）与其它失败，loop 收尾时分别给文案。 */
@@ -92,7 +93,7 @@ export interface SagOutcome {
 }
 /** 多条 query 在文本里的写法：前端标题、`tool` 事件的 `query` 字段与审计共用一份。 */
 export declare function queryLabelOf(queries: readonly string[]): string;
-/** 一段命中 → 给模型看的文本：unitId、页码、评判分、正文。 */
+/** 一段命中 → 给模型看的文本：标识、位置（页码）、评判分、正文。 */
 export declare function hitText(index: number, hit: SagHit): string;
 /**
  * 跑一次 `sag_search`。校验与检索失败都回文本、不抛：
