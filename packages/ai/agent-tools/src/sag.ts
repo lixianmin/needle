@@ -1,0 +1,361 @@
+/**
+ * `sag_search`：把书内检索包成 pi 工具，供 agent loop 调用。
+ *
+ * 这个包只拿到「一组 query → 一次检索」的函数与最小结果形状，不依赖任何业务检索实现。
+ * - 一次调用收 1–8 条 query，一次交出去；
+ * - 返回给模型的是 unitId、页码、评判分与正文（正文按码点截 512 字）；
+ * - 一次调用有 15s 总时限（`SAG_DEADLINE_MS`）：到点不再开新 hop，已有结果按部分结果交出去；
+ * - 检索不可用（评判失败 / 缺 key）回错误文本，不抛。
+ */
+import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { arr, lit, obj, opt, str, union, type Static } from "@earendil-works/pi-schema";
+
+import { SAG_TOOL_NAME } from "./names.js";
+
+export { SAG_TOOL_NAME };
+
+/** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
+export const MAX_QUERIES = 8;
+
+/** 200 字：一条检索句的长度上限，超了基本是被拆坏的整段问题。 */
+export const MAX_QUERY_CHARS = 200;
+
+/** 512 字：一段证据进模型上下文的上限，够判断相关性，又不让几段正文吃掉整窗。 */
+export const MAX_EVIDENCE_CHARS = 512;
+
+/**
+ * 15000ms：单次 `sag_search` 的总时限。
+ *
+ * 评分请求超时重试 3 次（每次 5s）叠 `rounds=2` 理论上能拖到 40s，用户不会等；
+ * 到点就不开新 hop，已有结果按部分结果交出去。
+ */
+export const SAG_DEADLINE_MS = 15_000;
+
+/** 跑几轮：2 = 首轮 + 扩展词第二轮（缺省）；1 = 只跑首轮。 */
+export type SagRounds = 1 | 2;
+
+/** 检索内部三段计时。 */
+export interface SagInnerTiming {
+  readonly beforeJudgeMs: number;
+  readonly judgeMs: number;
+  readonly judgeCalls: number;
+  readonly afterJudgeMs?: number;
+}
+
+/** 检索层的一条命中（最小公开形状）。 */
+export interface SagSearchHit {
+  readonly documentId: string;
+  readonly position?: string;
+  readonly score: number;
+  readonly content: string;
+}
+
+/** 检索层的一次结果（最小公开形状）。 */
+export interface SagSearchResult {
+  readonly hits: readonly SagSearchHit[];
+  readonly trace?: unknown;
+  readonly truncated: boolean;
+  readonly timing?: SagInnerTiming;
+}
+
+/** 一次检索调用：作用域已经钉好，只差一组查询与轮数。 */
+export type SagSearch = (
+  queries: readonly string[],
+  rounds: SagRounds,
+  /** 总时限的截止时刻（`Date.now()` 口径）：到点不再开新 hop。 */
+  deadlineAt?: number,
+) => Promise<SagSearchResult>;
+
+/** 评判失败：整轮检索不可用。`cause` 留着给日志与错误文案。 */
+export class SearchUnavailableError extends Error {
+  public readonly cause: unknown;
+
+  public constructor(cause: unknown) {
+    super("检索不可用，请稍后重试");
+    this.name = "SearchUnavailableError";
+    this.cause = cause;
+  }
+}
+
+/** 候选的页码：片段 `position` 存的就是 unit 的页码，解析不出来按 0。 */
+export function pageOf(position: string | undefined): number {
+  const page = Number.parseInt(position ?? "", 10);
+
+  return Number.isFinite(page) ? page : 0;
+}
+
+/** 给模型的一段证据。 */
+export interface SagHit {
+  readonly unitId: string;
+  readonly page: number;
+  readonly score: number;
+  /** 正文：父 unit 全文（已按 `MAX_EVIDENCE_CHARS` 截断），不是命中的那一片。 */
+  readonly text: string;
+}
+
+/** 失败的两类：检索不可用（评判 / 缺 key）与其它失败，loop 收尾时分别给文案。 */
+export type SagFailure = "unavailable" | "error";
+
+/** 一次 `sag_search` 的结果：给模型的文本 + 调用方要的 trace 与 id。 */
+export interface SagOutcome {
+  readonly queries: readonly string[];
+  readonly rounds: SagRounds;
+  readonly ok: boolean;
+  readonly durationMs: number;
+  readonly hits: readonly SagHit[];
+  /** 给模型的文本：命中列表或一条错误说明。 */
+  readonly text: string;
+  /** 成功时的检索 trace。 */
+  readonly trace?: unknown;
+  readonly error?: string;
+  readonly failure?: SagFailure;
+  /** 检索内部三段计时（`sag_search` 专用；校验失败 / 闸拦下 / 检索抛错时没有）。 */
+  readonly inner?: SagInnerTiming;
+  /**
+   * 被预算 / 计划闸拦下、没真正跑检索（回给模型的是 `BUDGET_TEXT`）。
+   *
+   * loop 靠它区分「闸拦下的空结果」与「真跑了但 0 命中」：后者要退还计划额度，
+   * 前者没有占过额度、不能退。
+   */
+  readonly withheld?: boolean;
+}
+
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** 按码点截断（`slice` 会把代理对劈成半个字符），超了补省略号。 */
+function truncate(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
+}
+
+/** 多条 query 在文本里的写法：前端标题、`tool` 事件的 `query` 字段与审计共用一份。 */
+export function queryLabelOf(queries: readonly string[]): string {
+  return queries.join(" · ");
+}
+
+/** 一段命中 → 给模型看的文本：unitId、页码、评判分、正文。 */
+export function hitText(index: number, hit: SagHit): string {
+  return `[${String(index + 1)}] unitId=${hit.unitId} page=${String(hit.page)} score=${hit.score.toFixed(3)}\n${hit.text}`;
+}
+
+/** 校验失败 / 预算用完的形态：不回检索结果，但形状一致（`durationMs` 照实传）。 */
+function failed(
+  queries: readonly string[],
+  rounds: SagRounds,
+  text: string,
+  failure: SagFailure,
+  durationMs = 0,
+  inner?: SagInnerTiming,
+): SagOutcome {
+  return {
+    queries,
+    rounds,
+    ok: false,
+    durationMs,
+    hits: [],
+    text,
+    error: text,
+    failure,
+    ...(inner === undefined ? {} : { inner }),
+  };
+}
+
+/** 把检索内部的计时归一到工具总耗上：三段相加恰好等于 `durationMs`。 */
+function innerOf(
+  timing: SagInnerTiming | undefined,
+  durationMs: number,
+): SagInnerTiming | undefined {
+  if (timing === undefined) {
+    return undefined;
+  }
+
+  const beforeJudgeMs = Math.max(0, Math.round(timing.beforeJudgeMs));
+  const judgeMs = Math.max(0, Math.round(timing.judgeMs));
+
+  return {
+    beforeJudgeMs,
+    judgeMs,
+    afterJudgeMs: Math.max(0, durationMs - beforeJudgeMs - judgeMs),
+    judgeCalls: Math.max(0, Math.round(timing.judgeCalls)),
+  };
+}
+
+/**
+ * 跑一次 `sag_search`。校验与检索失败都回文本、不抛：
+ * 空数组 / 超过 8 条 / 有空串 / 单条超 200 字 / rounds 越界 / 检索不可用。
+ */
+export async function runSagSearch(
+  search: SagSearch,
+  rawQueries: readonly string[],
+  rawRounds: number = 2,
+  deadlineMs: number = SAG_DEADLINE_MS,
+): Promise<SagOutcome> {
+  const queries = rawQueries.map((query) => query.trim());
+  const rounds: SagRounds = rawRounds === 1 ? 1 : 2;
+  if (queries.length === 0 || queries.length > MAX_QUERIES) {
+    return failed(queries, rounds, `queries 必须是 1–${String(MAX_QUERIES)} 条`, "error");
+  }
+
+  if (queries.some((query) => query === "")) {
+    return failed(queries, rounds, "queries 不能有空串", "error");
+  }
+
+  if (queries.some((query) => Array.from(query).length > MAX_QUERY_CHARS)) {
+    return failed(queries, rounds, `每条 query 不能超过 ${String(MAX_QUERY_CHARS)} 字`, "error");
+  }
+
+  if (rawRounds !== 1 && rawRounds !== 2) {
+    return failed(queries, rounds, "rounds 只能是 1 或 2", "error");
+  }
+
+  const startedAt = performance.now();
+  try {
+    const result = await search(queries, rounds, Date.now() + deadlineMs);
+    const durationMs = Math.round(performance.now() - startedAt);
+    const inner = innerOf(result.timing, durationMs);
+    const hits = result.hits.map((hit): SagHit => ({
+      unitId: hit.documentId,
+      page: pageOf(hit.position),
+      score: hit.score,
+      text: truncate(hit.content, MAX_EVIDENCE_CHARS),
+    }));
+    // 总时限到点：有结果就带标记交出去；一条都没有才是检索不可用
+    if (result.truncated) {
+      const note = `已达 ${String(deadlineMs / 1000)}s 上限，结果不完整`;
+      if (hits.length === 0) {
+        const text = `检索不可用：已达 ${String(deadlineMs / 1000)}s 上限，没有拿到证据`;
+
+        return failed(queries, rounds, text, "unavailable", durationMs, inner);
+      }
+
+      return {
+        queries,
+        rounds,
+        ok: true,
+        durationMs,
+        hits,
+        text: `${hits.map((hit, index) => hitText(index, hit)).join("\n\n")}\n\n（${note}）`,
+        trace: result.trace,
+        ...(inner === undefined ? {} : { inner }),
+      };
+    }
+
+    const text =
+      hits.length === 0
+        ? `没有检索到与「${queryLabelOf(queries)}」相关的段落。换同义词或英文说法再试。`
+        : hits.map((hit, index) => hitText(index, hit)).join("\n\n");
+
+    return {
+      queries,
+      rounds,
+      ok: true,
+      durationMs,
+      hits,
+      text,
+      trace: result.trace,
+      ...(inner === undefined ? {} : { inner }),
+    };
+  } catch (cause) {
+    const durationMs = Math.round(performance.now() - startedAt);
+    // 用上游原文而不是固定文案：模型能分清超时 / 限流，日志也能直接读出根因
+    const unavailable = cause instanceof SearchUnavailableError;
+    const error = unavailable
+      ? `检索不可用：${messageOf(cause.cause)}`
+      : `检索失败：${messageOf(cause)}`;
+
+    return {
+      queries,
+      rounds,
+      ok: false,
+      durationMs,
+      hits: [],
+      text: error,
+      error,
+      failure: unavailable ? "unavailable" : "error",
+    };
+  }
+}
+
+export interface SagToolOptions {
+  readonly search: SagSearch;
+  /** 每次调用（含校验失败）回调一次：loop 用它发 `tool` 事件、写 `chat.tool` 审计。 */
+  readonly onCall?: (outcome: SagOutcome) => void;
+  /** 返回 false 时不执行检索、直接回 `BUDGET_TEXT`（loop 用来给最后一次模型调用留作答）。 */
+  readonly canSearch?: () => boolean;
+}
+
+/** 预算用完时回给模型的文本：loop 用它把最后一次模型调用留给作答。 */
+export const BUDGET_TEXT = "检索轮次已用完，请基于已检索到的证据直接作答。";
+
+const QUERIES_FIELD = {
+  minItems: 1,
+  maxItems: MAX_QUERIES,
+  description: "先把用户输入改写成 1–8 条查询：覆盖同义词、不同说法、中英文对照",
+};
+
+const PARAMETERS = obj(
+  {
+    queries: arr(str({ description: "一条检索查询" }), QUERIES_FIELD),
+    rounds: opt(
+      union([lit(1), lit(2)], {
+        description: "跑几轮检索：缺省由检索计划决定（SAG-1 / auto 用 2）；一轮没命中就换词再调",
+      }),
+    ),
+  },
+  { open: true },
+);
+
+/** 工具描述：多查询与中英对照是这一条工具的核心用法，必须写给模型看。 */
+const DESCRIPTION = [
+  "在本书内检索证据段落（语义 + 关键词 + 证据评判），一次可交多条查询。",
+  "用法：先把用户输入改写成 1–8 条 query，覆盖同义词、不同说法、中英文对照——书里可能是英文，",
+  "中文原句直接查常常 0 命中。一次调用会把这些 query 各自召回、按 id 合并去重、只评判一次，",
+  "所以多写几条比多调几次便宜。返回每段的 unitId、页码、评判分与正文。",
+  "一轮没检索到内容时，换词（换同义词 / 换语言）再调，不要用同一句硬查。",
+  "`rounds` 缺省由当前检索计划决定，不要自己猜：提示词里写了本模式该用几轮。",
+].join("");
+
+export function createSagTool(options: SagToolOptions): ToolRegistration<typeof PARAMETERS> {
+  return defineTool({
+    name: SAG_TOOL_NAME,
+    description: DESCRIPTION,
+    parameters: PARAMETERS,
+    async execute(params: Static<typeof PARAMETERS>) {
+      const rounds = params.rounds ?? 2;
+      // 闸拦下时打 `withheld`：调用方（loop）据此知道这次没占额度，不能退还
+      const outcome =
+        options.canSearch?.() === false
+          ? { ...failed(params.queries, rounds, BUDGET_TEXT, "error"), withheld: true }
+          : await runSagSearch(options.search, params.queries, rounds);
+      options.onCall?.(outcome);
+
+      const inner = outcome.inner;
+
+      return {
+        output: [{ type: "text" as const, text: outcome.text }],
+        details: {
+          ok: outcome.ok,
+          queries: [...outcome.queries],
+          rounds: outcome.rounds,
+          durationMs: outcome.durationMs,
+          evidenceIds: outcome.hits.map((hit) => hit.unitId),
+          ...(inner === undefined
+            ? {}
+            : {
+                inner: {
+                  beforeJudgeMs: inner.beforeJudgeMs,
+                  judgeMs: inner.judgeMs,
+                  judgeCalls: inner.judgeCalls,
+                  ...(inner.afterJudgeMs === undefined
+                    ? {}
+                    : { afterJudgeMs: inner.afterJudgeMs }),
+                },
+              }),
+          ...(outcome.error === undefined ? {} : { error: outcome.error }),
+        },
+      };
+    },
+  });
+}
