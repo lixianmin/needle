@@ -295,7 +295,7 @@ describe("重试：读接口缺省一次，写接口缺省不重试", () => {
   });
 });
 
-describe("超时：传了就用自己的值中止，不传才是 5 秒", () => {
+describe("超时：没传 signal 走缺省 5 秒，传了 signal 原样使用", () => {
   /** 假 fetch：一直挂着，只在传进来的 signal 中止时 reject（同真 fetch：拒绝值就是中止理由）。 */
   function stubHangingFetch(): Captured[] {
     const calls: Captured[] = [];
@@ -313,38 +313,55 @@ describe("超时：传了就用自己的值中止，不传才是 5 秒", () => {
   }
 
   /**
-   * 录下 `setTimeout` 挂的毫秒数：缺省 5 秒只看这个数，不真等 5 秒。
-   * 回调仍交给真定时器——请求结束后 `clearTimeout`，不会真等到点。
+   * 把 `AbortSignal.timeout` 换成短时钟，记录原入参毫秒数：缺省 5 秒只看这个数，不真等 5 秒。
    */
-  function captureTimeoutDelays(): { delays: number[]; restore: () => void } {
-    const delays: number[] = [];
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = ((handler: () => void, timeout?: number) => {
-      delays.push(timeout ?? -1);
+  function shortTimeout(ms: number): { seen: number[]; restore: () => void } {
+    const real = AbortSignal.timeout;
+    const seen: number[] = [];
+    const patched = ((value: number) => {
+      seen.push(value);
 
-      return realSetTimeout(handler, timeout);
-    }) as unknown as typeof setTimeout;
+      return real.call(AbortSignal, ms);
+    }) as typeof AbortSignal.timeout;
+    Object.defineProperty(AbortSignal, "timeout", {
+      value: patched,
+      configurable: true,
+      writable: true,
+    });
 
     return {
-      delays,
+      seen,
       restore: () => {
-        globalThis.setTimeout = realSetTimeout;
+        Object.defineProperty(AbortSignal, "timeout", {
+          value: real,
+          configurable: true,
+          writable: true,
+        });
       },
     };
   }
 
-  test("get 传了 timeout：请求带 AbortSignal，到点被中止、落 network", async () => {
+  test("没传 signal：每次尝试都新建缺省 5 秒超时信号，到点落 network 且 timeout 为 true", async () => {
     const calls = stubHangingFetch();
+    const { seen, restore } = shortTimeout(20);
 
-    const result = await webx.get("http://foreman.test/items", { timeout: 20 });
+    try {
+      const result = await webx.get("http://foreman.test/items");
 
-    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
-    expect(calls[0]?.init?.signal?.aborted).toBe(true);
-    expect(result.response).toBeNull();
-    expect(result.error?.status).toBeNull();
-    expect(result.error?.kind).toBe("network");
-    // 超时单独标出来：调用方（评分重试）据此决定要不要重发
-    expect(result.error?.timeout).toBe(true);
+      // GET 缺省重试一次：两次尝试各取一个 5 秒超时信号，不是复用同一个。
+      expect(seen).toStrictEqual([5_000, 5_000]);
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+      expect(calls[0]?.init?.signal).not.toBe(calls[1]?.init?.signal);
+      expect(calls[0]?.init?.signal?.aborted).toBe(true);
+      expect(result.response).toBeNull();
+      expect(result.error?.status).toBeNull();
+      expect(result.error?.kind).toBe("network");
+      // 超时单独标出来：调用方（评分重试）据此决定要不要重发
+      expect(result.error?.timeout).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   test("不是超时的网络错误：error.timeout 不标（重发没意义）", async () => {
@@ -357,22 +374,9 @@ describe("超时：传了就用自己的值中止，不传才是 5 秒", () => {
     expect(result.error?.timeout).toBeUndefined();
   });
 
-  test("get 不传 timeout：缺省 5 秒", async () => {
-    stubFetch(() => jsonResponse({}));
-    const { delays, restore } = captureTimeoutDelays();
-
-    try {
-      await webx.get("http://foreman.test/items");
-    } finally {
-      restore();
-    }
-
-    expect(delays).toStrictEqual([5_000]);
-  });
-
-  test("调用方自带 signal：不挂超时计时器，fetch 拿到的是它那个 signal", async () => {
+  test("调用方自带 signal：fetch 拿到的是它那个 signal，webx 不另挂超时信号", async () => {
     const calls = stubFetch(() => jsonResponse({}));
-    const { delays, restore } = captureTimeoutDelays();
+    const { seen, restore } = shortTimeout(20);
     const own = new AbortController();
 
     try {
@@ -383,57 +387,62 @@ describe("超时：传了就用自己的值中止，不传才是 5 秒", () => {
     }
 
     // 中止由调用方负责：本文件不该再挂一个计时器替它中止。
-    expect(delays).toStrictEqual([]);
+    expect(seen).toStrictEqual([]);
     expect(calls[0]?.init?.signal).toBe(own.signal);
   });
 
-  test("中止理由的文案带毫秒数、名字是 TimeoutError（日志里认得出是哪一次超时）", async () => {
-    const reasons: Error[] = [];
-    globalThis.fetch = ((_input: FetchInput, init?: RequestInit) => {
-      const signal = init?.signal;
-
-      return new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener("abort", () => {
-          reasons.push(signal.reason as Error);
-          reject(new DOMException("The operation was aborted.", "AbortError"));
-        });
-      });
-    }) as typeof realFetch;
-
-    await webx.get("http://foreman.test/items", { timeout: 20 });
-
-    expect(reasons[0]?.message).toBe("请求超过 20ms 未响应");
-    expect(reasons[0]?.name).toBe("TimeoutError");
-  });
-
-  test("请求结束就清掉计时器（不把 5 秒的定时器留在进程里）", async () => {
-    stubFetch(() => jsonResponse({}));
-    const realClearTimeout = globalThis.clearTimeout;
-    let cleared = 0;
-    globalThis.clearTimeout = ((timer?: Parameters<typeof realClearTimeout>[0]) => {
-      cleared += 1;
-      realClearTimeout(timer);
-    }) as typeof realClearTimeout;
-
-    try {
-      await webx.get("http://foreman.test/items");
-    } finally {
-      globalThis.clearTimeout = realClearTimeout;
-    }
-
-    expect(cleared).toBe(1);
-  });
-
-  test("post 传了 timeout：同样按那个毫秒数中止", async () => {
+  test("post 传 AbortSignal.timeout：到点中止、落 network 且 timeout 为 true", async () => {
     const calls = stubHangingFetch();
 
     const result = await webx.post("http://foreman.test/items", {
       body: { name: "n" },
-      timeout: 20,
+      signal: AbortSignal.timeout(20),
     });
 
     expect(calls[0]?.init?.signal?.aborted).toBe(true);
     expect(result.error?.kind).toBe("network");
+    expect(result.error?.timeout).toBe(true);
+  });
+
+  test("AbortSignal.any 组合信号：超时到点标 timeout，外部取消不标", async () => {
+    const timeoutCalls = stubHangingFetch();
+    const timeoutController = new AbortController();
+    const timedOut = await webx.post("http://foreman.test/items", {
+      body: { name: "n" },
+      signal: AbortSignal.any([timeoutController.signal, AbortSignal.timeout(20)]),
+    });
+
+    expect(timeoutCalls[0]?.init?.signal?.aborted).toBe(true);
+    expect(timeoutController.signal.aborted).toBe(false);
+    expect(timedOut.error?.timeout).toBe(true);
+
+    const cancelCalls = stubHangingFetch();
+    const cancelController = new AbortController();
+    const pending = webx.post("http://foreman.test/items", {
+      body: { name: "n" },
+      signal: AbortSignal.any([cancelController.signal, AbortSignal.timeout(20)]),
+    });
+    cancelController.abort(new DOMException("调用被取消", "AbortError"));
+    const cancelled = await pending;
+
+    expect(cancelCalls[0]?.init?.signal?.aborted).toBe(true);
+    expect(cancelled.error?.kind).toBe("network");
+    expect(cancelled.error?.timeout).toBeUndefined();
+  });
+
+  test("调用方 signal 以 TimeoutError 原因中止也标 timeout", async () => {
+    stubHangingFetch();
+    const controller = new AbortController();
+    const pending = webx.post("http://foreman.test/items", {
+      body: { name: "n" },
+      signal: controller.signal,
+    });
+    controller.abort(new DOMException("自定义超时", "TimeoutError"));
+
+    const result = await pending;
+
+    expect(result.error?.kind).toBe("network");
+    expect(result.error?.timeout).toBe(true);
   });
 });
 
@@ -515,34 +524,99 @@ describe("webx.stream", () => {
     globalThis.fetch = ((_input: FetchInput, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => {
-          reject(new DOMException("The operation was aborted.", "AbortError"));
+          reject(init.signal?.reason);
         });
       })) as typeof realFetch;
 
-    const { response, error } = await webx.stream("http://foreman.test/stream", { timeout: 20 });
+    const { response, error } = await webx.stream("http://foreman.test/stream", {
+      signal: AbortSignal.timeout(20),
+    });
 
     expect(response).toBeNull();
     expect(error?.status).toBeNull();
     expect(error?.kind).toBe("network");
+    expect(error?.timeout).toBe(true);
   });
 
-  test("超时只覆盖响应头：body 还没读，计时器已经清掉", async () => {
-    stubFetch(() => new Response("x", { status: 200 }));
-    const realClearTimeout = globalThis.clearTimeout;
-    let cleared = 0;
-    globalThis.clearTimeout = ((timer?: Parameters<typeof realClearTimeout>[0]) => {
-      cleared += 1;
-      realClearTimeout(timer);
-    }) as typeof realClearTimeout;
+  test("stream 缺省 5 秒超时信号：到点后同一条 signal 也会中止读 body", async () => {
+    const real = AbortSignal.timeout;
+    const seen: number[] = [];
+    Object.defineProperty(AbortSignal, "timeout", {
+      value: ((value: number) => {
+        seen.push(value);
+
+        return real.call(AbortSignal, 20);
+      }) as typeof AbortSignal.timeout,
+      configurable: true,
+      writable: true,
+    });
+    let seenSignal: AbortSignal | undefined;
+    globalThis.fetch = ((_input: FetchInput, init?: RequestInit) => {
+      seenSignal = init?.signal ?? undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          seenSignal?.addEventListener("abort", () => controller.error(seenSignal?.reason));
+        },
+      });
+
+      return Promise.resolve(new Response(body, { status: 200 }));
+    }) as typeof realFetch;
 
     try {
-      await webx.stream("http://foreman.test/stream");
+      const { response, error } = await webx.stream("http://foreman.test/stream");
+      expect(error).toBeNull();
+      expect(seen).toStrictEqual([5_000]);
+      expect(seenSignal).toBeInstanceOf(AbortSignal);
+
+      let readError: unknown;
+      try {
+        await readAll(response?.body ?? null);
+      } catch (cause) {
+        readError = cause;
+      }
+
+      expect(seenSignal?.aborted).toBe(true);
+      expect(readError).toBeInstanceOf(DOMException);
+      expect((readError as DOMException).name).toBe("TimeoutError");
     } finally {
-      globalThis.clearTimeout = realClearTimeout;
+      Object.defineProperty(AbortSignal, "timeout", {
+        value: real,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  test("stream 传了 signal：原样交给 fetch，到点后同一条 signal 中止读 body", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    globalThis.fetch = ((_input: FetchInput, init?: RequestInit) => {
+      seenSignal = init?.signal ?? undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          seenSignal?.addEventListener("abort", () => stream.error(seenSignal?.reason));
+        },
+      });
+
+      return Promise.resolve(new Response(body, { status: 200 }));
+    }) as typeof realFetch;
+
+    const { response, error } = await webx.stream("http://foreman.test/stream", {
+      signal: controller.signal,
+    });
+    expect(error).toBeNull();
+    expect(seenSignal).toBe(controller.signal);
+
+    controller.abort(new DOMException("调用被取消", "AbortError"));
+    let readError: unknown;
+    try {
+      await readAll(response?.body ?? null);
+    } catch (cause) {
+      readError = cause;
     }
 
-    // 拿到响应头就收工：读流阶段的取消不归本文件管
-    expect(cleared).toBe(1);
+    expect(readError).toBeInstanceOf(DOMException);
+    expect((readError as DOMException).name).toBe("AbortError");
   });
 
   test("重试缺省与 post 一致：POST 撞 5xx 不重打，把错误交给调用方", async () => {

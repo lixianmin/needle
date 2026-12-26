@@ -7,8 +7,9 @@
  *
  * 传输层是本仓自己写的六条口径，不要在这里加第二套：
  * - `query` 合并进 URL 自带的查询串（同名键以 `query` 为准）；
- * - 超时（缺省 5 秒）用 `AbortSignal` 中止，落 `error` 那半边、`status` 为 `null`、`kind: "network"`、
- *   `timeout: true`；
+ * - 超时：没传 `signal` 时每次尝试用 `AbortSignal.timeout(5 秒)` 兜底；传了 `signal` 就原样交给 `fetch`，
+ *   取消与超时都由调用方负责（可用 `AbortSignal.timeout` / `AbortSignal.any([...])` 组合）。超时中止落
+ *   `error` 那半边、`status` 为 `null`、`kind: "network"`、`timeout: true`；
  * - 重试：GET 缺省 1 次、POST 缺省 0 次（写接口要幂等才允许调大），只对网络错误与
  *   408 / 409 / 425 / 429 / 500 / 502 / 503 / 504 重试；
  * - 请求体：plain object / 数组序列化成 JSON 并补 `content-type`；
@@ -19,8 +20,8 @@
  * 它在本层的成功半边之上再查一次。
  *
  * `stream` 是同一套口径的流式版本：2xx 时把**还没读**的 `body` 交出去，非 2xx 照旧落 `error`
- * （错误体只读成文本预览，不把整份流读进内存）。超时只覆盖「拿到响应头」，之后的读取由调用方
- * 自己的 `signal` 控制。
+ * （错误体只读成文本预览，不把整份流读进内存）。超时由挂在 `fetch` 上的信号决定：缺省 5 秒或
+ * 调用方信号到点后，后续读 `body` 也会被同一条信号中止。
  */
 /** 超时缺省值：5 秒是本仓口径，不按接口逐个配。 */
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -86,8 +87,8 @@ function networkError(method, url, error, timedOut) {
     };
 }
 /**
- * 失败是不是本层超时计时器造成的：计时器用 `abort(DOMException("TimeoutError"))` 叫停，
- * fetch 把中止理由原样抛出来，所以看 `name` 就够了。
+ * 失败是不是超时造成的：`AbortSignal.timeout` 的中止理由是 `DOMException("TimeoutError")`，
+ * 调用方 signal 以同样原因中止也一样；fetch 把中止理由原样抛出来，所以看 `name` 就够了。
  */
 function timedOutOf(error) {
     return error instanceof DOMException && error.name === "TimeoutError";
@@ -107,10 +108,9 @@ function httpError(method, url, response, data) {
  * 发一次请求并按本文件的口径归一：2xx 那一半长什么样由 `onOk` 决定。
  *
  * `get` / `post` 的 `onOk` 把 body 读成 JSON 或文本；`stream` 的 `onOk` 直接把还没读的流交出去，
- * 所以它的超时只覆盖「拿到响应头」——读流阶段的取消由调用方自己的 `signal` 负责。
+ * 挂在 `fetch` 上的同一条信号到点后也会中止后续读 `body`。
  */
 async function run(url, method, params, body, onOk) {
-    const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
     let retriesLeft = retriesOf(method, params.retry);
     let target;
     try {
@@ -126,11 +126,8 @@ async function run(url, method, params, body, onOk) {
         headers.set("content-type", "application/json");
     }
     for (;;) {
-        // 调用方自己给了 signal 就由它负责中止；没给才挂超时计时器。
-        const controller = params.signal === undefined ? new AbortController() : undefined;
-        const timer = controller === undefined
-            ? undefined
-            : setTimeout(() => controller.abort(new DOMException(`请求超过 ${timeoutMs}ms 未响应`, "TimeoutError")), timeoutMs);
+        // 调用方自己给了 signal 就原样交给 fetch；没给才在每次尝试新建一个缺省超时信号。
+        const signal = params.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
         try {
             // 每次尝试都在这里取一次：缺省是全局 `fetch`，调用方传了就用它自己的。
             const doFetch = params.fetch ?? fetch;
@@ -138,9 +135,7 @@ async function run(url, method, params, body, onOk) {
                 method,
                 headers,
                 body: payload,
-                // Stryker disable next-line OptionalChaining: `??` 的左值非空时不求右值；左值真的是 `undefined` 时
-                // `controller` 一定已建出来。两种写法结果相同，只有类型之外的 `signal: null` 才会分叉。
-                signal: params.signal ?? controller?.signal,
+                signal,
             });
             if (!response.ok) {
                 const data = await parseBody(response);
@@ -158,9 +153,6 @@ async function run(url, method, params, body, onOk) {
                 continue;
             }
             return { response: null, error: networkError(method, target, error, timedOutOf(error)) };
-        }
-        finally {
-            clearTimeout(timer);
         }
     }
 }
@@ -193,8 +185,8 @@ export function post(url, params = {}) {
 /**
  * 流式请求：2xx 时把还没读的 `body` 交出去，非 2xx 与网络失败照旧落 `error` 那半边。
  *
- * 超时只管「拿到响应头」；之后的读取归调用方自己的 `signal`。错误体只读成文本预览，
- * 不把整份流读进内存（非 2xx 的正文一般就是一小句错误信息）。
+ * 超时由挂在 `fetch` 上的信号决定：缺省 5 秒或调用方信号到点后，后续读 `body` 也会被同一条
+ * 信号中止。错误体只读成文本预览，不把整份流读进内存（非 2xx 的正文一般就是一小句错误信息）。
  */
 export function stream(url, params = {}) {
     const { body, method = "POST", ...rest } = params;

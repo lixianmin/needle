@@ -263,7 +263,7 @@ export class SystemOneClient {
                         headers: this.headersOf(),
                         body,
                         retry: 0,
-                        timeout: timeoutMs,
+                        signal: AbortSignal.timeout(timeoutMs),
                         fetch: this._fetchImpl,
                     });
                     if (result.error === null) {

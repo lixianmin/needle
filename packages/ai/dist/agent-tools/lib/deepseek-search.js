@@ -74,7 +74,6 @@ export async function searchWeb(fetchImpl, key, query, count, maxChars, cancel) 
         headers: { Authorization: `Bearer ${key}` },
         body: { query, count, need_content: true },
         retry: 0,
-        timeout: FETCH_TIMEOUT_MS,
         fetch: fetchImpl,
         signal,
     });

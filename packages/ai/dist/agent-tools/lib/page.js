@@ -64,7 +64,6 @@ export async function fetchPage(fetchImpl, rawUrl, maxChars, cancel) {
     const result = await webx.stream(start.url, {
         method: "GET",
         retry: 0,
-        timeout: FETCH_TIMEOUT_MS,
         fetch: fetchImpl,
         signal,
     });
