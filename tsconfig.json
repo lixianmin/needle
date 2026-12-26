@@ -28,10 +28,6 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
-    "packages/ai/index.ts",
-    "packages/ai/agent-tools",
-    "packages/ai/providers",
-    "packages/ai/test",
     "test",
     "examples",
     "scripts"

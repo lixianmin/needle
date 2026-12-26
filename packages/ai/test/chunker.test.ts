@@ -7,7 +7,7 @@ import {
   MAX_CHUNK_CHARS,
   MIN_CHUNK_CHARS,
   overlapCharsOf,
-} from "../agent-tools/sag/chunker.js";
+} from "../src/agent-tools/sag/chunker.js";
 
 /** 长段：同一句重复 n 遍，句子长度 23 字（远小于 400 的下限片长）。 */
 function longText(repeat: number): string {

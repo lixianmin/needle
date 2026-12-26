@@ -5,8 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { webFetchTool } from "../agent-tools/index.js";
-import { MAX_MAX_CHARS } from "../agent-tools/lib/limits.js";
+import { webFetchTool } from "../src/agent-tools/index.js";
+import { MAX_MAX_CHARS } from "../src/agent-tools/lib/limits.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 describe("web_fetch", () => {

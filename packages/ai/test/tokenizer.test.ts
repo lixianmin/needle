@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Tokenizer } from "../agent-tools/sag/tokenizer.js";
+import { Tokenizer } from "../src/agent-tools/sag/tokenizer.js";
 
 describe("Tokenizer", () => {
   test("中文按词切，不产跨词二元组", () => {

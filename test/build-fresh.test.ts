@@ -42,29 +42,14 @@ function newestMtime(dir: string, skip?: (name: string) => boolean): number {
   return newest;
 }
 
-/** 源码文件列表（相对包根）：常规包在 src/ 下，无 src 层的包（如 ai）在包根下。 */
+/** 源码文件列表（相对包根）：所有包都在 `src/` 下。 */
 function sourceFiles(pkgRoot: string): string[] {
-  const srcDir = join(pkgRoot, "src");
-  if (statSync(srcDir, { throwIfNoEntry: false })?.isDirectory() === true) {
-    return walk(srcDir).map((file) => relative(pkgRoot, file));
-  }
-
-  return walk(pkgRoot)
-    .map((file) => relative(pkgRoot, file))
-    .filter((file) => !/^(dist|test|node_modules)\//.test(file));
+  return walk(join(pkgRoot, "src")).map((file) => relative(pkgRoot, file));
 }
 
-/** 源码最新 mtime：无 src 层的包在包根下找，跳过 dist / test / node_modules。 */
+/** 源码最新 mtime。 */
 function sourceMtime(pkgRoot: string): number {
-  const srcDir = join(pkgRoot, "src");
-  if (statSync(srcDir, { throwIfNoEntry: false })?.isDirectory() === true) {
-    return newestMtime(srcDir);
-  }
-
-  return newestMtime(
-    pkgRoot,
-    (file) => /^(dist|test|node_modules)\//.test(relative(pkgRoot, file)),
-  );
+  return newestMtime(join(pkgRoot, "src"));
 }
 
 /** dist 里所有 `.d.ts.map` 声明的源文件（相对包根）。 */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { OPENCODE_MODEL, OPENCODE_SYSTEMONE_PATH, OpenCodeClient } from "../providers/opencode.js";
-import { SiliconflowClient } from "../providers/siliconflow.js";
+import { OPENCODE_MODEL, OPENCODE_SYSTEMONE_PATH, OpenCodeClient } from "../src/providers/opencode.js";
+import { SiliconflowClient } from "../src/providers/siliconflow.js";
 
 type Seen = { url: string; headers: Headers; body: { model?: string } };
 

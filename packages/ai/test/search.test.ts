@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { SiliconflowClient } from "../providers/index.js";
-import { EvidenceJudge, type Judge } from "../agent-tools/sag/judge.js";
-import { AgenticSearch, interleave, mergeBest, rank } from "../agent-tools/sag/search.js";
-import { FtsStore, type IndexProgress } from "../agent-tools/sag/store.js";
-import type { Candidate, DocumentInput } from "../agent-tools/sag/types.js";
+import { SiliconflowClient } from "../src/providers/index.js";
+import { EvidenceJudge, type Judge } from "../src/agent-tools/sag/judge.js";
+import { AgenticSearch, interleave, mergeBest, rank } from "../src/agent-tools/sag/search.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import type { Candidate, DocumentInput } from "../src/agent-tools/sag/types.js";
 
 /** 测试自造的进度行：写批用例不关心进度，只为 `writeBatch` 收一个。 */
 const PROGRESS: IndexProgress = {

@@ -18,7 +18,7 @@ import {
   type SagSearch,
   type SagSearchHit,
   type SagSearchResult,
-} from "../agent-tools/sag-search.js";
+} from "../src/agent-tools/sag-search.js";
 import { runnerOf } from "./test-doubles.js";
 
 const TRACE = { scorer: "systemone", degraded: false, rounds: [], durationMs: 12 };

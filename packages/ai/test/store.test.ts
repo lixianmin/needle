@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 
-import { FtsStore, type IndexProgress } from "../agent-tools/sag/store.js";
-import type { DocumentInput } from "../agent-tools/sag/types.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import type { DocumentInput } from "../src/agent-tools/sag/types.js";
 
 /** 测试自造的进度行：写批用例不关心进度，只为 `writeBatch` 收一个。 */
 const PROGRESS: IndexProgress = {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { createRegistry } from "@earendil-works/pi-durable";
 
-import { envDeps, registerWebTools } from "../index.js";
+import { envDeps, registerWebTools } from "../src/index.js";
 import { depsOf } from "./test-doubles.js";
 
 /** 包根：test/ 的上一级就是 packages/ai。 */

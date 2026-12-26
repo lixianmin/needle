@@ -3,12 +3,10 @@
   "compilerOptions": {
     "noEmit": false,
     "outDir": "dist",
-    "rootDir": ".",
+    "rootDir": "src",
     "declarationMap": true
   },
   "include": [
-    "index.ts",
-    "agent-tools",
-    "providers"
+    "src"
   ]
 }
