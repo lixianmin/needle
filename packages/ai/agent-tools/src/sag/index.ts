@@ -1,5 +1,5 @@
 /**
- * `src/sag` 对外入口：存储、分词、扩展、评判、两轮检索、通用 retrieve 与 providers。
+ * `src/sag` 对外入口：存储、分词、扩展、评判、两轮检索与通用 retrieve。
  *
  * 本目录不依赖 pi-durable / pi-schema，工具壳与内核分开。
  */
@@ -31,7 +31,7 @@ export {
   type SystemOneQuestions,
   type SystemOneRequestOptions,
   systemOneClientKindOf,
-} from "./providers/index.js";
+} from "@needle/ai-providers";
 export {
   chunkOf,
   type ChunkOfInput,

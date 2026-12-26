@@ -1,5 +1,5 @@
 import type { Judge } from "./judge.js";
-import type { SystemOneClientKind } from "./providers/system-one.js";
+import type { SystemOneClientKind } from "@needle/ai-providers";
 import { type RewriteLlm } from "./rewrite.js";
 import type { FtsStore } from "./store.js";
 import { type RetrievalTrace } from "./trace.js";

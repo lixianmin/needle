@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CRITERION, EvidenceJudge, SCORE_NOTE } from "../src/sag/judge.js";
-import { SiliconflowClient, type SystemOneQuestion } from "../src/sag/providers/siliconflow.js";
+import { SiliconflowClient, type SystemOneQuestion } from "@needle/ai-providers";
 import type { Candidate } from "../src/sag/types.js";
 
 type RequestBody = { state: string; questions: Record<string, SystemOneQuestion> };

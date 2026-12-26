@@ -1,7 +1,7 @@
 /**
  * `web_search` 工具层的单测：参数夹取、缺 key 早退、错误文案与日志字段。
  *
- * 判定层（URL 校验 / 重定向 / 大小上限）由 `lib/fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
+ * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
 import { describe, expect, test } from "bun:test";
 

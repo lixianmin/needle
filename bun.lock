@@ -7,6 +7,7 @@
       "devDependencies": {
         "@earendil-works/pi-schema": "^1.10.0",
         "@needle/agent-tools": "workspace:*",
+        "@needle/ai-providers": "workspace:*",
         "@needle/got": "workspace:*",
         "@needle/honox": "workspace:*",
         "@needle/logo": "workspace:*",
@@ -27,10 +28,18 @@
       "dependencies": {
         "@earendil-works/pi-durable": "1.10.0",
         "@earendil-works/pi-schema": "^1.10.0",
+        "@needle/ai-providers": "workspace:*",
         "@needle/logo": "workspace:*",
         "html-to-text": "^10.0.1",
         "jieba-wasm": "^2.4.0",
         "p-timeout": "^8.1.0",
+      },
+    },
+    "packages/ai/providers": {
+      "name": "@needle/ai-providers",
+      "version": "0.3.123",
+      "dependencies": {
+        "@needle/logo": "workspace:*",
       },
     },
     "packages/got": {
@@ -326,6 +335,8 @@
     "@mongodb-js/saslprep": ["@mongodb-js/saslprep@1.6.1", "", { "dependencies": { "sparse-bitfield": "^3.0.3" } }, "sha512-D4CQtk9IwjCLAvCf1xvHEod3960q8XMUzfmdRU9qjUNlHnesGuTOvJcOTaPm9koZ1caUKA2aTbszZiAkcmSgmg=="],
 
     "@needle/agent-tools": ["@needle/agent-tools@workspace:packages/ai/agent-tools"],
+
+    "@needle/ai-providers": ["@needle/ai-providers@workspace:packages/ai/providers"],
 
     "@needle/got": ["@needle/got@workspace:packages/got"],
 

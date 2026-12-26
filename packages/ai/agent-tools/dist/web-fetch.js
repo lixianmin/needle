@@ -1,18 +1,19 @@
 /**
- * `web_fetch` 工具：判定层在 `lib/fetch.ts`，本文件只做参数夹取、日志与回执转发。
+ * `web_fetch` 工具：判定层在 `lib/page.ts`，本文件只做参数夹取、日志与回执转发。
  */
 import { defineTool } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { logo } from "@needle/logo";
 import { envDeps } from "./deps.js";
-import { clampMaxChars, fetchPage, redactUrl } from "./lib/fetch.js";
+import { clampMaxChars, fetchPage } from "./lib/page.js";
+import { redactUrl } from "./lib/url.js";
 import { WEB_FETCH_TOOL_NAME } from "./names.js";
 export { WEB_FETCH_TOOL_NAME };
 const FETCH_PARAMS = obj({
     url: str({ description: "要抓取的 http/https 地址" }),
     maxChars: opt(int({ description: "正文保留字符数（默认 20000，上限 100000）" })),
 }, { open: true });
-/** 抓一次，不抛也不打日志：参数夹取与判定都在 `lib/fetch.ts`，日志留给 {@link webFetchTool}。 */
+/** 抓一次，不抛也不打日志：参数夹取与判定都在 `lib/page.ts`，日志留给 {@link webFetchTool}。 */
 export async function fetchOf(deps, params, signal) {
     return await fetchPage(deps.fetchImpl, params.url, clampMaxChars(params.maxChars), signal);
 }

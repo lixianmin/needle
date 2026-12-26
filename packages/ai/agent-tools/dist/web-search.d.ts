@@ -1,10 +1,11 @@
 /**
- * `web_search` 工具：判定层在 `lib/fetch.ts`，本文件只做 key 检查、参数夹取与日志。
+ * `web_search` 工具：判定层在 `lib/deepseek-search.ts`，本文件只做 key 检查、参数夹取与日志。
  */
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { type Static } from "@earendil-works/pi-schema";
 import { type WebToolDeps } from "./deps.js";
-import { MISSING_KEY_REASON, type SearchResult } from "./lib/fetch.js";
+import { type SearchResult } from "./lib/deepseek-search.js";
+import { MISSING_KEY_REASON } from "./lib/limits.js";
 import { WEB_SEARCH_TOOL_NAME } from "./names.js";
 /** 工具名常量在这里也转出一份；`index.ts` 实际取 `names.ts`。 */
 export { WEB_SEARCH_TOOL_NAME };

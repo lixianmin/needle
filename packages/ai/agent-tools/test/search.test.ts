@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SiliconflowClient } from "../src/sag/providers/siliconflow.js";
+import { SiliconflowClient } from "@needle/ai-providers";
 import { EvidenceJudge, type Judge } from "../src/sag/judge.js";
 import { AgenticSearch, interleave, mergeBest, rank } from "../src/sag/search.js";
 import { FtsStore, type IndexProgress } from "../src/sag/store.js";
