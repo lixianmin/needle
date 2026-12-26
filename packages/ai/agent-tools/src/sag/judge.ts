@@ -6,7 +6,7 @@ import type {
   SystemOneClient,
   SystemOneQuestion,
   SystemOneRequestOptions,
-} from "./providers/system-one.js";
+} from "@needle/ai-providers";
 import type { Candidate } from "./types.js";
 
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */

@@ -1,7 +1,7 @@
 /**
  * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
  */
-import type { SystemOneClient, SystemOneRequestOptions } from "./providers/system-one.js";
+import type { SystemOneClient, SystemOneRequestOptions } from "@needle/ai-providers";
 import type { Candidate } from "./types.js";
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export declare const CRITERION: string;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { SearchUnavailableError } from "../src/sag/errors.js";
 import { EvidenceJudge, type Judge, type JudgeResult } from "../src/sag/judge.js";
-import { SiliconflowClient } from "../src/sag/providers/siliconflow.js";
+import { SiliconflowClient } from "@needle/ai-providers";
 import { retrieve, retrieveShallow2 } from "../src/sag/retrieve.js";
 import { FtsStore, type IndexProgress } from "../src/sag/store.js";
 import { SearchTrace } from "../src/sag/search-trace.js";

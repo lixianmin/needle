@@ -7,7 +7,7 @@ import { logo } from "@needle/logo";
 
 import { SearchUnavailableError } from "./errors.js";
 import type { Judge, JudgeResult } from "./judge.js";
-import type { SystemOneClientKind } from "./providers/system-one.js";
+import type { SystemOneClientKind } from "@needle/ai-providers";
 import {
   REWRITE_EVIDENCE_LIMIT,
   REWRITE_PROMPT_VERSION,

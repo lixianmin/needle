@@ -1,7 +1,7 @@
 /**
  * SAG 检索内核的 trace → 通用对外形状：不依赖 teacher 的 chat trace 或业务配置。
  */
-import type { SystemOneClientKind } from "./providers/system-one.js";
+import type { SystemOneClientKind } from "@needle/ai-providers";
 import type { SearchTrace } from "./search-trace.js";
 import type { Candidate, HopTrace } from "./types.js";
 

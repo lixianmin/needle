@@ -1,4 +1,4 @@
-import type { SystemOneRequestOptions } from "./providers/system-one.js";
+import type { SystemOneRequestOptions } from "@needle/ai-providers";
 import { Expander } from "./expander.js";
 import type { Judge, JudgeResult } from "./judge.js";
 import { compareIds, interleave, mergeBest, mergeById, rank } from "./search-merge.js";

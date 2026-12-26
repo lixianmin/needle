@@ -38,9 +38,13 @@ describe("版本号只有根一个来源", () => {
     const lock = readFileSync(join(ROOT, "bun.lock"), "utf8");
     const root = version("package.json");
     for (const dir of PACKAGES) {
-      const name = dir.slice(dir.lastIndexOf("/") + 1);
+      const name = (
+        JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name: string }
+      ).name;
       // bun.lock 每项是 { "name": "...", "version": "..." }，格式带尾随逗号，正则取这一段。
-      const match = new RegExp(`"name": "@needle/${name}",\\s*\\n\\s*"version": "([^"]+)"`).exec(lock);
+      const match = new RegExp(
+        `"name": "${name}",\\s*\\n\\s*"version": "([^"]+)"`,
+      ).exec(lock);
       expect(match?.[1]).toBe(root);
     }
   });

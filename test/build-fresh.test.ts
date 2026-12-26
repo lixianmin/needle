@@ -9,6 +9,7 @@ const TOLERANCE_MS = 2_000;
 const PACKAGES = [
   ["packages/got", "bun run build:got"],
   ["packages/logo", "bun run build:logo"],
+  ["packages/ai/providers", "bun run build:ai-providers"],
   ["packages/ai/agent-tools", "bun run build:agent-tools"],
   ["packages/shell", "bun run build:shell"],
   ["packages/honox", "bun run build:honox"],

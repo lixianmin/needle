@@ -1,21 +1,22 @@
 {
   "name": "needle",
-  "version": "0.3.123",
+  "version": "0.3.124",
   "private": true,
   "type": "module",
   "workspaces": [
     "packages/*",
-    "packages/ai/agent-tools"
+    "packages/ai/*"
   ],
   "scripts": {
     "build:got": "tsc -p packages/got/tsconfig.build.json",
     "build:logo": "tsc -p packages/logo/tsconfig.build.json",
+    "build:ai-providers": "tsc -p packages/ai/providers/tsconfig.build.json",
     "build:agent-tools": "tsc -p packages/ai/agent-tools/tsconfig.build.json",
     "build:ui": "bun scripts/build-ui.mjs",
     "build:shell": "tsc -p packages/shell/tsconfig.build.json",
     "build:honox": "tsc -p packages/honox/tsconfig.build.json",
     "build:mutate": "tsc -p packages/mutate/tsconfig.build.json && chmod +x packages/mutate/dist/bin.js",
-    "build": "rm -rf packages/*/dist packages/*/*/dist && bun run build:got && bun run build:logo && bun run build:agent-tools && bun run build:ui && bun run build:shell && bun run build:honox && bun run build:mutate",
+    "build": "rm -rf packages/*/dist packages/*/*/dist && bun run build:got && bun run build:logo && bun run build:ai-providers && bun run build:agent-tools && bun run build:ui && bun run build:shell && bun run build:honox && bun run build:mutate",
     "shell:demo": "bun run build:logo && bun examples/shell-demo.ts",
     "test": "bun test --smol",
     "gates": "bun install && bun run example:install && bun run build && bunx tsc --noEmit && bun test --smol && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@needle/agent-tools": "workspace:*",
+    "@needle/ai-providers": "workspace:*",
     "@needle/got": "workspace:*",
     "@needle/honox": "workspace:*",
     "@needle/logo": "workspace:*",

@@ -1,12 +1,12 @@
 /**
  * `web_fetch` 工具层的单测：参数夹取、协议白名单、成功日志字段与失败脱敏。
  *
- * 判定层（URL 校验 / 重定向 / 大小上限）由 `lib/fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
+ * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
 import { describe, expect, test } from "bun:test";
 
 import { webFetchTool } from "../src/index.js";
-import { MAX_MAX_CHARS } from "../src/lib/fetch.js";
+import { MAX_MAX_CHARS } from "../src/lib/limits.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 describe("web_fetch", () => {

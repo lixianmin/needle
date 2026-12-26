@@ -1,0 +1,20 @@
+{
+  "name": "@needle/ai-providers",
+  "version": "0.3.124",
+  "description": "Needle 的 System One 协议客户端：SiliconFlow / OpenCode providers 与外置日志",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@needle/logo": "workspace:*"
+  }
+}

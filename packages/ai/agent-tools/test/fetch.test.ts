@@ -2,32 +2,28 @@ import { describe, expect, test } from "bun:test";
 
 import {
   clampCount,
-  clampMaxChars,
-  contentKind,
+  deepseekKey,
+  searchRequest,
+  searchWeb,
+  shapeSearch,
+} from "../src/lib/deepseek-search.js";
+import { contentKind, htmlToText, shapeFetch } from "../src/lib/html.js";
+import type { FetchImpl } from "../src/lib/http.js";
+import {
   DEEPSEEK_KEY_ENV,
   DEEPSEEK_SEARCH_URL,
-  deepseekKey,
   DEFAULT_MAX_CHARS,
   DEFAULT_SEARCH_COUNT,
   FETCH_TIMEOUT_MS,
-  type FetchImpl,
-  fetchPage,
-  htmlToText,
   MAX_MAX_CHARS,
   MAX_REDIRECTS,
   MAX_RESPONSE_BYTES,
   MAX_SEARCH_COUNT,
   MISSING_KEY_REASON,
-  nextHop,
-  redactUrl,
-  searchRequest,
-  searchWeb,
-  shapeFetch,
-  shapeSearch,
-  sourceMark,
-  truncate,
-  urlCheck,
-} from "../src/lib/fetch.js";
+} from "../src/lib/limits.js";
+import { clampMaxChars, fetchPage } from "../src/lib/page.js";
+import { truncate } from "../src/lib/text.js";
+import { nextHop, redactUrl, sourceMark, urlCheck } from "../src/lib/url.js";
 
 /** 一次假 fetch 的调用记录：断言「跳了几次、有没有去取内网地址」。 */
 interface FetchCall {

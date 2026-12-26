@@ -6,7 +6,13 @@
 import { type Registry } from "@earendil-works/pi-durable";
 import { type WebToolDeps } from "./deps.js";
 export { envDeps, type WebToolDeps } from "./deps.js";
-export { clampCount, clampMaxChars, contentKind, deepseekKey, DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, DEFAULT_SEARCH_COUNT, FETCH_TIMEOUT_MS, MAX_MAX_CHARS, MAX_REDIRECTS, MAX_RESPONSE_BYTES, MAX_SEARCH_COUNT, nextHop, redactUrl, searchRequest, searchWeb, shapeFetch, shapeSearch, sourceMark, truncate, urlCheck, type ContentKind, type FetchImpl, type FetchReceipt, type SearchReceipt, type SearchRequest, type SearchResult, } from "./lib/fetch.js";
+export { clampCount, deepseekKey, searchRequest, searchWeb, shapeSearch, type SearchReceipt, type SearchRequest, type SearchResult, } from "./lib/deepseek-search.js";
+export { contentKind, shapeFetch, type ContentKind } from "./lib/html.js";
+export { type FetchImpl, type FetchReceipt } from "./lib/http.js";
+export { DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, DEFAULT_SEARCH_COUNT, FETCH_TIMEOUT_MS, MAX_MAX_CHARS, MAX_REDIRECTS, MAX_RESPONSE_BYTES, MAX_SEARCH_COUNT, } from "./lib/limits.js";
+export { clampMaxChars } from "./lib/page.js";
+export { truncate } from "./lib/text.js";
+export { nextHop, redactUrl, sourceMark, urlCheck } from "./lib/url.js";
 export { BUDGET_TEXT, createSagSearch, createSagSearchTool, type CreateSagSearchOptions, type CreateSagSearchToolOptions, createSagTool, hitText, MAX_EVIDENCE_CHARS, MAX_QUERIES, MAX_QUERY_CHARS, pageOf, queryLabelOf, runSagSearch, SAG_DEADLINE_MS, SearchUnavailableError, type SagFailure, type SagHit, type SagInnerTiming, type SagOutcome, type SagRounds, type SagSearch, type SagSearchHit, type SagSearchResult, type SagToolOptions, searchSag, type SearchSagOptions, } from "./sag-search.js";
 export { SAG_TOOL_NAME, WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "./names.js";
 export { fetchOf, type FetchOutcome, webFetchTool } from "./web-fetch.js";
