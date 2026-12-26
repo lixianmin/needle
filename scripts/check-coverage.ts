@@ -1,4 +1,7 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { relative } from "node:path";
+
+import { workspacePackageDirs } from "./workspaces.js";
 
 /**
  * 校验每个包的 `src` 行覆盖率 ≥ 90%（AGENTS.md §11.1）。
@@ -19,8 +22,11 @@ interface Totals {
 
 /** 每个声明了 src 的包都必须出现在报告里，没被测到 = 0%，不能静默跳过。 */
 function packageNames(): string[] {
-  return readdirSync("packages")
-    .filter((name) => statSync(`packages/${name}/src`, { throwIfNoEntry: false })?.isDirectory() === true)
+  return workspacePackageDirs()
+    .filter(
+      (dir) => statSync(`${dir}/src`, { throwIfNoEntry: false })?.isDirectory() === true,
+    )
+    .map((dir) => relative(process.cwd(), dir).replaceAll("\\", "/").replace(/^packages\//, ""))
     .sort();
 }
 
@@ -35,7 +41,7 @@ function readTotals(): Map<string, Totals> {
       continue;
     }
 
-    const name = /(?:^|\/)packages\/([^/]+)\/src\//.exec(file)?.[1];
+    const name = /(?:^|\/)packages\/(.+?)\/src\//.exec(file)?.[1];
     if (name === undefined) {
       continue;
     }

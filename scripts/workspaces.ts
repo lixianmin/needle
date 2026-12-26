@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -17,7 +17,7 @@ export function workspacePackageDirs(root: string = process.cwd()): string[] {
     if (pattern.endsWith("/*")) {
       const base = join(root, pattern.slice(0, -2));
       for (const entry of readdirSync(base, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
+        if (entry.isDirectory() && existsSync(join(base, entry.name, "package.json"))) {
           dirs.push(join(base, entry.name));
         }
       }

@@ -25,4 +25,4 @@ if [ -d examples/honox-app/app/beans ]; then
   # 无论是否还有 bean 都要 stage：删掉最后一个 bean 时也要把删除带走。
   git add examples/honox-app/app/beans
 fi
-git add bun.lock packages/*/package.json packages/*/dist packages/shell/src/ui/script.generated.ts
+git add bun.lock packages/*/package.json packages/*/*/package.json packages/*/dist packages/*/*/dist packages/shell/src/ui/script.generated.ts

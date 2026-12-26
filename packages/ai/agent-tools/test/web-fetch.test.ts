@@ -1,0 +1,93 @@
+/**
+ * `web_fetch` 工具层的单测：参数夹取、协议白名单、成功日志字段与失败脱敏。
+ *
+ * 判定层（URL 校验 / 重定向 / 大小上限）由 `lib/fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
+ */
+import { describe, expect, test } from "bun:test";
+
+import { webFetchTool } from "../src/index.js";
+import { MAX_MAX_CHARS } from "../src/lib/fetch.js";
+import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
+
+describe("web_fetch", () => {
+  test("参数 schema：url 必填、maxChars 可选整数，且保持开放", () => {
+    const tool = webFetchTool(depsOf(() => new Response("x")).deps);
+    const params = tool.parameters as {
+      readonly required?: string[];
+      readonly properties?: Record<string, { readonly type?: string }>;
+    };
+
+    expect(params.required).toStrictEqual(["url"]);
+    expect(params.properties?.url).toMatchObject({ type: "string" });
+    expect(params.properties?.maxChars).toMatchObject({ type: "integer" });
+    expect(Object.hasOwn(params, "additionalProperties")).toBe(false);
+  });
+
+  test("maxChars 夹取：0 → 1，超过上限 → 100000", async () => {
+    const body = "字".repeat(MAX_MAX_CHARS + 1);
+    const { deps } = depsOf(
+      () => new Response(body, { headers: { "content-type": "text/plain" } }),
+    );
+    const fetcher = runnerOf(webFetchTool(deps));
+
+    const tiny = await fetcher.execute({ url: "https://example.com/", maxChars: 0 });
+    expect(textOf(tiny).endsWith("\n\n字\n…（已截断，原文 100001 字符）")).toBe(true);
+
+    const capped = await fetcher.execute({
+      url: "https://example.com/",
+      maxChars: MAX_MAX_CHARS + 1,
+    });
+    // 入参是 100001，实际按上限 100000 截断。
+    expect(textOf(capped)).toContain(
+      `\n\n${"字".repeat(MAX_MAX_CHARS)}\n…（已截断，原文 100001 字符）`,
+    );
+  });
+
+  test("只放 http/https：file 直接报原因，不发请求", async () => {
+    const { deps, calls } = depsOf(() => new Response("x"));
+    const message = await rejectionOf(() =>
+      runnerOf(webFetchTool(deps)).execute({ url: "file:///etc/passwd" }),
+    );
+
+    expect(message).toBe("只允许 http/https，拒绝 file:");
+    expect(calls).toStrictEqual([]);
+  });
+
+  test("成功日志带 { tool, url, status, bytes, durationMs }，不记正文", async () => {
+    const page = "<p>正文</p>";
+    const { deps } = depsOf(() => new Response(page, { headers: { "content-type": "text/html" } }));
+    let resultText = "";
+    const logs = await logsOf(async () => {
+      const result = await runnerOf(webFetchTool(deps)).execute({
+        url: "https://example.com/",
+      });
+      resultText = textOf(result);
+    });
+
+    const record = logs.find((entry) => entry.level === "info" && entry.tool === "web_fetch");
+    expect(record).toBeDefined();
+    expect(record?.url).toBe("https://example.com/");
+    expect(record?.status).toBe(200);
+    expect(record?.bytes).toBe(new TextEncoder().encode(page).length);
+    expect(typeof record?.durationMs).toBe("number");
+    expect(record?.text).toBeUndefined();
+    expect(resultText).toContain("最终 URL：https://example.com/");
+  });
+
+  test("失败日志脱敏：入参的 userinfo 不回显", async () => {
+    const { deps } = depsOf(() => new Response("x"));
+    let message = "";
+    const logs = await logsOf(async () => {
+      message = await rejectionOf(() =>
+        runnerOf(webFetchTool(deps)).execute({
+          url: "https://alice:s3cr3t@example.com/",
+        }),
+      );
+    });
+
+    expect(message).toContain("拒绝带凭据的 URL");
+    const record = logs.find((entry) => entry.level === "warn" && entry.tool === "web_fetch");
+    expect(record?.url).toBe("https://example.com/");
+    expect(JSON.stringify(logs)).not.toContain("s3cr3t");
+  });
+});
