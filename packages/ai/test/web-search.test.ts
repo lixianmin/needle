@@ -107,7 +107,9 @@ describe("web_search", () => {
       message = await rejectionOf(() => runnerOf(webSearchTool(deps)).execute({ query: "q" }));
     });
 
-    expect(message).toBe("DeepSeek 搜索返回 HTTP 401：Invalid API KEY");
+    expect(message).toBe(
+      '[POST] "https://api.deepseek.com/v1/tools/search": 401 {"error":{"message":"Invalid API KEY"}}',
+    );
     expect(JSON.stringify(logs)).not.toContain("sk-test");
   });
 

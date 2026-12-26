@@ -1,5 +1,5 @@
-import { readBodyCapped, requestOnce } from "./http.js";
-import { DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_SEARCH_COUNT, MAX_SEARCH_COUNT, } from "./limits.js";
+import { webx } from "@needle/got";
+import { DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_SEARCH_COUNT, FETCH_TIMEOUT_MS, MAX_SEARCH_COUNT, } from "./limits.js";
 import { fail } from "./result.js";
 import { truncate } from "./text.js";
 export function clampCount(raw) {
@@ -10,26 +10,11 @@ export function clampCount(raw) {
 export function deepseekKey(env) {
     return (env[DEEPSEEK_KEY_ENV] ?? "").trim();
 }
-/** DeepSeek 搜索接口的请求：POST JSON，带 Bearer key 与 need_content。 */
-export function searchRequest(key, query, count) {
-    return {
-        url: DEEPSEEK_SEARCH_URL,
-        init: {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-            body: JSON.stringify({ query, count, need_content: true }),
-        },
-    };
-}
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function oneLine(value) {
     return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-}
-function errorMessage(payload) {
-    const message = isRecord(payload) && isRecord(payload.error) ? oneLine(payload.error.message) : "";
-    return message === "" ? "（无说明）" : message;
 }
 function entryBody(item) {
     return [item.summary, item.snippet, item.content].map(oneLine).find((text) => text !== "") ?? "";
@@ -82,27 +67,29 @@ export function shapeSearch(payload, maxChars) {
         : { ok: true, text: truncate(parsed.entries.map(renderEntry).join("\n"), maxChars), results };
 }
 export async function searchWeb(fetchImpl, key, query, count, maxChars, cancel) {
-    // 读失败就放手：不 cancel 的话重试期间旧响应的 reader 一直占着这条流。
-    const request = searchRequest(key, query, count);
-    const fetched = await requestOnce(fetchImpl, request.url, request.init, cancel);
-    if (!fetched.ok) {
-        return fetched;
+    // webx 在收到 signal 时不再挂自己的超时计时器：这里先合并取消与 15s 超时，两个都保留。
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+    const result = await webx.post(DEEPSEEK_SEARCH_URL, {
+        headers: { Authorization: `Bearer ${key}` },
+        body: { query, count, need_content: true },
+        retry: 0,
+        timeout: FETCH_TIMEOUT_MS,
+        fetch: fetchImpl,
+        signal,
+    });
+    if (result.error !== null) {
+        return fail(result.error.message);
     }
-    const capped = await readBodyCapped(fetched.response);
-    if (!capped.ok) {
-        return capped;
+    const { data } = result.response;
+    // webx 解析失败会退回原文字符串；沿用「返回的不是 JSON」这一句，不让它混成形状错误。
+    if (typeof data === "string") {
+        try {
+            JSON.parse(data);
+        }
+        catch {
+            return fail("DeepSeek 返回的不是 JSON");
+        }
     }
-    let payload;
-    try {
-        payload = JSON.parse(new TextDecoder().decode(capped.bytes));
-    }
-    catch {
-        return fetched.response.ok
-            ? fail("DeepSeek 返回的不是 JSON")
-            : fail(`DeepSeek 搜索返回 HTTP ${String(fetched.response.status)}（响应不是 JSON）`);
-    }
-    if (!fetched.response.ok) {
-        return fail(`DeepSeek 搜索返回 HTTP ${String(fetched.response.status)}：${errorMessage(payload)}`);
-    }
-    return shapeSearch(payload, maxChars);
+    return shapeSearch(data, maxChars);
 }

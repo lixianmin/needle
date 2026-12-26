@@ -1,6 +1,5 @@
-export const MAX_REDIRECTS = 5;
 export const FETCH_TIMEOUT_MS = 15_000;
-export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_MAX_CHARS = 20_000;
 export const MAX_MAX_CHARS = 100_000;
 export const DEFAULT_SEARCH_COUNT = 5;

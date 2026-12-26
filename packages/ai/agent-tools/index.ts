@@ -13,15 +13,13 @@ export { envDeps, type WebToolDeps } from "./deps.js";
 export {
   clampCount,
   deepseekKey,
-  searchRequest,
   searchWeb,
   shapeSearch,
   type SearchReceipt,
-  type SearchRequest,
   type SearchResult,
 } from "./lib/deepseek-search.js";
 export { contentKind, shapeFetch, type ContentKind } from "./lib/html.js";
-export { type FetchImpl, type FetchReceipt } from "./lib/http.js";
+export { clampMaxChars, type FetchImpl, type FetchReceipt } from "./lib/page.js";
 export {
   DEEPSEEK_KEY_ENV,
   DEEPSEEK_SEARCH_URL,
@@ -29,13 +27,11 @@ export {
   DEFAULT_SEARCH_COUNT,
   FETCH_TIMEOUT_MS,
   MAX_MAX_CHARS,
-  MAX_REDIRECTS,
   MAX_RESPONSE_BYTES,
   MAX_SEARCH_COUNT,
 } from "./lib/limits.js";
-export { clampMaxChars } from "./lib/page.js";
 export { truncate } from "./lib/text.js";
-export { nextHop, redactUrl, sourceMark, urlCheck } from "./lib/url.js";
+export { redactUrl, sourceMark, urlCheck } from "./lib/url.js";
 export {
   BUDGET_TEXT,
   createSagSearch,

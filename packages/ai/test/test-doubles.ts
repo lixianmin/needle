@@ -31,7 +31,12 @@ export function depsOf(
       const call = { url, init };
       calls.push(call);
 
-      return await handler(call);
+      const response = await handler(call);
+      if (response.url === "") {
+        Object.defineProperty(response, "url", { value: url });
+      }
+
+      return response;
     },
   };
 

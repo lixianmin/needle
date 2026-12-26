@@ -4,9 +4,9 @@
  * 负责端点数组、按 token 预算与条数上限分批、同端点可重试失败退避重试、换下一个端点、解析 `answers.<key>`。
  * key 只从构造参数传：不读环境变量、不进配置、不落日志。
  */
+import { webx } from "@needle/got";
 import { logo } from "@needle/logo";
 import { LlmLogStore } from "./llm-log.js";
-import { postJson } from "./http.js";
 /** 缺省模型。 */
 export const DEFAULT_MODEL = "Kev-4b";
 /** 缺省上下文预算：32000。 */
@@ -259,7 +259,7 @@ export class SystemOneClient {
                     const startedAt = Date.now();
                     newAttempts += 1;
                     options?.onAttempt?.();
-                    const result = await postJson(this.requestUrlOf(endpoint), {
+                    const result = await webx.post(this.requestUrlOf(endpoint), {
                         headers: this.headersOf(),
                         body,
                         retry: 0,

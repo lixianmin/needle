@@ -7,6 +7,7 @@ export type FetchShape = {
     readonly body: string;
     readonly maxChars: number;
     readonly sourceMark: string;
+    readonly capped?: boolean;
 };
 export declare function contentKind(contentType: string): ContentKind;
 /** 用 html-to-text 把 HTML 转成可读正文：去注释 / script / style、解实体、按块分段。 */

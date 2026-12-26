@@ -23,10 +23,11 @@
     },
     "packages/ai": {
       "name": "@needle/ai",
-      "version": "0.3.125",
+      "version": "0.3.126",
       "dependencies": {
         "@earendil-works/pi-durable": "1.10.0",
         "@earendil-works/pi-schema": "^1.10.0",
+        "@needle/got": "workspace:*",
         "@needle/logo": "workspace:*",
         "html-to-text": "^10.0.1",
         "jieba-wasm": "^2.4.0",
@@ -35,11 +36,14 @@
     },
     "packages/got": {
       "name": "@needle/got",
-      "version": "0.3.125",
+      "version": "0.3.126",
+      "dependencies": {
+        "@earendil-works/pi-schema": "^1.10.0",
+      },
     },
     "packages/honox": {
       "name": "@needle/honox",
-      "version": "0.3.125",
+      "version": "0.3.126",
       "dependencies": {
         "@earendil-works/pi-schema": "^1.10.0",
         "@needle/got": "workspace:*",
@@ -62,11 +66,11 @@
     },
     "packages/logo": {
       "name": "@needle/logo",
-      "version": "0.3.125",
+      "version": "0.3.126",
     },
     "packages/mutate": {
       "name": "@needle/mutate",
-      "version": "0.3.125",
+      "version": "0.3.126",
       "bin": {
         "needle-mutate": "./dist/bin.js",
       },
@@ -76,7 +80,7 @@
     },
     "packages/shell": {
       "name": "@needle/shell",
-      "version": "0.3.125",
+      "version": "0.3.126",
       "dependencies": {
         "@needle/logo": "workspace:*",
       },

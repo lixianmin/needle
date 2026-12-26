@@ -1,4 +1,4 @@
-import type { FetchImpl } from "./lib/http.js";
+import type { FetchImpl } from "./lib/page.js";
 export interface WebToolDeps {
     readonly keyOf: () => string;
     readonly fetchImpl: FetchImpl;

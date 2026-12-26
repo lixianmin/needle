@@ -1,7 +1,7 @@
 {
   "name": "@needle/got",
-  "version": "0.3.125",
-  "description": "Needle 的通用工具：SortedTable 数据结构、UUIDv7 位布局的可排序 id 生成",
+  "version": "0.3.126",
+  "description": "Needle 的通用工具：SortedTable 数据结构、UUIDv7 位布局的可排序 id 生成、webx HTTP 传输",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -13,5 +13,8 @@
   },
   "files": [
     "dist"
-  ]
+  ],
+  "dependencies": {
+    "@earendil-works/pi-schema": "^1.10.0"
+  }
 }

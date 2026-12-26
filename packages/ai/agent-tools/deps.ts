@@ -5,7 +5,7 @@
  * 需要别的来源（例如配置中心）时由调用方自己传 deps。
  */
 import { deepseekKey } from "./lib/deepseek-search.js";
-import type { FetchImpl } from "./lib/http.js";
+import type { FetchImpl } from "./lib/page.js";
 
 export interface WebToolDeps {
   readonly keyOf: () => string;
