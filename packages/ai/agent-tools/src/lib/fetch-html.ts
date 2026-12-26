@@ -1,3 +1,7 @@
+// html-to-text 10.x 不随附类型声明；这里只用 convert(html, { wordwrap: false })。
+// @ts-expect-error -- 依赖包未提供 .d.ts
+import { convert } from "html-to-text";
+
 export type ContentKind = "html" | "text" | "unsupported";
 export type FetchShape = {
   readonly url: string;
@@ -19,45 +23,9 @@ export function contentKind(contentType: string): ContentKind {
     : "unsupported";
 }
 
-const ENTITIES: readonly (readonly [RegExp, string])[] = [
-  [/&nbsp;/gi, " "],
-  [/&lt;/gi, "<"],
-  [/&gt;/gi, ">"],
-  [/&quot;/gi, '"'],
-  [/&#0*39;/g, "'"],
-  [/&apos;/gi, "'"],
-  [/&amp;/gi, "&"],
-];
-function decodeEntities(text: string): string {
-  return ENTITIES.reduce((result, [pattern, value]) => result.replace(pattern, value), text);
-}
-
-function stripComments(html: string): string {
-  let kept = "";
-  let rest = html;
-  for (;;) {
-    const start = rest.indexOf("<!--");
-    if (start === -1) {
-      return kept + rest;
-    }
-
-    const end = rest.indexOf("-->", start);
-    if (end === -1) {
-      return kept + rest;
-    }
-
-    kept += `${rest.slice(0, start)} `;
-    rest = rest.slice(end + 3);
-  }
-}
-
-/** 删注释与 script/style 后去标签、解实体、收空白：只求给模型一份可读正文。 */
+/** 用 html-to-text 把 HTML 转成可读正文：去注释 / script / style、解实体、按块分段。 */
 export function htmlToText(html: string): string {
-  const stripped = stripComments(html)
-    .replace(/<script\b.*?<\/script>/gis, " ")
-    .replace(/<style\b.*?<\/style>/gis, " ")
-    .replace(/<[^<>]*>/g, " ");
-  return decodeEntities(stripped).replace(/\s+/g, " ").trim();
+  return convert(html, { wordwrap: false }).trim();
 }
 
 export function truncate(text: string, maxChars: number): string {
