@@ -1,17 +1,16 @@
 /**
  * `sag_search`：把通用 SAG 知识检索包成 pi 工具，供 agent loop 调用。
  *
- * 这个包只拿到「一组 query → 一次检索」的函数与最小结果形状，不依赖任何业务检索实现；
- * 检索范围与索引由调用方绑定（知识库 / 文档 / 笔记 / 代码等）。
- * - 一次调用收 1–8 条 query，一次交出去；
- * - 返回给模型的是标识、位置、评判分与正文（正文按码点截 512 字）；
- * - 一次调用有 15s 总时限（`SAG_DEADLINE_MS`）：到点不再开新 hop，已有结果按部分结果交出去；
- * - 检索不可用（评判失败 / 缺 key）回错误文本，不抛。
+ * 这个包既支持调用方注入 `SagSearch`，也提供由 `FtsStore` + `Judge`（或 provider key）
+ * 直接驱动的默认入口：`createSagSearch` / `searchSag` / `createSagSearchTool`。
  */
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { SAG_TOOL_NAME } from "./names.js";
-export { SAG_TOOL_NAME };
+import { SearchUnavailableError } from "./sag/errors.js";
+import { EvidenceJudge, OpenCodeClient, SiliconflowClient, retrieve, } from "./sag/index.js";
+import { pageOf } from "./sag/trace.js";
+export { SAG_TOOL_NAME, SearchUnavailableError, pageOf };
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
 export const MAX_QUERIES = 8;
 /** 200 字：一条检索句的长度上限，超了基本是被拆坏的整段问题。 */
@@ -25,20 +24,6 @@ export const MAX_EVIDENCE_CHARS = 512;
  * 到点就不开新 hop，已有结果按部分结果交出去。
  */
 export const SAG_DEADLINE_MS = 15_000;
-/** 评判失败：整轮检索不可用。`cause` 留着给日志与错误文案。 */
-export class SearchUnavailableError extends Error {
-    cause;
-    constructor(cause) {
-        super("检索不可用，请稍后重试");
-        this.name = "SearchUnavailableError";
-        this.cause = cause;
-    }
-}
-/** 候选的位置：`position` 可存页码或位置标识，能解析为数字时当页码，解析不出来按 0。 */
-export function pageOf(position) {
-    const page = Number.parseInt(position ?? "", 10);
-    return Number.isFinite(page) ? page : 0;
-}
 function messageOf(cause) {
     return cause instanceof Error ? cause.message : String(cause);
 }
@@ -113,7 +98,6 @@ export async function runSagSearch(search, rawQueries, rawRounds = 2, deadlineMs
             score: hit.score,
             text: truncate(hit.content, MAX_EVIDENCE_CHARS),
         }));
-        // 总时限到点：有结果就带标记交出去；一条都没有才是检索不可用
         if (result.truncated) {
             const note = `已达 ${String(deadlineMs / 1000)}s 上限，结果不完整`;
             if (hits.length === 0) {
@@ -147,7 +131,6 @@ export async function runSagSearch(search, rawQueries, rawRounds = 2, deadlineMs
     }
     catch (cause) {
         const durationMs = Math.round(performance.now() - startedAt);
-        // 用上游原文而不是固定文案：模型能分清超时 / 限流，日志也能直接读出根因
         const unavailable = cause instanceof SearchUnavailableError;
         const error = unavailable
             ? `检索不可用：${messageOf(cause.cause)}`
@@ -198,7 +181,6 @@ export function createSagTool(options) {
         parameters: PARAMETERS,
         async execute(params) {
             const rounds = params.rounds ?? 2;
-            // 闸拦下时打 `withheld`：调用方（loop）据此知道这次没占额度，不能退还
             const outcome = options.canSearch?.() === false
                 ? { ...failed(params.queries, rounds, BUDGET_TEXT, "error"), withheld: true }
                 : await runSagSearch(options.search, params.queries, rounds);
@@ -228,5 +210,107 @@ export function createSagTool(options) {
                 },
             };
         },
+    });
+}
+function providerOptionsOf(options) {
+    return {
+        ...(options.endpoints === undefined ? {} : { endpoints: options.endpoints }),
+        ...(options.model === undefined ? {} : { model: options.model }),
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(options.retries === undefined ? {} : { retries: options.retries }),
+        ...(options.retryDelayMs === undefined ? {} : { retryDelayMs: options.retryDelayMs }),
+        ...(options.contextTokens === undefined ? {} : { contextTokens: options.contextTokens }),
+        ...(options.batchLimit === undefined ? {} : { batchLimit: options.batchLimit }),
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+        ...(options.logStore === undefined ? {} : { logStore: options.logStore }),
+    };
+}
+function resolvedOf(options) {
+    if (options.judge !== undefined) {
+        const kind = options.clientKind ?? (options.client instanceof OpenCodeClient ? "opencode" : "siliconflow");
+        return { judge: options.judge, clientKind: kind };
+    }
+    if (options.client !== undefined) {
+        const kind = options.clientKind ?? (options.client instanceof OpenCodeClient ? "opencode" : "siliconflow");
+        return { judge: new EvidenceJudge(options.client), clientKind: kind };
+    }
+    if (options.apiKey !== undefined && options.apiKey.trim() !== "") {
+        const kind = options.clientKind ?? "siliconflow";
+        const shared = providerOptionsOf(options);
+        const client = kind === "opencode"
+            ? new OpenCodeClient({
+                apiKey: options.apiKey,
+                session: options.session ?? "",
+                ...shared,
+            })
+            : new SiliconflowClient({ apiKey: options.apiKey, ...shared });
+        return { judge: new EvidenceJudge(client), clientKind: kind };
+    }
+    throw new Error("createSagSearch 需要 judge、client 或 apiKey");
+}
+export function createSagSearch(options) {
+    const resolved = resolvedOf(options);
+    return async (queries, rounds, deadlineAt) => {
+        const result = await retrieve({
+            store: options.store,
+            judge: resolved.judge,
+            clientKind: resolved.clientKind,
+            queries,
+            rounds,
+            ...(options.candidateK === undefined ? {} : { candidateK: options.candidateK }),
+            ...(options.topK === undefined ? {} : { topK: options.topK }),
+            ...(options.allowedIds === undefined ? {} : { allowedIds: options.allowedIds }),
+            ...(options.excludeIds === undefined ? {} : { excludeIds: options.excludeIds }),
+            ...(options.scorer === undefined ? {} : { scorer: options.scorer }),
+            ...(options.evidenceThreshold === undefined
+                ? {}
+                : { evidenceThreshold: options.evidenceThreshold }),
+            ...(options.parentTextOf === undefined ? {} : { parentTextOf: options.parentTextOf }),
+            ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
+            ...(options.now === undefined ? {} : { now: options.now }),
+            ...(deadlineAt === undefined ? {} : { deadlineAt }),
+        });
+        return {
+            hits: result.hits.map((hit) => ({
+                documentId: hit.documentId,
+                ...(hit.position === undefined ? {} : { position: hit.position }),
+                score: hit.score,
+                content: hit.content,
+            })),
+            trace: result.trace,
+            truncated: result.truncated,
+            timing: result.timing,
+        };
+    };
+}
+/** 直接查一次：按 `CreateSagSearchOptions` 装配后跑 `retrieve`，返回命中与 trace。 */
+export async function searchSag(options) {
+    const resolved = resolvedOf(options);
+    return retrieve({
+        store: options.store,
+        judge: resolved.judge,
+        clientKind: resolved.clientKind,
+        queries: options.queries,
+        ...(options.rounds === undefined ? {} : { rounds: options.rounds }),
+        ...(options.candidateK === undefined ? {} : { candidateK: options.candidateK }),
+        ...(options.topK === undefined ? {} : { topK: options.topK }),
+        ...(options.allowedIds === undefined ? {} : { allowedIds: options.allowedIds }),
+        ...(options.excludeIds === undefined ? {} : { excludeIds: options.excludeIds }),
+        ...(options.scorer === undefined ? {} : { scorer: options.scorer }),
+        ...(options.evidenceThreshold === undefined
+            ? {}
+            : { evidenceThreshold: options.evidenceThreshold }),
+        ...(options.parentTextOf === undefined ? {} : { parentTextOf: options.parentTextOf }),
+        ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.deadlineAt === undefined ? {} : { deadlineAt: options.deadlineAt }),
+    });
+}
+/** 返回直接可注册的 `sag_search` 工具：内部用 `createSagSearch` 驱动。 */
+export function createSagSearchTool(options) {
+    return createSagTool({
+        search: createSagSearch(options),
+        ...(options.onCall === undefined ? {} : { onCall: options.onCall }),
+        ...(options.canSearch === undefined ? {} : { canSearch: options.canSearch }),
     });
 }

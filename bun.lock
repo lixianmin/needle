@@ -23,21 +23,23 @@
     },
     "packages/ai/agent-tools": {
       "name": "@needle/agent-tools",
-      "version": "0.3.122",
+      "version": "0.3.123",
       "dependencies": {
         "@earendil-works/pi-durable": "1.10.0",
         "@earendil-works/pi-schema": "^1.10.0",
         "@needle/logo": "workspace:*",
         "html-to-text": "^10.0.1",
+        "jieba-wasm": "^2.4.0",
+        "p-timeout": "^8.1.0",
       },
     },
     "packages/got": {
       "name": "@needle/got",
-      "version": "0.3.122",
+      "version": "0.3.123",
     },
     "packages/honox": {
       "name": "@needle/honox",
-      "version": "0.3.122",
+      "version": "0.3.123",
       "dependencies": {
         "@earendil-works/pi-schema": "^1.10.0",
         "@needle/got": "workspace:*",
@@ -60,11 +62,11 @@
     },
     "packages/logo": {
       "name": "@needle/logo",
-      "version": "0.3.122",
+      "version": "0.3.123",
     },
     "packages/mutate": {
       "name": "@needle/mutate",
-      "version": "0.3.122",
+      "version": "0.3.123",
       "bin": {
         "needle-mutate": "./dist/bin.js",
       },
@@ -74,7 +76,7 @@
     },
     "packages/shell": {
       "name": "@needle/shell",
-      "version": "0.3.122",
+      "version": "0.3.123",
       "dependencies": {
         "@needle/logo": "workspace:*",
       },
@@ -619,6 +621,8 @@
 
     "isexe": ["isexe@2.0.0", "", {}, "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw=="],
 
+    "jieba-wasm": ["jieba-wasm@2.4.0", "", {}, "sha512-ZvQdS+FGifrFXZIXSgOyOgEz+1wdy1P4vSvwe37FVtku9ycSdHTZbHqF5i9tMN1JucoAmeiLBeI6/YaqcGD+KA=="],
+
     "js-md4": ["js-md4@0.3.2", "", {}, "sha512-/GDnfQYsltsjRswQhN9fhv3EMw2sCpUdrdxyWDOUK7eyD++r3gRhzgiQgc/x4MAv2i1iuQ4lxO5mvqM3vj4bwA=="],
 
     "js-tokens": ["js-tokens@10.0.0", "", {}, "sha512-lM/UBzQmfJRo9ABXbPWemivdCW8V2G8FHaHdypQaIy523snUjog0W71ayWXTjiR+ixeMyVHN2XcpnTd/liPg/Q=="],
@@ -688,6 +692,8 @@
     "openai": ["openai@7.59.0", "", { "peerDependencies": { "@aws-sdk/credential-provider-node": ">=3.972.0 <4", "@smithy/hash-node": ">=4.3.0 <5", "@smithy/signature-v4": ">=5.4.0 <6", "google-auth-library": ">=9.15.1 <12", "undici": ">=5 <9", "ws": "^8.21.0", "zod": "^3.25 || ^4.0" }, "optionalPeers": ["@aws-sdk/credential-provider-node", "@smithy/hash-node", "@smithy/signature-v4", "google-auth-library", "undici", "ws", "zod"] }, "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw=="],
 
     "p-retry": ["p-retry@4.6.2", "", { "dependencies": { "@types/retry": "0.12.0", "retry": "^0.13.1" } }, "sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ=="],
+
+    "p-timeout": ["p-timeout@8.1.0", "", {}, "sha512-vajKtRMD6MqeaVhwkUVwoFTBEXwxn4MDUV9M1A8FNG5KS7Tg3nN0a9RrKjGYI8LApm0zHHcGSo6JTFD+2jzrmA=="],
 
     "parse-ms": ["parse-ms@4.0.0", "", {}, "sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw=="],
 

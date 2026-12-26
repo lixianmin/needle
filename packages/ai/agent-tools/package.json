@@ -1,6 +1,6 @@
 {
   "name": "@needle/agent-tools",
-  "version": "0.3.122",
+  "version": "0.3.123",
   "description": "可复用的 agent 联网与知识检索工具：web_search / web_fetch / sag_search（通用 SAG 知识检索）",
   "type": "module",
   "sideEffects": false,
@@ -18,6 +18,8 @@
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-schema": "^1.10.0",
     "@needle/logo": "workspace:*",
-    "html-to-text": "^10.0.1"
+    "html-to-text": "^10.0.1",
+    "jieba-wasm": "^2.4.0",
+    "p-timeout": "^8.1.0"
   }
 }
