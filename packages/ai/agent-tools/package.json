@@ -1,6 +1,6 @@
 {
   "name": "@needle/agent-tools",
-  "version": "0.3.119",
+  "version": "0.3.120",
   "description": "可复用的 agent 联网与知识检索工具：web_search / web_fetch / sag_search（通用 SAG 知识检索）",
   "type": "module",
   "sideEffects": false,

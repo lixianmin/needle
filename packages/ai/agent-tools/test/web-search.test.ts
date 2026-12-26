@@ -34,6 +34,27 @@ describe("web_search", () => {
     );
   });
 
+  test("description 是通用搜索说明：不含服务商 / 端点 / 鉴权细节", () => {
+    const tool = webSearchTool(depsOf(() => new Response("{}")).deps);
+
+    expect(tool.description).toContain("搜索网页");
+    expect(tool.description).toContain("标题");
+    expect(tool.description).toContain("URL");
+    expect(tool.description).toContain("摘要");
+    expect(tool.description).toContain("发布时间");
+    expect(tool.description).toContain("query");
+    expect(tool.description).toContain("count");
+    expect(tool.description).toContain("默认 5");
+    expect(tool.description).toContain("上限 10");
+    expect(tool.description).toContain("截断");
+    expect(tool.description).toContain("无结果");
+    expect(tool.description).toContain("错误");
+    expect(tool.description).not.toContain("DeepSeek");
+    expect(tool.description).not.toContain("DEEPSEEK_API_KEY");
+    expect(tool.description).not.toContain("api.deepseek.com");
+    expect(tool.description).not.toContain("Authorization");
+  });
+
   test("参数 schema：query 必填、count 可选整数，且保持开放", () => {
     const tool = webSearchTool(depsOf(() => new Response("{}")).deps);
     const params = tool.parameters as {
