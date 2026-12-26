@@ -232,12 +232,13 @@ describe("runSagSearch", () => {
     expect(seen[1]).toBeLessThanOrEqual(Date.now() + 2_000);
   });
 
-  test("没命中：回一句说明（提示换词），ok 仍为 true", async () => {
+  test("没命中：回一句说明（提示换词并检查范围与索引），ok 仍为 true", async () => {
     const outcome = await runSagSearch(recorder([]).search, ["问题"]);
 
     expect(outcome.ok).toBe(true);
-    expect(outcome.text).toContain("没有检索到与「问题」相关的段落");
-    expect(outcome.text).toContain("换同义词");
+    expect(outcome.text).toBe(
+      "没有检索到与「问题」相关的段落。换同义词或换语言再试；仍为空请检查检索范围与索引。",
+    );
   });
 
   test("内部三段计时：带回 outcome，三段相加等于工具 durationMs", async () => {
@@ -294,8 +295,17 @@ describe("createSagTool", () => {
     const tool = createSagTool({ search: recorder().search });
 
     expect(tool.name).toBe("sag_search");
-    expect(tool.description).toContain("中英文对照");
+    expect(tool.description).toContain("通用");
+    expect(tool.description).toContain("自然语言");
+    expect(tool.description).toContain("跨文件");
+    expect(tool.description).toContain("精确匹配");
+    expect(tool.description).toContain("中英文等义表述");
+    expect(tool.description).toContain("证据足够");
     expect(tool.description).toContain("换词");
+    expect(tool.description).not.toContain("本书");
+    expect(tool.description).not.toContain("书内");
+    expect(tool.description).not.toContain("书里");
+    expect(tool.description).not.toContain("页码");
   });
 
   test("参数 schema：queries 必填、rounds 可选 1/2，且保持开放", () => {

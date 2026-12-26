@@ -1,5 +1,5 @@
 /**
- * `@needle/agent-tools` 对外入口：`web_search` / `web_fetch` / `sag_search` 三个可复用工具。
+ * `@needle/agent-tools` 对外入口：`web_search` / `web_fetch` 与通用 SAG 知识检索 `sag_search` 三个可复用工具。
  *
  * 判定层（URL 白名单、重定向逐跳复验、2 MiB 上限、DeepSeek 搜索）在 `lib/fetch.ts`，
  * 工具文件只做参数夹取、日志与回执转发。
