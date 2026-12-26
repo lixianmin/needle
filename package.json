@@ -4,19 +4,17 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*",
-    "packages/ai/*"
+    "packages/*"
   ],
   "scripts": {
     "build:got": "tsc -p packages/got/tsconfig.build.json",
     "build:logo": "tsc -p packages/logo/tsconfig.build.json",
-    "build:ai-providers": "tsc -p packages/ai/providers/tsconfig.build.json",
-    "build:agent-tools": "tsc -p packages/ai/agent-tools/tsconfig.build.json",
+    "build:ai": "tsc -p packages/ai/tsconfig.build.json",
     "build:ui": "bun scripts/build-ui.mjs",
     "build:shell": "tsc -p packages/shell/tsconfig.build.json",
     "build:honox": "tsc -p packages/honox/tsconfig.build.json",
     "build:mutate": "tsc -p packages/mutate/tsconfig.build.json && chmod +x packages/mutate/dist/bin.js",
-    "build": "rm -rf packages/*/dist packages/*/*/dist && bun run build:got && bun run build:logo && bun run build:ai-providers && bun run build:agent-tools && bun run build:ui && bun run build:shell && bun run build:honox && bun run build:mutate",
+    "build": "rm -rf packages/*/dist packages/*/*/dist && bun run build:got && bun run build:logo && bun run build:ai && bun run build:ui && bun run build:shell && bun run build:honox && bun run build:mutate",
     "shell:demo": "bun run build:logo && bun examples/shell-demo.ts",
     "test": "bun test --smol",
     "gates": "bun install && bun run example:install && bun run build && bunx tsc --noEmit && bun test --smol && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
@@ -35,8 +33,7 @@
     "coverage": "bun test --smol --coverage-reporter=lcov --coverage-dir=coverage && bun scripts/check-coverage.ts"
   },
   "devDependencies": {
-    "@needle/agent-tools": "workspace:*",
-    "@needle/ai-providers": "workspace:*",
+    "@needle/ai": "workspace:*",
     "@needle/got": "workspace:*",
     "@needle/honox": "workspace:*",
     "@needle/logo": "workspace:*",
