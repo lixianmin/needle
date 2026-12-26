@@ -3,12 +3,10 @@ import { describe, expect, test } from "bun:test";
 import {
   clampCount,
   deepseekKey,
-  searchRequest,
   searchWeb,
   shapeSearch,
 } from "../agent-tools/lib/deepseek-search.js";
 import { contentKind, htmlToText, shapeFetch } from "../agent-tools/lib/html.js";
-import type { FetchImpl } from "../agent-tools/lib/http.js";
 import {
   DEEPSEEK_KEY_ENV,
   DEEPSEEK_SEARCH_URL,
@@ -16,14 +14,13 @@ import {
   DEFAULT_SEARCH_COUNT,
   FETCH_TIMEOUT_MS,
   MAX_MAX_CHARS,
-  MAX_REDIRECTS,
   MAX_RESPONSE_BYTES,
   MAX_SEARCH_COUNT,
   MISSING_KEY_REASON,
 } from "../agent-tools/lib/limits.js";
-import { clampMaxChars, fetchPage } from "../agent-tools/lib/page.js";
+import { clampMaxChars, fetchPage, type FetchImpl } from "../agent-tools/lib/page.js";
 import { truncate } from "../agent-tools/lib/text.js";
-import { nextHop, redactUrl, sourceMark, urlCheck } from "../agent-tools/lib/url.js";
+import { redactUrl, sourceMark, urlCheck } from "../agent-tools/lib/url.js";
 
 /** 一次假 fetch 的调用记录：断言「跳了几次、有没有去取内网地址」。 */
 interface FetchCall {
@@ -40,10 +37,41 @@ function recorder(handler: (call: FetchCall) => Response | Promise<Response>): {
     const call = { url, init };
     calls.push(call);
 
-    return await handler(call);
+    const response = await handler(call);
+    if (response.url === "") {
+      Object.defineProperty(response, "url", { value: url });
+    }
+
+    return response;
   };
 
   return { impl, calls };
+}
+
+/** 把 `AbortSignal.timeout` 换成短时钟，记录原入参毫秒数，便于验证超时仍生效。 */
+function shortTimeout(ms: number): { readonly seen: number[]; readonly restore: () => void } {
+  const real = AbortSignal.timeout;
+  const seen: number[] = [];
+  const patched = ((value: number) => {
+    seen.push(value);
+    return real.call(AbortSignal, ms);
+  }) as typeof AbortSignal.timeout;
+  Object.defineProperty(AbortSignal, "timeout", {
+    value: patched,
+    configurable: true,
+    writable: true,
+  });
+
+  return {
+    seen,
+    restore: () => {
+      Object.defineProperty(AbortSignal, "timeout", {
+        value: real,
+        configurable: true,
+        writable: true,
+      });
+    },
+  };
 }
 
 /**
@@ -56,10 +84,6 @@ function httpUrl(rest: string): string {
 
 function html(body: string, contentType = "text/html; charset=utf-8"): Response {
   return new Response(body, { status: 200, headers: { "content-type": contentType } });
-}
-
-function redirect(location: string, status = 302): Response {
-  return new Response(null, { status, headers: { location } });
 }
 
 /** DeepSeek 搜索响应（形状照官方文档：`{ results: [...] }`）。 */
@@ -245,84 +269,6 @@ describe("redactUrl（日志脱敏）", () => {
   });
 });
 
-describe("nextHop", () => {
-  test("非 3xx 就是终局", () => {
-    expect(nextHop("https://example.com/", 200, null, 0)).toStrictEqual({ kind: "final" });
-    expect(nextHop("https://example.com/", 304, "/x", 0)).toStrictEqual({ kind: "final" });
-  });
-
-  test("3xx 跟 Location，相对地址按当前 URL 解析", () => {
-    expect(nextHop("https://example.com/a/b", 301, "https://example.com/c", 0)).toStrictEqual({
-      kind: "redirect",
-      url: "https://example.com/c",
-    });
-    expect(nextHop("https://example.com/a/b", 307, "/c?d=1", 0)).toStrictEqual({
-      kind: "redirect",
-      url: "https://example.com/c?d=1",
-    });
-  });
-
-  test("3xx 没有 Location 直接报错，不猜目标", () => {
-    expect(nextHop("https://example.com/", 302, null, 0)).toStrictEqual({
-      kind: "fail",
-      reason: "重定向缺少 Location（status 302）",
-    });
-    expect(nextHop("https://example.com/", 302, "  ", 0)).toStrictEqual({
-      kind: "fail",
-      reason: "重定向缺少 Location（status 302）",
-    });
-  });
-
-  test(`最多 ${MAX_REDIRECTS} 跳：第 ${MAX_REDIRECTS + 1} 跳报错`, () => {
-    expect(nextHop("https://example.com/", 302, "/a", MAX_REDIRECTS - 1)).toStrictEqual({
-      kind: "redirect",
-      url: "https://example.com/a",
-    });
-    expect(nextHop("https://example.com/", 302, "/a", MAX_REDIRECTS)).toStrictEqual({
-      kind: "fail",
-      reason: `重定向超过 ${MAX_REDIRECTS} 跳，放弃（可能是跳转环）`,
-    });
-  });
-
-  test("Location 解析不了就报错", () => {
-    expect(nextHop("https://example.com/", 302, httpUrl("[::1"), 0)).toStrictEqual({
-      kind: "fail",
-      reason: "重定向的 Location 不合法：<无法解析的 URL（内容已隐去）>",
-    });
-  });
-
-  test("跳到本机 / 内网**不拒**（只分类标记，由 fetchPage 打在回执上）", () => {
-    expect(nextHop("https://example.com/", 302, httpUrl("127.0.0.1:9/x"), 0)).toStrictEqual({
-      kind: "redirect",
-      url: httpUrl("127.0.0.1:9/x"),
-    });
-    expect(nextHop("https://example.com/", 302, httpUrl("localhost.:9/admin"), 0)).toStrictEqual({
-      kind: "redirect",
-      url: httpUrl("localhost.:9/admin"),
-    });
-    expect(
-      nextHop("https://example.com/", 302, httpUrl("[::ffff:169.254.169.254]/"), 0),
-    ).toStrictEqual({
-      kind: "redirect",
-      url: httpUrl("[::ffff:a9fe:a9fe]/"),
-    });
-  });
-
-  test("逐跳仍挡非 http(s) 与凭据（首跳合法不代表次跳合法）", () => {
-    expect(nextHop("https://example.com/", 302, "file:///etc/passwd", 0)).toStrictEqual({
-      kind: "fail",
-      reason: "重定向目标不合法：只允许 http/https，拒绝 file:",
-    });
-    expect(nextHop("https://example.com/", 302, "https://user:pass@example.com/", 0)).toStrictEqual(
-      {
-        kind: "fail",
-        reason:
-          "重定向目标不合法：拒绝带凭据的 URL（user:pass@）：凭据不进日志、也不该由编排者携带",
-      },
-    );
-  });
-});
-
 describe("fetchPage", () => {
   test("入参不合法时一次请求都不发", async () => {
     const { impl, calls } = recorder(() => html("<p>never</p>"));
@@ -334,108 +280,52 @@ describe("fetchPage", () => {
     expect(calls).toStrictEqual([]);
   });
 
-  test(`${MAX_REDIRECTS} 跳链跟到底，回执写最终 URL`, async () => {
+  test("自动跟跳：不传 redirect: manual，回执写 response.url", async () => {
     const page = "<html><body><p>终局正文</p></body></html>";
-    const { impl, calls } = recorder(({ url }) => {
-      const step = Number(new URL(url).pathname.slice(1));
-
-      return step < MAX_REDIRECTS ? redirect(`/${String(step + 1)}`) : html(page);
+    const { impl, calls } = recorder(() => {
+      const response = html(page);
+      Object.defineProperty(response, "url", { value: "https://example.com/final" });
+      return response;
     });
 
     const receipt = await fetchPage(impl, "https://example.com/0", DEFAULT_MAX_CHARS);
 
-    expect(calls.length).toBe(MAX_REDIRECTS + 1);
+    expect(calls.length).toBe(1);
+    expect(calls[0]?.init.redirect).toBeUndefined();
     expect(receipt).toStrictEqual({
       ok: true,
-      url: `https://example.com/${MAX_REDIRECTS}`,
+      url: "https://example.com/final",
       status: 200,
       bytes: new TextEncoder().encode(page).length,
+      contentType: "text/html; charset=utf-8",
       local: false,
-      text: `最终 URL：https://example.com/${MAX_REDIRECTS}（status 200，text/html; charset=utf-8，${String(new TextEncoder().encode(page).length)} 字节）\n\n终局正文`,
+      text: `最终 URL：https://example.com/final（status 200，text/html; charset=utf-8，${String(new TextEncoder().encode(page).length)} 字节）\n\n终局正文`,
     });
   });
 
-  test("超过 5 跳就停，不追第 7 次", async () => {
-    const { impl, calls } = recorder(({ url }) => {
-      const step = Number(new URL(url).pathname.slice(1));
-
-      return redirect(`/${String(step + 1)}`);
+  test("response.url 是本机 / 内网时照抓，回执首行带来源标记", async () => {
+    const local = httpUrl("127.0.0.1:9/admin");
+    const { impl, calls } = recorder(() => {
+      const response = html("<p>本机状态</p>");
+      Object.defineProperty(response, "url", { value: local });
+      return response;
     });
-
-    expect(await fetchPage(impl, "https://example.com/0", DEFAULT_MAX_CHARS)).toStrictEqual({
-      ok: false,
-      reason: `重定向超过 ${MAX_REDIRECTS} 跳，放弃（可能是跳转环）`,
-    });
-    expect(calls.length).toBe(MAX_REDIRECTS + 1);
-  });
-
-  test("跳到本机 / 内网照抓，但回执首行带来源标记", async () => {
-    const { impl, calls } = recorder(({ url }) =>
-      new URL(url).pathname === "/admin"
-        ? html("<p>本机状态</p>")
-        : redirect(httpUrl("127.0.0.1:9/admin")),
-    );
 
     expect(await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS)).toStrictEqual({
       ok: true,
-      url: httpUrl("127.0.0.1:9/admin"),
+      url: local,
       status: 200,
       bytes: 19,
+      contentType: "text/html; charset=utf-8",
       local: true,
       text:
         "来源：本机/内网地址（127.0.0.1；web_fetch 只发 GET、不携带 cookie/自定义头）\n" +
-        `最终 URL：${httpUrl("127.0.0.1:9/admin")}（status 200，text/html; charset=utf-8，19 字节）\n\n本机状态`,
+        `最终 URL：${local}（status 200，text/html; charset=utf-8，19 字节）\n\n本机状态`,
     });
-    expect(calls.map((call) => call.url)).toStrictEqual([
-      "https://example.com/",
-      httpUrl("127.0.0.1:9/admin"),
-    ]);
+    expect(calls.map((call) => call.url)).toStrictEqual(["https://example.com/"]);
   });
 
-  test("任一跳命本机/内网就标记：302 进内网再 302 回公网，最终仍带标记", async () => {
-    const { impl } = recorder(({ url }) => {
-      const path = new URL(url).pathname;
-
-      if (path === "/entry") {
-        return redirect(httpUrl("10.0.0.7/back"));
-      }
-
-      return path === "/back" ? redirect("https://example.com/final") : html("<p>公网正文</p>");
-    });
-
-    const receipt = await fetchPage(impl, "https://example.com/entry", DEFAULT_MAX_CHARS);
-
-    expect(receipt.ok && receipt.local).toBe(true);
-    expect(receipt.ok && receipt.url).toBe("https://example.com/final");
-    expect(receipt.ok && receipt.text.startsWith("来源：本机/内网地址（10.0.0.7；")).toBe(true);
-  });
-
-  test("跟下一跳前取消 3xx 的 body（不留挂着的连接）", async () => {
-    let cancelled = false;
-    const { impl } = recorder(({ url }) => {
-      if (new URL(url).pathname === "/next") {
-        return html("终局");
-      }
-
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode("redirect body"));
-        },
-        cancel() {
-          cancelled = true;
-        },
-      });
-
-      return new Response(stream, { status: 302, headers: { location: "/next" } });
-    });
-
-    const receipt = await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS);
-
-    expect(receipt.ok).toBe(true);
-    expect(cancelled).toBe(true);
-  });
-
-  test("外部取消与逐跳超时合成一个 signal：取消后请求立刻结束，不等满 15 秒", async () => {
+  test("外部取消信号：取消后请求立刻结束，不等满 15 秒", async () => {
     const controller = new AbortController();
     const impl: FetchImpl = (_url, init) =>
       new Promise((_resolve, reject) => {
@@ -447,7 +337,39 @@ describe("fetchPage", () => {
     const pending = fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS, controller.signal);
     controller.abort();
 
-    expect(await pending).toStrictEqual({ ok: false, reason: "请求失败：调用被取消" });
+    expect(await pending).toStrictEqual({
+      ok: false,
+      reason: '[GET] "https://example.com/": <no response> 调用被取消',
+    });
+  });
+
+  test("同时传 cancel 与超时时超时仍然生效", async () => {
+    const controller = new AbortController();
+    const { seen, restore } = shortTimeout(20);
+    let seenSignal: AbortSignal | undefined;
+    const impl: FetchImpl = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        seenSignal = init.signal as AbortSignal;
+        seenSignal.addEventListener("abort", () => reject(seenSignal?.reason), { once: true });
+      });
+
+    try {
+      const receipt = await fetchPage(
+        impl,
+        "https://example.com/",
+        DEFAULT_MAX_CHARS,
+        controller.signal,
+      );
+
+      expect(seen).toContain(FETCH_TIMEOUT_MS);
+      expect(seenSignal).toBeInstanceOf(AbortSignal);
+      expect(seenSignal).not.toBe(controller.signal);
+      expect(seenSignal?.aborted).toBe(true);
+      expect(controller.signal.aborted).toBe(false);
+      expect(receipt.ok).toBe(false);
+    } finally {
+      restore();
+    }
   });
 
   test("请求本身失败（网络错误 / 超时）变成一句原因", async () => {
@@ -457,16 +379,30 @@ describe("fetchPage", () => {
 
     expect(await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS)).toStrictEqual({
       ok: false,
-      reason: "请求失败：The operation was aborted due to timeout",
+      reason:
+        '[GET] "https://example.com/": <no response> The operation was aborted due to timeout',
     });
   });
 
-  test("每一跳都带 redirect: manual 与超时 signal（自己跟跳，不让 fetch 跟）", async () => {
+  test("非 2xx 直接失败，不把错误页正文当成功回执", async () => {
+    const { impl } = recorder(
+      () => new Response("<h1>not found</h1>", { status: 404, statusText: "Not Found", headers: { "content-type": "text/html" } }),
+    );
+
+    expect(await fetchPage(impl, "https://example.com/missing", DEFAULT_MAX_CHARS)).toStrictEqual({
+      ok: false,
+      reason: '[GET] "https://example.com/missing": 404 Not Found "<h1>not found</h1>"',
+    });
+  });
+
+  test("GET + 超时 signal，不传 redirect: manual（重定向交给 fetch 自动跟）", async () => {
     const { impl, calls } = recorder(() => html("<p>x</p>"));
 
     await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS);
 
-    expect(calls[0]?.init.redirect).toBe("manual");
+    expect(calls[0]?.init.redirect).toBeUndefined();
+    expect(calls[0]?.init.method).toBe("GET");
+    expect(calls[0]?.init.body).toBeUndefined();
 
     const signal = calls[0]?.init.signal;
     expect(signal).toBeInstanceOf(AbortSignal);
@@ -547,17 +483,35 @@ describe("fetchPage", () => {
     expect(receipt.text.endsWith(`\n\n${"字".repeat(10)}\n…（已截断，原文 50 字符）`)).toBe(true);
   });
 
-  test(`响应超 ${MAX_RESPONSE_BYTES} 字节整份拒读`, async () => {
+  test(`响应超 ${MAX_RESPONSE_BYTES} 字节：流式读到上限并保留已读内容`, async () => {
+    let cancelled = false;
+    const encoder = new TextEncoder();
     const { impl } = recorder(() => {
-      const huge = new Uint8Array(MAX_RESPONSE_BYTES + 1);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(MAX_RESPONSE_BYTES).fill(0x61));
+          controller.enqueue(encoder.encode("tail"));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
 
-      return new Response(huge, { headers: { "content-type": "text/plain" } });
+      return new Response(stream, { headers: { "content-type": "text/plain" } });
     });
 
-    expect(await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS)).toStrictEqual({
-      ok: false,
-      reason: `响应超过 ${MAX_RESPONSE_BYTES} 字节上限（已读 ${MAX_RESPONSE_BYTES + 1} 字节），拒绝整份读取`,
-    });
+    const receipt = await fetchPage(impl, "https://example.com/", 100);
+
+    expect(cancelled).toBe(true);
+    expect(receipt.ok).toBe(true);
+    if (!receipt.ok) {
+      return;
+    }
+
+    expect(receipt.bytes).toBe(MAX_RESPONSE_BYTES);
+    expect(receipt.contentType).toBe("text/plain");
+    expect(receipt.text).toContain(`已到 ${MAX_RESPONSE_BYTES} 字节上限，后续未读`);
+    expect(receipt.text).not.toContain("tail");
   });
 
   test("空 body（204 之类）得到 0 字节的回执", async () => {
@@ -570,12 +524,13 @@ describe("fetchPage", () => {
       url: "https://example.com/",
       status: 200,
       bytes: 0,
+      contentType: "text/plain",
       local: false,
       text: "最终 URL：https://example.com/（status 200，text/plain，0 字节）\n\n",
     });
   });
 
-  test(`正好 ${MAX_RESPONSE_BYTES} 字节放行（上限是 >，不是 >=）`, async () => {
+  test(`正好 ${MAX_RESPONSE_BYTES} 字节：读到上限即停并注明`, async () => {
     const { impl } = recorder(
       () =>
         new Response(new Uint8Array(MAX_RESPONSE_BYTES), {
@@ -586,6 +541,7 @@ describe("fetchPage", () => {
     const receipt = await fetchPage(impl, "https://example.com/", DEFAULT_MAX_CHARS);
 
     expect(receipt.ok && receipt.bytes).toBe(MAX_RESPONSE_BYTES);
+    expect(receipt.ok && receipt.text).toContain(`已到 ${MAX_RESPONSE_BYTES} 字节上限`);
   });
 
   test("多块响应按顺序拼回去（块偏移算错就会抛 RangeError 或串位）", async () => {
@@ -766,8 +722,8 @@ describe("clampMaxChars / clampCount", () => {
 });
 
 describe("契约常量", () => {
-  test("响应上限就是 2 MiB（按字面量钉，常量表达式本身也是变异目标）", () => {
-    expect(MAX_RESPONSE_BYTES).toBe(2_097_152);
+  test("响应上限就是 5 MiB（按字面量钉，常量表达式本身也是变异目标）", () => {
+    expect(MAX_RESPONSE_BYTES).toBe(5_242_880);
   });
 });
 
@@ -788,7 +744,7 @@ describe("contentKind", () => {
   });
 });
 
-describe("deepseekKey / searchRequest", () => {
+describe("deepseekKey", () => {
   test("缺 key 返回空串（宿主据此抛「未配置 DEEPSEEK_API_KEY」）", () => {
     // 环境变量名与端点写死字面量：这两个值是外部契约，改一个字符就等于换源。
     expect(DEEPSEEK_KEY_ENV).toBe("DEEPSEEK_API_KEY");
@@ -800,19 +756,6 @@ describe("deepseekKey / searchRequest", () => {
 
   test("有 key 就取出（两侧空白去掉）", () => {
     expect(deepseekKey({ [DEEPSEEK_KEY_ENV]: " sk-test \n" })).toBe("sk-test");
-  });
-
-  test("密钥只出现在 Authorization 头里：不进 URL、不进 body", () => {
-    const request = searchRequest("sk-secret", "bun runtime", 3);
-    const headers = new Headers(request.init.headers);
-
-    expect(request.url).toBe("https://api.deepseek.com/v1/tools/search");
-    expect(request.init.method).toBe("POST");
-    expect(headers.get("authorization")).toBe("Bearer sk-secret");
-    expect(headers.get("content-type")).toBe("application/json");
-    expect(request.url).not.toContain("sk-secret");
-    expect(String(request.init.body)).not.toContain("sk-secret");
-    expect(request.init.body).toBe('{"query":"bun runtime","count":3,"need_content":true}');
   });
 });
 
@@ -963,8 +906,11 @@ describe("searchWeb", () => {
 
     expect(calls.length).toBe(1);
     expect(new Headers(calls[0]?.init.headers).get("authorization")).toBe("Bearer sk-secret");
+    expect(new Headers(calls[0]?.init.headers).get("content-type")).toBe("application/json");
     expect(calls[0]?.url).toBe(DEEPSEEK_SEARCH_URL);
+    expect(calls[0]?.init.method).toBe("POST");
     expect(calls[0]?.init.body).toBe('{"query":"bun runtime","count":3,"need_content":true}');
+    expect(String(calls[0]?.init.body)).not.toContain("sk-secret");
     expect(receipt).toStrictEqual({
       ok: true,
       text: "1. t\n   https://e.com/a",
@@ -986,8 +932,16 @@ describe("searchWeb", () => {
     ];
 
     expect(receipts).toStrictEqual([
-      { ok: false, reason: "DeepSeek 搜索返回 HTTP 401：Invalid API KEY" },
-      { ok: false, reason: "DeepSeek 搜索返回 HTTP 502（响应不是 JSON）" },
+      {
+        ok: false,
+        reason:
+          '[POST] "https://api.deepseek.com/v1/tools/search": 401 {"error":{"message":"Invalid API KEY"}}',
+      },
+      {
+        ok: false,
+        reason:
+          '[POST] "https://api.deepseek.com/v1/tools/search": 502 "<html>502</html>"',
+      },
     ]);
 
     for (const receipt of receipts) {
@@ -1007,7 +961,10 @@ describe("searchWeb", () => {
     ];
 
     expect(receipts).toStrictEqual([
-      { ok: false, reason: "请求失败：network down" },
+      {
+        ok: false,
+        reason: '[POST] "https://api.deepseek.com/v1/tools/search": <no response> network down',
+      },
       { ok: false, reason: "DeepSeek 返回的不是 JSON" },
     ]);
 
@@ -1018,20 +975,53 @@ describe("searchWeb", () => {
 
   test("searchWeb 也接外部取消信号", async () => {
     const controller = new AbortController();
-    const { impl, calls } = recorder(() => new Response(JSON.stringify(deepseekPayload([]))));
+    let seenSignal: AbortSignal | undefined;
+    const impl: FetchImpl = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        seenSignal = init.signal as AbortSignal;
+        seenSignal.addEventListener("abort", () => reject(new Error("调用被取消")), { once: true });
+      });
 
-    await searchWeb(impl, "k", "q", 1, DEFAULT_MAX_CHARS, controller.signal);
+    const pending = searchWeb(impl, "k", "q", 1, DEFAULT_MAX_CHARS, controller.signal);
     controller.abort();
 
-    expect((calls[0]?.init.signal as AbortSignal | undefined)?.aborted).toBe(true);
+    expect(await pending).toStrictEqual({
+      ok: false,
+      reason:
+        '[POST] "https://api.deepseek.com/v1/tools/search": <no response> 调用被取消',
+    });
+    expect(seenSignal).not.toBe(controller.signal);
+    expect(controller.signal.aborted).toBe(true);
   });
 
-  test("响应超上限同样拒读", async () => {
-    const { impl } = recorder(() => new Response(new Uint8Array(MAX_RESPONSE_BYTES + 1)));
+  test("searchWeb 同时传 cancel 与超时时超时仍然生效", async () => {
+    const controller = new AbortController();
+    const { seen, restore } = shortTimeout(20);
+    let seenSignal: AbortSignal | undefined;
+    const impl: FetchImpl = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        seenSignal = init.signal as AbortSignal;
+        seenSignal.addEventListener("abort", () => reject(seenSignal?.reason), { once: true });
+      });
 
-    expect(await searchWeb(impl, "k", "q", 1, DEFAULT_MAX_CHARS)).toStrictEqual({
-      ok: false,
-      reason: `响应超过 ${MAX_RESPONSE_BYTES} 字节上限（已读 ${MAX_RESPONSE_BYTES + 1} 字节），拒绝整份读取`,
-    });
+    try {
+      const receipt = await searchWeb(
+        impl,
+        "k",
+        "q",
+        1,
+        DEFAULT_MAX_CHARS,
+        controller.signal,
+      );
+
+      expect(seen).toContain(FETCH_TIMEOUT_MS);
+      expect(seenSignal).toBeInstanceOf(AbortSignal);
+      expect(seenSignal).not.toBe(controller.signal);
+      expect(seenSignal?.aborted).toBe(true);
+      expect(controller.signal.aborted).toBe(false);
+      expect(receipt.ok).toBe(false);
+    } finally {
+      restore();
+    }
   });
 });

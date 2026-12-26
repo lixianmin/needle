@@ -1,6 +1,7 @@
 // html-to-text 10.x 不随附类型声明；这里只用 convert(html, { wordwrap: false })。
 // @ts-expect-error -- 依赖包未提供 .d.ts
 import { convert } from "html-to-text";
+import { MAX_RESPONSE_BYTES } from "./limits.js";
 import { truncate } from "./text.js";
 export function contentKind(contentType) {
     const bare = (contentType.split(";")[0] ?? "").trim().toLowerCase();
@@ -18,6 +19,7 @@ export function htmlToText(html) {
 /** 结构化的一份先算出来：最终 URL / 状态 / 来源标记与正文同源。 */
 export function shapeFetch(input) {
     const mark = input.sourceMark === "" ? "" : `${input.sourceMark}\n`;
-    const head = `${mark}最终 URL：${input.url}（status ${input.status}，${input.contentType}，${input.bytes} 字节）`;
+    const limit = input.capped === true ? `，已到 ${MAX_RESPONSE_BYTES} 字节上限，后续未读` : "";
+    const head = `${mark}最终 URL：${input.url}（status ${input.status}，${input.contentType}，${input.bytes} 字节${limit}）`;
     return `${head}\n\n${truncate(input.body, input.maxChars)}`;
 }

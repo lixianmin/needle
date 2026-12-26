@@ -1,68 +1,110 @@
+import { webx } from "@needle/got";
 import { contentKind, htmlToText, shapeFetch } from "./html.js";
-import { readBodyCapped, requestOnce } from "./http.js";
-import { DEFAULT_MAX_CHARS, MAX_MAX_CHARS } from "./limits.js";
+import { DEFAULT_MAX_CHARS, FETCH_TIMEOUT_MS, MAX_MAX_CHARS, MAX_RESPONSE_BYTES, } from "./limits.js";
 import { fail } from "./result.js";
-import { nextHop, sourceMark, urlCheck } from "./url.js";
-async function readReceipt(response, url, maxChars, mark) {
-    const contentType = response.headers.get("content-type") ?? "";
-    const kind = contentKind(contentType);
-    if (kind === "unsupported") {
-        return fail(`不支持的内容类型：${contentType === "" ? "（响应没带 content-type）" : contentType}`);
-    }
-    const capped = await readBodyCapped(response);
-    if (!capped.ok) {
-        return capped;
-    }
-    const decoded = new TextDecoder().decode(capped.bytes);
-    const body = kind === "html" ? htmlToText(decoded) : decoded;
-    const shape = {
-        url,
-        status: response.status,
-        contentType,
-        bytes: capped.bytes.length,
-        body,
-        maxChars,
-        sourceMark: mark,
-    };
-    return {
-        ok: true,
-        text: shapeFetch(shape),
-        url,
-        status: response.status,
-        bytes: capped.bytes.length,
-        local: mark !== "",
-    };
-}
-function hopMark(url) {
-    return sourceMark(new URL(url).hostname);
+import { sourceMark, urlCheck } from "./url.js";
+function describeError(error) {
+    return error instanceof Error ? error.message : String(error);
 }
 /**
- * 抓一个 URL：手动跟跳（每跳校验），返回文本回执。
- * 来源标记取任一跳命中即标记（保守口径）；3xx 不读正文但流必须取消。
+ * 按流读 body：最多保留 MAX_RESPONSE_BYTES 字节，到上限立即取消剩余流并保留已读部分。
+ * 不整份拒读；`capped` 标记是否触到上限（回执首行据此注明后续未读）。
+ */
+async function readBody(body) {
+    if (body === null) {
+        return { ok: true, bytes: new Uint8Array(0), capped: false };
+    }
+    const reader = body.getReader();
+    const chunks = [];
+    let total = 0;
+    let capped = false;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            const remaining = MAX_RESPONSE_BYTES - total;
+            if (value.length >= remaining) {
+                if (remaining > 0) {
+                    chunks.push(value.subarray(0, remaining));
+                    total += remaining;
+                }
+                capped = true;
+                await reader.cancel();
+                break;
+            }
+            chunks.push(value);
+            total += value.length;
+        }
+    }
+    catch (error) {
+        return fail(`读取响应失败：${describeError(error)}`);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return { ok: true, bytes, capped };
+}
+/**
+ * 抓一个 URL：首跳过 `urlCheck`，重定向交给 fetch 自动跟跳，返回文本回执。
+ * 来源标记与最终 URL 取 `response.url`；响应体流式读取最多 5 MiB。
  */
 export async function fetchPage(fetchImpl, rawUrl, maxChars, cancel) {
     const start = urlCheck(rawUrl);
     if (!start.ok) {
         return start;
     }
-    let current = start.url;
-    let mark = hopMark(current);
-    for (let followed = 0;; followed += 1) {
-        const requested = await requestOnce(fetchImpl, current, {}, cancel);
-        if (!requested.ok) {
-            return requested;
-        }
-        const hop = nextHop(current, requested.response.status, requested.response.headers.get("location"), followed);
-        if (hop.kind === "fail") {
-            return fail(hop.reason);
-        }
-        if (hop.kind === "final") {
-            return await readReceipt(requested.response, current, maxChars, mark);
-        }
-        await requested.response.body?.cancel();
-        current = hop.url;
-        mark = mark === "" ? hopMark(current) : mark;
+    // webx 在收到 signal 时不再挂自己的超时计时器：这里先合并取消与 15s 超时，两个都保留。
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+    const result = await webx.stream(start.url, {
+        method: "GET",
+        retry: 0,
+        timeout: FETCH_TIMEOUT_MS,
+        fetch: fetchImpl,
+        signal,
+    });
+    if (result.error !== null) {
+        return fail(result.error.message);
     }
+    const response = result.response;
+    const url = response.url;
+    const mark = sourceMark(new URL(url).hostname);
+    const contentType = response.headers.get("content-type") ?? "";
+    const kind = contentKind(contentType);
+    if (kind === "unsupported") {
+        await response.body?.cancel();
+        return fail(`不支持的内容类型：${contentType === "" ? "（响应没带 content-type）" : contentType}`);
+    }
+    const read = await readBody(response.body);
+    if (!read.ok) {
+        return read;
+    }
+    const decoded = new TextDecoder().decode(read.bytes);
+    const body = kind === "html" ? htmlToText(decoded) : decoded;
+    const shape = {
+        url,
+        status: response.status,
+        contentType,
+        bytes: read.bytes.length,
+        body,
+        maxChars,
+        sourceMark: mark,
+        capped: read.capped,
+    };
+    return {
+        ok: true,
+        text: shapeFetch(shape),
+        url,
+        status: response.status,
+        bytes: read.bytes.length,
+        contentType,
+        local: mark !== "",
+    };
 }
 /** 入参的 maxChars 夹在 [1, MAX_MAX_CHARS]；未给用 DEFAULT_MAX_CHARS。 */
 export function clampMaxChars(raw) {

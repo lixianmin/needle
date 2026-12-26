@@ -1,4 +1,3 @@
-export declare const MAX_REDIRECTS = 5;
 export declare const FETCH_TIMEOUT_MS = 15000;
 export declare const MAX_RESPONSE_BYTES: number;
 export declare const DEFAULT_MAX_CHARS = 20000;

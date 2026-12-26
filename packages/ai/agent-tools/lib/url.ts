@@ -1,18 +1,12 @@
-import { MAX_REDIRECTS } from "./limits.js";
 import { type Failure, fail } from "./result.js";
 
 type UrlCheck = { readonly ok: true; readonly url: string } | Failure;
-type HopDecision =
-  | { readonly kind: "final" }
-  | { readonly kind: "redirect"; readonly url: string }
-  | { readonly kind: "fail"; readonly reason: string };
 
 const PRIVATE_V4_PREFIXES: readonly string[] = ["127.", "10.", "192.168.", "169.254."];
 const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
 const IPV6_LINK_LOCAL = /^fe[89ab]/;
 const IPV4_QUAD = /^\d+\.\d+\.\d+\.\d+$/;
 const UNPARSABLE_URL = "<无法解析的 URL（内容已隐去）>";
-const REDIRECT_STATUS: readonly number[] = [301, 302, 303, 307, 308];
 
 function normalizeHost(host: string): string {
   const bare = host.startsWith("[") ? host.slice(1, -1) : host;
@@ -122,39 +116,4 @@ export function urlCheck(raw: string): UrlCheck {
   }
 
   return { ok: true, url: parsed.toString() };
-}
-
-/**
- * 下一跳决策：3xx 才看 Location；每一跳目标都重新过 `urlCheck`。
- * 首跳合法不代表第二跳合法（可能 302 到 file:// 或带凭据的地址）。
- */
-export function nextHop(
-  current: string,
-  status: number,
-  location: string | null,
-  followed: number,
-): HopDecision {
-  if (!REDIRECT_STATUS.includes(status)) {
-    return { kind: "final" };
-  }
-
-  if (location === null || location.trim() === "") {
-    return { kind: "fail", reason: `重定向缺少 Location（status ${status}）` };
-  }
-
-  if (followed >= MAX_REDIRECTS) {
-    return { kind: "fail", reason: `重定向超过 ${MAX_REDIRECTS} 跳，放弃（可能是跳转环）` };
-  }
-
-  let target: string;
-  try {
-    target = new URL(location, current).toString();
-  } catch {
-    return { kind: "fail", reason: `重定向的 Location 不合法：${redactUrl(location)}` };
-  }
-
-  const checked = urlCheck(target);
-  return checked.ok
-    ? { kind: "redirect", url: checked.url }
-    : { kind: "fail", reason: `重定向目标不合法：${checked.reason}` };
 }

@@ -53,7 +53,7 @@ describe("web_fetch", () => {
     expect(calls).toStrictEqual([]);
   });
 
-  test("成功日志带 { tool, url, status, bytes, durationMs }，不记正文", async () => {
+  test("成功日志带 { tool, url, status, bytes, contentType, durationMs }，不记正文", async () => {
     const page = "<p>正文</p>";
     const { deps } = depsOf(() => new Response(page, { headers: { "content-type": "text/html" } }));
     let resultText = "";
@@ -69,9 +69,20 @@ describe("web_fetch", () => {
     expect(record?.url).toBe("https://example.com/");
     expect(record?.status).toBe(200);
     expect(record?.bytes).toBe(new TextEncoder().encode(page).length);
+    expect(record?.contentType).toBe("text/html");
     expect(typeof record?.durationMs).toBe("number");
     expect(record?.text).toBeUndefined();
     expect(resultText).toContain("最终 URL：https://example.com/");
+  });
+
+  test("description 同步：自动跟跳与 5 MiB 读取上限，不再写逐跳复验 / 2 MiB 拒读", () => {
+    const tool = webFetchTool(depsOf(() => new Response("x")).deps);
+
+    expect(tool.description).toContain("自动跟跳");
+    expect(tool.description).toContain("5 MiB");
+    expect(tool.description).not.toContain("每跳复验");
+    expect(tool.description).not.toContain("最多 5 跳");
+    expect(tool.description).not.toContain("2 MiB");
   });
 
   test("失败日志脱敏：入参的 userinfo 不回显", async () => {
