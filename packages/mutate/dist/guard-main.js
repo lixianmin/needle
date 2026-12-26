@@ -40,6 +40,23 @@ function psRows() {
     const ps = spawnSync("ps", ["-Ao", "pid=,ppid=,pgid=,rss="], { encoding: "utf8" });
     return parsePsTable(ps.stdout ?? "");
 }
+/**
+ * 能不能对 pid 发信号：`pid <= 1` 一律拒绝。
+ *
+ * `pid = 1` 是 init，`pid = 0` 会被 `process.kill` 解释为「当前进程组广播」，都不能当普通目标。
+ */
+export function isSignalablePid(pid) {
+    return pid > 1;
+}
+/**
+ * 能不能对进程组发信号：`pgid <= 1` 一律拒绝。
+ *
+ * `sendGroup` 调的是 `process.kill(-pgid, …)`：`pgid = 1` 会变成 `kill(-1)` 全机广播，
+ * `pgid = 0` 会变成 `kill(0)` 打到自己所在组。
+ */
+export function isSignalablePgid(pgid) {
+    return pgid > 1;
+}
 export async function main(argv) {
     let parsed;
     try {
@@ -90,8 +107,8 @@ export async function main(argv) {
         const killTree = () => {
             const signaled = new Set();
             const send = (pid, signal) => {
-                // 修 bug：目标表由进程组展开时会包含看护自身，绝不能给自己发信号。
-                if (pid === process.pid) {
+                // 修 bug：目标表由进程组展开时会包含看护自身，且 pid <= 1 是 init / 组广播，绝不能发信号。
+                if (!isSignalablePid(pid) || pid === process.pid) {
                     return;
                 }
                 try {
@@ -104,7 +121,8 @@ export async function main(argv) {
             };
             const sendGroup = (pgid, signal) => {
                 // 修 bug：子进程与看护同组时，`groups` 里会出现看护自己的 pgid；对它 `kill(-pgid)` 会杀掉看护与同组上层。
-                if (pgid === ownPgid) {
+                // pgid <= 1 时 `kill(-pgid)` 是广播或打回自己组，必须一起拒掉。
+                if (!isSignalablePgid(pgid) || pgid === ownPgid) {
                     return;
                 }
                 try {
