@@ -1,1 +1,1 @@
-{"version":3,"file":"result.d.ts","sourceRoot":"","sources":["../../../agent-tools/lib/result.ts"],"names":[],"mappings":"AAAA,MAAM,MAAM,OAAO,GAAG;IAAE,QAAQ,CAAC,EAAE,EAAE,KAAK,CAAC;IAAC,QAAQ,CAAC,MAAM,EAAE,MAAM,CAAA;CAAE,CAAC;AACtE,eAAO,MAAM,IAAI,WAAY,MAAM,KAAG,OAAkC,CAAC"}
+{"version":3,"file":"result.d.ts","sourceRoot":"","sources":["../../../src/agent-tools/lib/result.ts"],"names":[],"mappings":"AAAA,MAAM,MAAM,OAAO,GAAG;IAAE,QAAQ,CAAC,EAAE,EAAE,KAAK,CAAC;IAAC,QAAQ,CAAC,MAAM,EAAE,MAAM,CAAA;CAAE,CAAC;AACtE,eAAO,MAAM,IAAI,WAAY,MAAM,KAAG,OAAkC,CAAC"}

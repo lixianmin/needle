@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { SearchUnavailableError } from "../agent-tools/sag/errors.js";
-import { EvidenceJudge, type Judge, type JudgeResult } from "../agent-tools/sag/judge.js";
-import { SiliconflowClient } from "../providers/index.js";
-import { retrieve, retrieveShallow2 } from "../agent-tools/sag/retrieve.js";
-import { FtsStore, type IndexProgress } from "../agent-tools/sag/store.js";
-import { SearchTrace } from "../agent-tools/sag/search-trace.js";
-import { pageOf, retrievalTraceOf } from "../agent-tools/sag/trace.js";
-import type { Candidate, DocumentInput } from "../agent-tools/sag/types.js";
-import type { RewriteLlm, RewriteLlmRequest } from "../agent-tools/sag/rewrite.js";
+import { SearchUnavailableError } from "../src/agent-tools/sag/errors.js";
+import { EvidenceJudge, type Judge, type JudgeResult } from "../src/agent-tools/sag/judge.js";
+import { SiliconflowClient } from "../src/providers/index.js";
+import { retrieve, retrieveShallow2 } from "../src/agent-tools/sag/retrieve.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import { SearchTrace } from "../src/agent-tools/sag/search-trace.js";
+import { pageOf, retrievalTraceOf } from "../src/agent-tools/sag/trace.js";
+import type { Candidate, DocumentInput } from "../src/agent-tools/sag/types.js";
+import type { RewriteLlm, RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
 import { logo, type LogRecord } from "@needle/logo";
 
 const PROGRESS: IndexProgress = {

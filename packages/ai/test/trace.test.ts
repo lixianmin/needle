@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SearchTrace } from "../agent-tools/sag/search-trace.js";
+import { SearchTrace } from "../src/agent-tools/sag/search-trace.js";
 import {
   EVIDENCE_THRESHOLDS,
   evidenceThresholdOf,
@@ -8,8 +8,8 @@ import {
   EXCERPT_CHARS,
   pageOf,
   retrievalTraceOf,
-} from "../agent-tools/sag/trace.js";
-import type { Candidate } from "../agent-tools/sag/types.js";
+} from "../src/agent-tools/sag/trace.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 
 function candidate(id: string, overrides: Partial<Candidate> = {}): Candidate {
   return {

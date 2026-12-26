@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { MISSING_KEY_REASON, WEB_SEARCH_TOOL_NAME, webSearchTool, webTraceOf } from "../agent-tools/index.js";
+import { MISSING_KEY_REASON, WEB_SEARCH_TOOL_NAME, webSearchTool, webTraceOf } from "../src/agent-tools/index.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 /** 一条搜得到的结果：字段与 DeepSeek 官方响应同形。 */

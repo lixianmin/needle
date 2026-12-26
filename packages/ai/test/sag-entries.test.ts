@@ -9,9 +9,9 @@ import {
   type Judge,
   type JudgeResult,
   searchSag,
-} from "../agent-tools/index.js";
-import { FtsStore, type IndexProgress } from "../agent-tools/sag/store.js";
-import type { Candidate } from "../agent-tools/sag/types.js";
+} from "../src/agent-tools/index.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 import { runnerOf } from "./test-doubles.js";
 
 const PROGRESS: IndexProgress = {

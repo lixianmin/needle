@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Expander } from "../agent-tools/sag/expander.js";
-import { FtsStore, type IndexProgress } from "../agent-tools/sag/store.js";
-import type { Candidate, DocumentInput } from "../agent-tools/sag/types.js";
+import { Expander } from "../src/agent-tools/sag/expander.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import type { Candidate, DocumentInput } from "../src/agent-tools/sag/types.js";
 
 /** 测试自造的进度行：写批用例不关心进度，只为 `writeBatch` 收一个。 */
 const PROGRESS: IndexProgress = {

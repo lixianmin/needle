@@ -5,8 +5,8 @@ import {
   deepseekKey,
   searchWeb,
   shapeSearch,
-} from "../agent-tools/lib/deepseek-search.js";
-import { contentKind, htmlToText, shapeFetch } from "../agent-tools/lib/html.js";
+} from "../src/agent-tools/lib/deepseek-search.js";
+import { contentKind, htmlToText, shapeFetch } from "../src/agent-tools/lib/html.js";
 import {
   DEEPSEEK_KEY_ENV,
   DEEPSEEK_SEARCH_URL,
@@ -17,10 +17,10 @@ import {
   MAX_RESPONSE_BYTES,
   MAX_SEARCH_COUNT,
   MISSING_KEY_REASON,
-} from "../agent-tools/lib/limits.js";
-import { clampMaxChars, fetchPage, type FetchImpl } from "../agent-tools/lib/page.js";
-import { truncate } from "../agent-tools/lib/text.js";
-import { redactUrl, sourceMark, urlCheck } from "../agent-tools/lib/url.js";
+} from "../src/agent-tools/lib/limits.js";
+import { clampMaxChars, fetchPage, type FetchImpl } from "../src/agent-tools/lib/page.js";
+import { truncate } from "../src/agent-tools/lib/text.js";
+import { redactUrl, sourceMark, urlCheck } from "../src/agent-tools/lib/url.js";
 
 /** 一次假 fetch 的调用记录：断言「跳了几次、有没有去取内网地址」。 */
 interface FetchCall {

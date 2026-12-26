@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { RewriteLlm, RewriteLlmRequest } from "../agent-tools/sag/rewrite.js";
-import type { Candidate } from "../agent-tools/sag/types.js";
+import type { RewriteLlm, RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 import {
   parseRewriteQuery,
   REWRITE_EVIDENCE_LIMIT,
@@ -13,7 +13,7 @@ import {
   rewriteQueryFromLlm,
   rewriteUserMessageOf,
   weightedTokenCount,
-} from "../agent-tools/sag/rewrite.js";
+} from "../src/agent-tools/sag/rewrite.js";
 
 function candidate(overrides: Partial<Candidate> = {}): Candidate {
   return {

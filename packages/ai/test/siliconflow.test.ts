@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { logo, type LogRecord } from "@needle/logo";
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { LlmLogStore } from "../providers/llm-log.js";
-import { SiliconflowClient, type SystemOneQuestions } from "../providers/siliconflow.js";
+import { LlmLogStore } from "../src/providers/llm-log.js";
+import { SiliconflowClient, type SystemOneQuestions } from "../src/providers/siliconflow.js";
 
 type RequestBody = {
   model: string;

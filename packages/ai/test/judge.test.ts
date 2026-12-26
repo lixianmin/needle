@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { CRITERION, EvidenceJudge, SCORE_NOTE } from "../agent-tools/sag/judge.js";
-import { SiliconflowClient, type SystemOneQuestion } from "../providers/index.js";
-import type { Candidate } from "../agent-tools/sag/types.js";
+import { CRITERION, EvidenceJudge, SCORE_NOTE } from "../src/agent-tools/sag/judge.js";
+import { SiliconflowClient, type SystemOneQuestion } from "../src/providers/index.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 
 type RequestBody = { state: string; questions: Record<string, SystemOneQuestion> };
 
