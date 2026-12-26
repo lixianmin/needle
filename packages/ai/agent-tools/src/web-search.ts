@@ -167,7 +167,7 @@ export function webSearchTool(
   return defineTool({
     name: WEB_SEARCH_TOOL_NAME,
     description:
-      "走 DeepSeek 搜索（POST https://api.deepseek.com/v1/tools/search）搜一次网页：每条给标题 / URL / 正文 / 发布时间，正文按 summary → snippet → content 三级兜底，整体截断到 20000 字符（入参只有 query / count，条数夹在 1～10，不开放 maxChars，免得把上下文交给调用方随手放大）。密钥只从环境变量 DEEPSEEK_API_KEY 读、只进 Authorization 头，不进日志与回执；没配 key 直接报错，不回落到别的搜索源。空结果明确说「无结果」。",
+      "搜索网页获取相关结果：每条含标题、URL、摘要（正文）、发布时间（有则给出）；入参 query 是搜索词，count 是返回条数（默认 5，上限 10），结果整体会截断以控制长度。无结果时明确返回「无结果」，失败时返回可读的错误原因。",
     parameters: SEARCH_PARAMS,
     async execute(params: Static<typeof SEARCH_PARAMS>, _api, context) {
       const startedAt = performance.now();
