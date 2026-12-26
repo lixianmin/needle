@@ -1,0 +1,25 @@
+{
+  "name": "@needle/ai",
+  "version": "0.3.125",
+  "description": "可复用的 agent 联网与知识检索工具与 System One provider：web_search / web_fetch / sag_search",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-schema": "^1.10.0",
+    "@needle/logo": "workspace:*",
+    "html-to-text": "^10.0.1",
+    "jieba-wasm": "^2.4.0",
+    "p-timeout": "^8.1.0"
+  }
+}

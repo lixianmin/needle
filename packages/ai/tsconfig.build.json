@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": ".",
+    "declarationMap": true
+  },
+  "include": [
+    "index.ts",
+    "agent-tools",
+    "providers"
+  ]
+}

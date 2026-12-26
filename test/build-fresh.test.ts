@@ -9,8 +9,7 @@ const TOLERANCE_MS = 2_000;
 const PACKAGES = [
   ["packages/got", "bun run build:got"],
   ["packages/logo", "bun run build:logo"],
-  ["packages/ai/providers", "bun run build:ai-providers"],
-  ["packages/ai/agent-tools", "bun run build:agent-tools"],
+  ["packages/ai", "bun run build:ai"],
   ["packages/shell", "bun run build:shell"],
   ["packages/honox", "bun run build:honox"],
 ] as const;
@@ -41,6 +40,31 @@ function newestMtime(dir: string, skip?: (name: string) => boolean): number {
   }
 
   return newest;
+}
+
+/** 源码文件列表（相对包根）：常规包在 src/ 下，无 src 层的包（如 ai）在包根下。 */
+function sourceFiles(pkgRoot: string): string[] {
+  const srcDir = join(pkgRoot, "src");
+  if (statSync(srcDir, { throwIfNoEntry: false })?.isDirectory() === true) {
+    return walk(srcDir).map((file) => relative(pkgRoot, file));
+  }
+
+  return walk(pkgRoot)
+    .map((file) => relative(pkgRoot, file))
+    .filter((file) => !/^(dist|test|node_modules)\//.test(file));
+}
+
+/** 源码最新 mtime：无 src 层的包在包根下找，跳过 dist / test / node_modules。 */
+function sourceMtime(pkgRoot: string): number {
+  const srcDir = join(pkgRoot, "src");
+  if (statSync(srcDir, { throwIfNoEntry: false })?.isDirectory() === true) {
+    return newestMtime(srcDir);
+  }
+
+  return newestMtime(
+    pkgRoot,
+    (file) => /^(dist|test|node_modules)\//.test(relative(pkgRoot, file)),
+  );
 }
 
 /** dist 里所有 `.d.ts.map` 声明的源文件（相对包根）。 */
@@ -77,9 +101,12 @@ describe("提交的 dist 与源码一致", () => {
   for (const [pkgRoot, command] of PACKAGES) {
     test(`${pkgRoot}/dist 覆盖全部源码文件`, () => {
       const sources = mappedSources(join(ROOT, pkgRoot));
-      const actual = walk(join(ROOT, pkgRoot, "src"))
-        .map((file) => relative(join(ROOT, pkgRoot), file))
-        .filter((file) => file.endsWith(".ts") && !file.endsWith(".generated.ts"));
+      const actual = sourceFiles(join(ROOT, pkgRoot)).filter(
+        (file) =>
+          file.endsWith(".ts") &&
+          !file.endsWith(".d.ts") &&
+          !file.endsWith(".generated.ts"),
+      );
 
       const missing = actual.filter((file) => !sources.has(file));
       // script.generated.ts 是 build:ui 的产物（源码在 src/ui/*.js），不参与这条比对。
@@ -92,7 +119,7 @@ describe("提交的 dist 与源码一致", () => {
 
     test(`${pkgRoot}/dist 不比源码旧`, () => {
       const built = statSync(join(ROOT, pkgRoot, "dist", "index.js")).mtimeMs;
-      const source = newestMtime(join(ROOT, pkgRoot, "src"));
+      const source = sourceMtime(join(ROOT, pkgRoot));
       // 失败时直接抛断言信息，别写成 console.error：断言之后的代码根本不会执行。
       expect({ stale: source - built > TOLERANCE_MS, command }).toEqual({ stale: false, command });
     });

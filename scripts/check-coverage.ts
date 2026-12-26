@@ -20,17 +20,40 @@ interface Totals {
   linesHit: number;
 }
 
-/** 每个声明了 src 的包都必须出现在报告里，没被测到 = 0%，不能静默跳过。 */
+/** 每个声明了 src 或根入口的包都必须出现在报告里，没被测到 = 0%，不能静默跳过。 */
 function packageNames(): string[] {
   return workspacePackageDirs()
     .filter(
-      (dir) => statSync(`${dir}/src`, { throwIfNoEntry: false })?.isDirectory() === true,
+      (dir) =>
+        statSync(`${dir}/src`, { throwIfNoEntry: false })?.isDirectory() === true ||
+        statSync(`${dir}/index.ts`, { throwIfNoEntry: false })?.isFile() === true,
     )
     .map((dir) => relative(process.cwd(), dir).replaceAll("\\", "/").replace(/^packages\//, ""))
     .sort();
 }
 
-/** 每个包出现在报告里就一定能从文件路径认出来：`packages/<包>/src/...`。 */
+/**
+ * 每个包出现在报告里就一定能从文件路径认出来：
+ * - 常规包：`packages/<包>/src/...`；
+ * - `packages/ai`：`index.ts`、`agent-tools/`、`providers/` 直接放在包根下。
+ */
+function packageOf(file: string): string | undefined {
+  const regular = /(?:^|\/)packages\/(.+?)\/src\//.exec(file)?.[1];
+  if (regular !== undefined) {
+    return regular;
+  }
+
+  if (/(?:^|\/)packages\/ai\/index\.ts$/.test(file)) {
+    return "ai";
+  }
+
+  if (/(?:^|\/)packages\/ai\/(?:agent-tools|providers)\//.test(file)) {
+    return "ai";
+  }
+
+  return undefined;
+}
+
 function readTotals(): Map<string, Totals> {
   const totals = new Map<string, Totals>();
   const text = readFileSync(LCOV, "utf8");
@@ -41,7 +64,7 @@ function readTotals(): Map<string, Totals> {
       continue;
     }
 
-    const name = /(?:^|\/)packages\/(.+?)\/src\//.exec(file)?.[1];
+    const name = packageOf(file);
     if (name === undefined) {
       continue;
     }
