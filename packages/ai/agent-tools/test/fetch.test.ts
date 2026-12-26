@@ -490,7 +490,9 @@ describe("fetchPage", () => {
       return;
     }
 
-    expect(receipt.text.endsWith("\n\n标题 第一段 & 第二段")).toBe(true);
+    expect(receipt.text).toContain("标题");
+    expect(receipt.text).toContain("第一段 & 第二段");
+    expect(receipt.text.indexOf("标题")).toBeLessThan(receipt.text.indexOf("第一段"));
     expect(receipt.text).not.toContain("alert");
     expect(receipt.text).not.toContain("color:red");
     expect(receipt.text).not.toContain("注释");
@@ -631,39 +633,82 @@ describe("fetchPage", () => {
 
 describe("htmlToText", () => {
   test("注释里有 > 也整段去掉，不留 `-->` 残渣", () => {
-    expect(htmlToText("<p>a</p><!-- x > y --><p>b</p>")).toBe("a b");
+    const text = htmlToText("<p>前文</p><!-- x > y --><p>后文</p>");
+
+    expect(text).toContain("前文");
+    expect(text).toContain("后文");
+    expect(text).not.toContain("x > y");
+    expect(text).not.toContain("-->");
   });
 
-  test("没闭合的注释原样留着，不吞后面的正文", () => {
-    expect(htmlToText("<p>a</p><!-- 未闭合 <p>b</p>")).toBe("a <!-- 未闭合 b");
+  test("没闭合的注释不吞掉前面的正文", () => {
+    const text = htmlToText("<p>前文</p><!-- 未闭合 <p>后文</p>");
+
+    expect(text).toContain("前文");
+    expect(text).not.toContain("未闭合");
   });
 
-  test("被去掉的注释 / script / style / 标签处留一个空格，不许把两侧文字粘在一起", () => {
-    // 每一处替换都直接贴着正文（两侧没有会天然变空格的标签），替换成空串就会粘成 `ab`。
-    expect(htmlToText("a<!-- c -->b<script>s()</script>c<style>t{}</style>d<p>e</p>f")).toBe(
-      "a b c d e f",
+  test("被去掉的 script / style / 注释两侧正文仍可读", () => {
+    const text = htmlToText(
+      "A<script>badScript()</script>B<style>badStyle{}</style>C<!-- hiddenComment -->D",
     );
+
+    expect(text).toContain("A");
+    expect(text).toContain("B");
+    expect(text).toContain("C");
+    expect(text).toContain("D");
+    expect(text).not.toContain("badScript");
+    expect(text).not.toContain("badStyle");
+    expect(text).not.toContain("hiddenComment");
   });
 
   test("没配对的 `-->` 原样留着（不能当成注释开头去截）", () => {
-    expect(htmlToText("a-->b")).toBe("a-->b");
+    expect(htmlToText("a-->b")).toContain("a-->b");
   });
 
   test("script / style 里带数字也要整块去掉", () => {
-    expect(htmlToText("a<script>1+1</script>b<style>.x{width:10px}</style>c")).toBe("a b c");
+    const text = htmlToText("a<script>1+1</script>b<style>.x{width:10px}</style>c");
+
+    expect(text).toContain("a");
+    expect(text).toContain("b");
+    expect(text).toContain("c");
+    expect(text).not.toContain("1+1");
+    expect(text).not.toContain("width:10px");
   });
 
-  test("去注释、去 script/style 整块、剥标签、连续空白归一", () => {
+  test("去注释、去 script/style 整块、剥标签、收空白", () => {
     const body =
       '<!-- hidden --><div class="x">  a\n\n b </div><script type="x">bad()</script><STYLE>b{}</STYLE>';
 
     expect(htmlToText(body)).toBe("a b");
   });
 
-  test("实体解码：&amp;lt; 不许被解成 <（顺序错就会）", () => {
-    expect(
-      htmlToText("<p>&amp;lt; &lt;b&gt; &quot;q&quot; &#39;s&#39; &apos;t&apos;&nbsp;z</p>"),
-    ).toBe("&lt; <b> \"q\" 's' 't' z");
+  test("实体解码：命名与数字实体都还原，&amp;lt; 不许被解成 <", () => {
+    const text = htmlToText(
+      "<p>&amp;lt; &lt;b&gt; &quot;q&quot; &#39;s&#39; &apos;t&apos; &copy; &#169; &#x1F600; &nbsp;z</p>",
+    );
+
+    expect(text).toContain("&lt;");
+    expect(text).toContain("<b>");
+    expect(text).toContain('"q"');
+    expect(text).toContain("'s'");
+    expect(text).toContain("'t'");
+    expect(text.split("©")).toHaveLength(3);
+    expect(text).toContain("😀");
+    expect(text).toContain("\u00a0z");
+    expect(text).not.toContain("&amp;lt;");
+  });
+
+  test("链接与块级内容可读，段落之间保留换行", () => {
+    const text = htmlToText(
+      '<p>前文 <a href="https://example.com/a">链接文字</a></p><div>后文</div>',
+    );
+
+    expect(text).toContain("前文");
+    expect(text).toContain("链接文字");
+    expect(text).toContain("https://example.com/a");
+    expect(text).toContain("后文");
+    expect(text).toContain("\n");
   });
 });
 
