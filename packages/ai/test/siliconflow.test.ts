@@ -333,12 +333,16 @@ describe("SiliconflowClient", () => {
 
   test("deadlineAt：单次请求的超时取 min(客户端超时, 剩余时间)", async () => {
     const delays: number[] = [];
-    const realSetTimeout = globalThis.setTimeout;
-    globalThis.setTimeout = ((handler: () => void, timeout?: number) => {
-      delays.push(timeout ?? -1);
+    const realTimeout = AbortSignal.timeout;
+    Object.defineProperty(AbortSignal, "timeout", {
+      value: ((value: number) => {
+        delays.push(value);
 
-      return realSetTimeout(handler, timeout);
-    }) as unknown as typeof setTimeout;
+        return realTimeout.call(AbortSignal, 20);
+      }) as typeof AbortSignal.timeout,
+      configurable: true,
+      writable: true,
+    });
     const client = new SiliconflowClient({
       apiKey: "key",
       endpoints: ["https://example.test/systemone"],
@@ -350,7 +354,11 @@ describe("SiliconflowClient", () => {
       await client.noul({ p1: { type: "noul" } }, "state", { deadlineAt: Date.now() + 400 });
       await client.noul({ p1: { type: "noul" } }, "state");
     } finally {
-      globalThis.setTimeout = realSetTimeout;
+      Object.defineProperty(AbortSignal, "timeout", {
+        value: realTimeout,
+        configurable: true,
+        writable: true,
+      });
     }
 
     // 有截止时刻：夹到剩佘时间；没有：就是客户端自己的超时
