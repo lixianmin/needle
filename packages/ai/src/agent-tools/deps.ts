@@ -4,8 +4,8 @@
  * 生产依赖默认只读环境变量 `DEEPSEEK_API_KEY`（空串 = 没配）与全局 `fetch`；
  * 需要别的来源（例如配置中心）时由调用方自己传 deps。
  */
-import { deepseekKey } from "./lib/deepseek-search.js";
 import type { FetchImpl } from "./lib/page.js";
+import { deepseekKey } from "./web-search.js";
 
 export interface WebToolDeps {
   readonly keyOf: () => string;

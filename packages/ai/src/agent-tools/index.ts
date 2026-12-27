@@ -10,14 +10,6 @@ import { webFetchTool } from "./web-fetch.js";
 import { webSearchTool } from "./web-search.js";
 
 export { envDeps, type WebToolDeps } from "./deps.js";
-export {
-  clampCount,
-  deepseekKey,
-  searchWeb,
-  shapeSearch,
-  type SearchReceipt,
-  type SearchResult,
-} from "./lib/deepseek-search.js";
 export { contentKind, shapeFetch, type ContentKind } from "./lib/html.js";
 export { clampMaxChars, type FetchImpl, type FetchReceipt } from "./lib/page.js";
 export {
@@ -60,19 +52,24 @@ export {
   searchSag,
   type SearchSagOptions,
 } from "./sag-search.js";
-export { SAG_TOOL_NAME, WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "./names.js";
+export { SAG_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "./names.js";
 export { fetchOf, type FetchOutcome, webFetchTool } from "./web-fetch.js";
 export {
+  clampCount,
+  deepseekKey,
   MISSING_KEY_REASON,
   searchOf,
   searchTraceOf,
-  type SearchOutcome,
-  WEB_SNIPPET_CHARS,
-  WEB_TRACE_LIMIT,
+  searchWeb,
+  shapeSearch,
+  WEB_SEARCH_SNIPPET_CHARS,
+  WEB_SEARCH_TRACE_LIMIT,
+  type WebSearchOutcome,
+  type WebSearchReceipt,
+  type WebSearchResult,
   webSearchTool,
+  type WebSearchTrace,
   webTraceOf,
-  type WebResultTrace,
-  type WebTrace,
 } from "./web-search.js";
 export {
   type AgenticResult,

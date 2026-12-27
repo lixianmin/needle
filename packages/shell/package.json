@@ -1,6 +1,6 @@
 {
   "name": "@needle/shell",
-  "version": "0.3.129",
+  "version": "0.3.130",
   "description": "浏览器 / 扩展里的 Web Shell 面板",
   "type": "module",
   "sideEffects": false,

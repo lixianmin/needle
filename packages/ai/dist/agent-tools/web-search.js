@@ -1,12 +1,14 @@
 /**
- * `web_search` 工具：判定层在 `lib/deepseek-search.ts`，本文件只做 key 检查、参数夹取与日志。
+ * `web_search` 工具：key 检查、参数夹取、日志与 DeepSeek 搜索实现都在本文件。
  */
 import { defineTool } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
+import { webx } from "@needle/got";
 import { logo } from "@needle/logo";
 import { envDeps } from "./deps.js";
-import { clampCount, searchWeb, } from "./lib/deepseek-search.js";
-import { DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, MISSING_KEY_REASON } from "./lib/limits.js";
+import { DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, DEFAULT_SEARCH_COUNT, FETCH_TIMEOUT_MS, MAX_SEARCH_COUNT, MISSING_KEY_REASON, } from "./lib/limits.js";
+import { fail } from "./lib/result.js";
+import { truncate } from "./lib/text.js";
 import { redactUrl } from "./lib/url.js";
 import { WEB_SEARCH_TOOL_NAME } from "./names.js";
 /** 工具名常量在这里也转出一份；`index.ts` 实际取 `names.ts`。 */
@@ -23,20 +25,112 @@ const SEARCH_PARAMS = obj({
  * 5 是「一眼看清搜到了什么」与体积的折中（单条消息的 trace 增量目标 < 2KB）：
  * 再多就变成把搜索结果搬家，想看全的点链接去原页面。
  */
-export const WEB_TRACE_LIMIT = 5;
+export const WEB_SEARCH_TRACE_LIMIT = 5;
 /**
  * 单条摘要的字数上限。
  *
  * 120 是「窄屏两行说清是哪条」的经验值；摘要再长就把 trace 撑成半篇正文，而正文不进 trace。
  */
-export const WEB_SNIPPET_CHARS = 120;
+export const WEB_SEARCH_SNIPPET_CHARS = 120;
+export function clampCount(raw) {
+    return raw === undefined
+        ? DEFAULT_SEARCH_COUNT
+        : Math.min(Math.max(1, Math.trunc(raw)), MAX_SEARCH_COUNT);
+}
+export function deepseekKey(env) {
+    return (env[DEEPSEEK_KEY_ENV] ?? "").trim();
+}
+function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function oneLine(value) {
+    return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+function entryBody(item) {
+    return [item.summary, item.snippet, item.content].map(oneLine).find((text) => text !== "") ?? "";
+}
+function toEntry(item) {
+    const record = isRecord(item);
+    const url = record ? oneLine(item.url) : "";
+    const title = record ? oneLine(item.title) : "";
+    return record && url !== ""
+        ? { title: title === "" ? url : title, url, summary: entryBody(item), date: oneLine(item.date) }
+        : null;
+}
+function searchEntries(payload) {
+    if (!isRecord(payload)) {
+        return fail("DeepSeek 返回的不是 JSON 对象");
+    }
+    const results = payload.results;
+    if (!Array.isArray(results)) {
+        return fail(results === undefined
+            ? "DeepSeek 响应缺 results（接口形状变了，不猜）"
+            : "DeepSeek 响应的 results 不是数组（接口形状变了，不猜）");
+    }
+    const entries = results.map(toEntry).filter((entry) => entry !== null);
+    return { ok: true, entries };
+}
+function renderEntry(entry, index) {
+    const extra = `${entry.summary === "" ? "" : `\n   摘要：${entry.summary}`}${entry.date === "" ? "" : `\n   时间：${entry.date}`}`;
+    return `${index + 1}. ${entry.title}\n   ${entry.url}${extra}`;
+}
+function resultOf(entry) {
+    return {
+        title: entry.title,
+        url: entry.url,
+        snippet: entry.summary,
+        ...(entry.date === "" ? {} : { publishedAt: entry.date }),
+    };
+}
+/**
+ * 把搜索响应裁成日志/工具可用的文本：返回结构化结果与拼接正文。
+ * 不把响应正文拼进错误原因（可能是任意内容，也会把错误变噪声）。
+ */
+export function shapeSearch(payload, maxChars) {
+    const parsed = searchEntries(payload);
+    if (!parsed.ok) {
+        return parsed;
+    }
+    const results = parsed.entries.map(resultOf);
+    return parsed.entries.length === 0
+        ? { ok: true, text: "无结果（DeepSeek 搜索没有返回条目）", results }
+        : { ok: true, text: truncate(parsed.entries.map(renderEntry).join("\n"), maxChars), results };
+}
+export async function searchWeb(fetchImpl, key, query, count, maxChars, cancel) {
+    // webx 在收到 signal 时不再挂自己的超时计时器：这里先合并取消与 15s 超时，两个都保留。
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+    const result = await webx.post(DEEPSEEK_SEARCH_URL, {
+        headers: { Authorization: `Bearer ${key}` },
+        body: { query, count, need_content: true },
+        retry: 0,
+        fetch: fetchImpl,
+        signal,
+    });
+    if (result.error !== null) {
+        return fail(result.error.message);
+    }
+    const { data } = result.response;
+    // webx 解析失败会退回原文字符串；沿用「返回的不是 JSON」这一句，不让它混成形状错误。
+    if (typeof data === "string") {
+        try {
+            JSON.parse(data);
+        }
+        catch {
+            return fail("DeepSeek 返回的不是 JSON");
+        }
+    }
+    return shapeSearch(data, maxChars);
+}
 /** 按码点截断摘要，超长补「…」。只影响 trace：给模型的 `text` 用不截断的原文。 */
 function clipSnippet(text) {
     const chars = Array.from(text);
-    return chars.length > WEB_SNIPPET_CHARS ? `${chars.slice(0, WEB_SNIPPET_CHARS).join("")}…` : text;
+    return chars.length > WEB_SEARCH_SNIPPET_CHARS
+        ? `${chars.slice(0, WEB_SEARCH_SNIPPET_CHARS).join("")}…`
+        : text;
 }
 /**
- * 搜索结果 → 工具 `details` 里的 trace：前 {@link WEB_TRACE_LIMIT} 条，摘要截短，URL 脱敏。
+ * 搜索结果 → 工具 `details` 里的 trace：前 {@link WEB_SEARCH_TRACE_LIMIT} 条，摘要截短，URL 脱敏。
  *
  * 脱敏是必须的：`details` 会随 `step` 帧出去、也会落 `chat_message.steps`，带 `user:pass@`
  * 的地址一旦落库就是永久的凭据泄漏（与日志同一个口径，见 `redactUrl`）。
@@ -45,7 +139,7 @@ function clipSnippet(text) {
 export function searchTraceOf(results) {
     return {
         count: results.length,
-        results: results.slice(0, WEB_TRACE_LIMIT).map((result) => ({
+        results: results.slice(0, WEB_SEARCH_TRACE_LIMIT).map((result) => ({
             title: result.title,
             url: redactUrl(result.url),
             snippet: clipSnippet(result.snippet),
