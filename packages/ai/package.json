@@ -1,6 +1,6 @@
 {
   "name": "@needle/ai",
-  "version": "0.3.132",
+  "version": "0.3.133",
   "description": "可复用的 agent 联网与知识检索工具与 System One provider：web_search / web_fetch / sag_search",
   "type": "module",
   "sideEffects": false,
@@ -15,8 +15,8 @@
     "dist"
   ],
   "dependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
     "@earendil-works/pi-schema": "^1.12.0",
     "@needle/got": "workspace:*",
     "@needle/logo": "workspace:*",
