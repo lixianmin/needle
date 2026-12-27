@@ -3,20 +3,44 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type {
+  ClassifierBoolQuestion,
+  ClassifierContext,
+  JsonObject,
+} from "@earendil-works/pi-ai";
 import { logo, type LogRecord } from "@needle/logo";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { JevClassifier } from "../src/agent-tools/sag/jev.js";
 import { LlmLogStore } from "../src/agent-tools/sag/llm-log.js";
-import type { SystemOneQuestions } from "../src/agent-tools/sag/types.js";
 
+type WireQuestion = {
+  type: string;
+  instructions?: string;
+  criteria?: { true: string; false: string };
+};
 type RequestBody = {
   model: string;
-  state: string;
-  questions: SystemOneQuestions;
+  state: Record<string, unknown>;
+  questions: Record<string, WireQuestion>;
 };
 
-function responseFor(questions: SystemOneQuestions): Response {
+function boolQuestion(instructions = JSON.stringify({ question: "q" })): ClassifierBoolQuestion {
+  return {
+    type: "bool",
+    instructions,
+    criteria: { true: "t", false: "f" },
+  };
+}
+
+function contextOf(
+  questions: Record<string, ClassifierBoolQuestion>,
+  state: JsonObject = {},
+): ClassifierContext {
+  return { state, questions };
+}
+
+function responseFor(questions: Record<string, WireQuestion>): Response {
   const answers: Record<string, unknown> = {};
   for (const [key, question] of Object.entries(questions)) {
     if (question.type === "noul") {
@@ -81,19 +105,28 @@ describe("JevClassifier 判分适配", () => {
     const calls: RequestBody[] = [];
     const seen: { url: string; headers: Headers }[] = [];
     const client = siliconflow(recordingFetch(calls, seen));
-    const questions: SystemOneQuestions = {
-      p1: {
-        type: "noul",
-        instructions: { question: "q" },
-        criteria: { true: "t", false: "f" },
-      },
+    const state = { original_question: "q" };
+    const questions = {
+      p1: boolQuestion(JSON.stringify({ question: "q" })),
     };
 
-    expect(await client.noul(questions, "state")).toStrictEqual([{ key: "p1", truth: 0.75 }]);
+    expect(await client.noul({ state, questions })).toStrictEqual({
+      p1: { type: "bool", probability: 0.75 },
+    });
     expect(seen[0]?.url).toBe("https://api.siliconflow.cn/v1/systemone");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
     expect(seen[0]?.headers.get("x-opencode-session")).toBeNull();
-    expect(calls[0]).toStrictEqual({ model: "Kev-4b", state: "state", questions });
+    expect(calls[0]).toStrictEqual({
+      model: "Kev-4b",
+      state,
+      questions: {
+        p1: {
+          type: "noul",
+          instructions: JSON.stringify({ question: "q" }),
+          criteria: { true: "t", false: "f" },
+        },
+      },
+    });
   });
 
   test("OpenCode 走内置 provider：端点、会话头与 jev-1.14", async () => {
@@ -104,7 +137,7 @@ describe("JevClassifier 判分适配", () => {
       session: "sid-1",
     });
 
-    await client.noul({ p1: { type: "noul" } }, "state");
+    await client.noul(contextOf({ p1: boolQuestion() }));
 
     expect(seen[0]?.url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
@@ -120,7 +153,7 @@ describe("JevClassifier 判分适配", () => {
       model: "custom-opencode-model",
     });
 
-    await client.noul({ p1: { type: "noul" } }, "state");
+    await client.noul(contextOf({ p1: boolQuestion() }));
 
     expect(calls[0]?.model).toBe("custom-opencode-model");
     expect(
@@ -136,45 +169,37 @@ describe("JevClassifier 判分适配", () => {
   test("按 token 预算分批，单批不超预算", async () => {
     const calls: RequestBody[] = [];
     const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
-    const question = (text: string) => ({
-      type: "noul" as const,
-      instructions: { question: text.repeat(100) },
-    });
+    const question = (text: string) =>
+      boolQuestion(JSON.stringify({ question: text.repeat(100) }));
 
-    const answers = await client.noul({ p1: question("a"), p2: question("b") }, "state");
+    const answers = await client.noul(contextOf({ p1: question("a"), p2: question("b") }));
 
     expect(calls).toHaveLength(2);
     expect(calls.map((call) => Object.keys(call.questions).length)).toStrictEqual([1, 1]);
-    expect(answers).toHaveLength(2);
+    expect(Object.keys(answers)).toStrictEqual(["p1", "p2"]);
   });
 
   test("一批最多 32 条：39 条候选切成 32 + 7，每批 token 预算仍生效", async () => {
     const calls: RequestBody[] = [];
     const client = siliconflow(recordingFetch(calls));
-    const questions: SystemOneQuestions = Object.fromEntries(
-      Array.from({ length: 39 }, (_, index) => [
-        `p${index}`,
-        { type: "noul" as const, instructions: { question: `q${index}` } },
-      ]),
+    const questions = Object.fromEntries(
+      Array.from({ length: 39 }, (_, index) => [`p${index}`, boolQuestion(`q${index}`)]),
     );
 
-    const answers = await client.noul(questions, "state");
+    const answers = await client.noul(contextOf(questions));
 
     expect(calls.map((call) => Object.keys(call.questions).length)).toStrictEqual([32, 7]);
-    expect(answers).toHaveLength(39);
+    expect(Object.keys(answers)).toHaveLength(39);
   });
 
   test("条数上限之外 token 预算仍先切：预算只够两条时 39 条候选每批两条", async () => {
     const calls: RequestBody[] = [];
     const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
-    const questions: SystemOneQuestions = Object.fromEntries(
-      Array.from({ length: 39 }, (_, index) => [
-        `p${index}`,
-        { type: "noul" as const, instructions: { question: `q${index}` } },
-      ]),
+    const questions = Object.fromEntries(
+      Array.from({ length: 39 }, (_, index) => [`p${index}`, boolQuestion(`q${index}`)]),
     );
 
-    await client.noul(questions, "state");
+    await client.noul(contextOf(questions));
 
     const sizes = calls.map((call) => Object.keys(call.questions).length);
     expect(sizes).toStrictEqual([2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1]);
@@ -185,7 +210,7 @@ describe("JevClassifier 判分适配", () => {
     const client = siliconflow(recordingFetch(calls), { contextTokens: 1500 });
 
     await expect(
-      client.noul({ p1: { type: "noul" } }, "汉".repeat(600)),
+      client.noul(contextOf({ p1: boolQuestion() }, { text: "汉".repeat(600) })),
     ).rejects.toThrow(/state 已超过上下文预算/u);
     expect(calls).toHaveLength(0);
   });
@@ -195,16 +220,15 @@ describe("JevClassifier 判分适配", () => {
     const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
 
     const answers = await client.noul(
-      {
-        small: { type: "noul", instructions: { question: "ok" } },
-        huge: { type: "noul", instructions: { question: "x".repeat(100_000) } },
-      },
-      "state",
+      contextOf({
+        small: boolQuestion("ok"),
+        huge: boolQuestion("x".repeat(100_000)),
+      }),
     );
 
     expect(calls).toHaveLength(1);
     expect(Object.keys(calls[0]?.questions ?? {})).toStrictEqual(["small"]);
-    expect(answers.map((answer) => answer.key)).toStrictEqual(["small"]);
+    expect(Object.keys(answers)).toStrictEqual(["small"]);
   });
 
   test("超时：退避重试后成功", async () => {
@@ -220,9 +244,9 @@ describe("JevClassifier 判分适配", () => {
 
     const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
-    expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
-      { key: "p1", truth: 0.5 },
-    ]);
+    expect(await client.noul(contextOf({ p1: boolQuestion() }))).toStrictEqual({
+      p1: { type: "bool", probability: 0.5 },
+    });
     expect(attempts).toBe(2);
   });
 
@@ -238,9 +262,9 @@ describe("JevClassifier 判分适配", () => {
     }) as unknown as typeof fetch;
     const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
-    expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
-      { key: "p1", truth: 0.5 },
-    ]);
+    expect(await client.noul(contextOf({ p1: boolQuestion() }))).toStrictEqual({
+      p1: { type: "bool", probability: 0.5 },
+    });
     expect(attempts).toBe(2);
   });
 
@@ -256,9 +280,9 @@ describe("JevClassifier 判分适配", () => {
     }) as unknown as typeof fetch;
     const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
-    expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
-      { key: "p1", truth: 0.5 },
-    ]);
+    expect(await client.noul(contextOf({ p1: boolQuestion() }))).toStrictEqual({
+      p1: { type: "bool", probability: 0.5 },
+    });
     expect(attempts).toBe(2);
   });
 
@@ -271,7 +295,7 @@ describe("JevClassifier 判分适配", () => {
     }) as unknown as typeof fetch;
     const client = siliconflow(fakeFetch, { retries: 3, retryDelayMs: 0 });
 
-    await expect(client.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/400/u);
+    await expect(client.noul(contextOf({ p1: boolQuestion() }))).rejects.toThrow(/400/u);
     expect(attempts).toBe(1);
   });
 
@@ -283,7 +307,9 @@ describe("JevClassifier 判分适配", () => {
 
     let error: unknown;
     const logs = await logsOf(async () => {
-      error = await client.noul({ p1: { type: "noul" } }, "state").catch((cause: unknown) => cause);
+      error = await client
+        .noul(contextOf({ p1: boolQuestion() }))
+        .catch((cause: unknown) => cause);
     });
 
     const warns = logs.filter((record) => record.msg === "systemone 尝试失败");
@@ -302,7 +328,7 @@ describe("JevClassifier 判分适配", () => {
     const client = siliconflow(fakeFetch, { retries: 3, retryDelayMs: 0 });
 
     const logs = await logsOf(() =>
-      client.noul({ p1: { type: "noul" } }, "state").catch(() => undefined),
+      client.noul(contextOf({ p1: boolQuestion() })).catch(() => undefined),
     );
 
     const warns = logs.filter((record) => record.msg === "systemone 尝试失败");
@@ -324,10 +350,11 @@ describe("JevClassifier 判分适配", () => {
       writable: true,
     });
     const client = siliconflow(recordingFetch([]), { timeoutMs: 5000 });
+    const context = contextOf({ p1: boolQuestion() });
 
     try {
-      await client.noul({ p1: { type: "noul" } }, "state", { deadlineAt: Date.now() + 400 });
-      await client.noul({ p1: { type: "noul" } }, "state");
+      await client.noul(context, { deadlineAt: Date.now() + 400 });
+      await client.noul(context);
     } finally {
       Object.defineProperty(AbortSignal, "timeout", {
         value: realTimeout,
@@ -346,7 +373,7 @@ describe("JevClassifier 判分适配", () => {
     const client = siliconflow(recordingFetch(calls));
 
     await expect(
-      client.noul({ p1: { type: "noul" } }, "state", { deadlineAt: Date.now() - 1 }),
+      client.noul(contextOf({ p1: boolQuestion() }), { deadlineAt: Date.now() - 1 }),
     ).rejects.toThrow(/总时限/u);
     expect(calls).toHaveLength(0);
   });
@@ -356,15 +383,16 @@ describe("JevClassifier 判分适配", () => {
 
     const badFetch = (answers: unknown): typeof fetch =>
       (async () => new Response(JSON.stringify(answers), { status: 200 })) as unknown as typeof fetch;
+    const context = contextOf({ p1: boolQuestion() });
 
     const missing = siliconflow(badFetch({}));
-    await expect(missing.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow();
+    await expect(missing.noul(context)).rejects.toThrow();
 
     const wrongType = siliconflow(badFetch({ answers: { p1: { type: "score", noul: 0.5 } } }));
-    await expect(wrongType.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/type|bool/u);
+    await expect(wrongType.noul(context)).rejects.toThrow(/type|bool/u);
 
     const outOfRange = siliconflow(badFetch({ answers: { p1: { type: "noul", noul: 1.5 } } }));
-    await expect(outOfRange.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/0～1/u);
+    await expect(outOfRange.noul(context)).rejects.toThrow(/0～1/u);
   });
 });
 
@@ -393,11 +421,13 @@ describe("noul 的链路日志", () => {
     const calls: RequestBody[] = [];
     const client = judgeClient(recordingFetch(calls));
     const requestId = "c-judge-ok";
-    const questions: SystemOneQuestions = { candidate_1: { type: "noul" } };
+    const questions = { candidate_1: boolQuestion() };
+    const state = { original_question: "q" };
+    const context = { state, questions };
 
     const records = await logsOf(async () => {
-      await client.noul(questions, "state", { requestId });
-      await client.noul(questions, "state", { requestId });
+      await client.noul(context, { requestId });
+      await client.noul(context, { requestId });
     });
 
     const requests = records.filter((record) => record.msg === "llm.request");
@@ -408,11 +438,14 @@ describe("noul 的链路日志", () => {
     const payload = readFileSync(join(JUDGE_LOG_ROOT, requestId, "judge-1.json"), "utf8");
     expect(requests[0]?.payloadSha256).toBe(sha256Of(payload));
     expect(requests[0]?.payloadBytes).toBe(new TextEncoder().encode(payload).length);
-    expect(JSON.parse(payload)).toStrictEqual({ model: "Kev-4b", state: "state", questions });
+    expect(JSON.parse(payload)).toStrictEqual({ model: "Kev-4b", state, questions });
+    expect(calls[0]?.state).toStrictEqual(state);
+    expect(calls[0]?.questions.candidate_1?.type).toBe("noul");
+    expect(typeof calls[0]?.questions.candidate_1?.instructions).toBe("string");
 
     const answer = readFileSync(join(JUDGE_LOG_ROOT, requestId, "judge-1-answer.json"), "utf8");
     expect(JSON.parse(answer)).toStrictEqual({
-      candidate_1: { type: "noul", noul: 0.75 },
+      candidate_1: { type: "bool", probability: 0.75 },
     });
 
     const responses = records.filter((record) => record.msg === "llm.response");
@@ -427,7 +460,9 @@ describe("noul 的链路日志", () => {
     const client = judgeClient(recordingFetch(calls));
     const dirsBefore = readdirSync(JUDGE_LOG_ROOT).length;
 
-    const records = await logsOf(() => client.noul({ candidate_1: { type: "noul" } }, "state"));
+    const records = await logsOf(() =>
+      client.noul(contextOf({ candidate_1: boolQuestion() })),
+    );
 
     expect(records.filter((record) => record.msg === "llm.request")).toHaveLength(0);
     expect(records.filter((record) => record.msg === "llm.response")).toHaveLength(0);
@@ -444,7 +479,7 @@ describe("noul 的链路日志", () => {
     let error: unknown;
     const records = await logsOf(async () => {
       error = await client
-        .noul({ candidate_1: { type: "noul" } }, "state", { requestId })
+        .noul(contextOf({ candidate_1: boolQuestion() }), { requestId })
         .catch((cause: unknown) => cause);
     });
 
@@ -469,7 +504,7 @@ describe("noul 的链路日志", () => {
     let error: unknown;
     const records = await logsOf(async () => {
       error = await client
-        .noul({ candidate_1: { type: "noul" } }, "state", { requestId })
+        .noul(contextOf({ candidate_1: boolQuestion() }), { requestId })
         .catch((cause: unknown) => cause);
     });
 
@@ -491,15 +526,18 @@ describe("noul 的链路日志", () => {
       logStore: new LlmLogStore(blocked),
     });
     const requestId = "c-judge-blocked";
-    const questions: SystemOneQuestions = { candidate_1: { type: "noul" } };
+    const questions = { candidate_1: boolQuestion() };
+    const state = { original_question: "q" };
 
-    const records = await logsOf(() => client.noul(questions, "state", { requestId }));
+    const records = await logsOf(() =>
+      client.noul({ state, questions }, { requestId }),
+    );
 
     expect(calls).toHaveLength(1);
     const request = records.find((record) => record.msg === "llm.request");
     expect(request).toMatchObject({ requestId, messages: 1, payloadWriteFailed: true });
     expect(request?.payloadSha256).toBe(
-      sha256Of(JSON.stringify({ model: "Kev-4b", state: "state", questions })),
+      sha256Of(JSON.stringify({ model: "Kev-4b", state, questions })),
     );
     expect(records.find((record) => record.msg === "llm.response")).toMatchObject({
       requestId,
