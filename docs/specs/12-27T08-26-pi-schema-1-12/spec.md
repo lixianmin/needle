@@ -12,13 +12,14 @@
   - 根 `package.json` devDependencies；
   - `packages/got/package.json` dependencies（webx 的 schema 校验用）；
   - `packages/honox/package.json` dependencies；
-  - `packages/ai/package.json` dependencies。
+  - `packages/ai/package.json` dependencies；
+  - `examples/honox-app/package.json`（示例 app 独立 lockfile，另锁了自己的 `bun.lock`）。
 - `bun.lock` 里解析到 `1.10.0`（`@earendil-works/pi-durable@1.10.0` 也自带 `pi-schema 1.10.0` 依赖）。
 
 ## 范围
 
-1. 四个 `package.json`（根、`packages/got`、`packages/honox`、`packages/ai`）把 `@earendil-works/pi-schema` 从 `^1.10.0` 改为 `^1.12.0`。
-2. `bun install` 刷新 `bun.lock`（确认顶层解析到 `1.12.0`）。
+1. 五个 `package.json`（根、`packages/got`、`packages/honox`、`packages/ai`、`examples/honox-app`）把 `@earendil-works/pi-schema` 从 `^1.10.0` 改为 `^1.12.0`。
+2. `bun install` 刷新根 `bun.lock`，并在 `examples/honox-app` 里 `bun install` 刷新示例自己的 `bun.lock`（确认都解析到 `1.12.0`）。
 3. 若 1.11/1.12 有 API/类型变化，修到编译、测试通过（只在必要时改调用点，不改业务行为）；
    重建 `dist`（`bun run build` 或 `bun run gates` 里的构建步会做）。
 4. 全量验证：`bun run gates` 全绿（含 `tsc --noEmit`、测试、覆盖率、example typecheck、smoke）。
