@@ -5,7 +5,7 @@
     "": {
       "name": "needle",
       "devDependencies": {
-        "@earendil-works/pi-schema": "^1.10.0",
+        "@earendil-works/pi-schema": "^1.12.0",
         "@needle/ai": "workspace:*",
         "@needle/got": "workspace:*",
         "@needle/honox": "workspace:*",
@@ -23,10 +23,10 @@
     },
     "packages/ai": {
       "name": "@needle/ai",
-      "version": "0.3.128",
+      "version": "0.3.129",
       "dependencies": {
         "@earendil-works/pi-durable": "1.10.0",
-        "@earendil-works/pi-schema": "^1.10.0",
+        "@earendil-works/pi-schema": "^1.12.0",
         "@needle/got": "workspace:*",
         "@needle/logo": "workspace:*",
         "html-to-text": "^10.0.1",
@@ -36,16 +36,16 @@
     },
     "packages/got": {
       "name": "@needle/got",
-      "version": "0.3.128",
+      "version": "0.3.129",
       "dependencies": {
-        "@earendil-works/pi-schema": "^1.10.0",
+        "@earendil-works/pi-schema": "^1.12.0",
       },
     },
     "packages/honox": {
       "name": "@needle/honox",
-      "version": "0.3.128",
+      "version": "0.3.129",
       "dependencies": {
-        "@earendil-works/pi-schema": "^1.10.0",
+        "@earendil-works/pi-schema": "^1.12.0",
         "@needle/got": "workspace:*",
         "@needle/logo": "workspace:*",
         "@needle/shell": "workspace:*",
@@ -66,11 +66,11 @@
     },
     "packages/logo": {
       "name": "@needle/logo",
-      "version": "0.3.128",
+      "version": "0.3.129",
     },
     "packages/mutate": {
       "name": "@needle/mutate",
-      "version": "0.3.128",
+      "version": "0.3.129",
       "bin": {
         "needle-mutate": "./dist/bin.js",
       },
@@ -80,7 +80,7 @@
     },
     "packages/shell": {
       "name": "@needle/shell",
-      "version": "0.3.128",
+      "version": "0.3.129",
       "dependencies": {
         "@needle/logo": "workspace:*",
       },
@@ -225,7 +225,7 @@
 
     "@earendil-works/pi-images": ["@earendil-works/pi-images@0.1.1", "", {}, "sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw=="],
 
-    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
+    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.12.0", "", {}, "sha512-S2EtyTUr3yatxbGNEOebOCQz7hY9UaRK7xps6Zmn00J2RYrkjejaqGWOxQRTMYOBWvn4HU0DGuT2JlPrS9IN6g=="],
 
     "@earendil-works/pi-telemetry": ["@earendil-works/pi-telemetry@1.10.0", "", {}, "sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw=="],
 
@@ -830,6 +830,12 @@
     "@aws-sdk/nested-clients/@smithy/node-http-handler": ["@smithy/node-http-handler@4.14.2", "", { "dependencies": { "@smithy/core": "^3.39.0", "@smithy/types": "^4.20.0", "tslib": "^2.6.2" } }, "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w=="],
 
     "@babel/generator/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@earendil-works/chord/@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
+
+    "@earendil-works/pi-ai/@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
+
+    "@earendil-works/pi-durable/@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
 
     "@jridgewell/gen-mapping/@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 

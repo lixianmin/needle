@@ -5,7 +5,7 @@
     "": {
       "name": "honox-app",
       "dependencies": {
-        "@earendil-works/pi-schema": "^1.10.0",
+        "@earendil-works/pi-schema": "^1.12.0",
         "@needle/honox": "link:../../packages/honox",
         "@needle/logo": "link:../../packages/logo",
         "@needle/shell": "link:../../packages/shell",
@@ -18,7 +18,7 @@
     },
   },
   "packages": {
-    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
+    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.12.0", "", {}, "sha512-S2EtyTUr3yatxbGNEOebOCQz7hY9UaRK7xps6Zmn00J2RYrkjejaqGWOxQRTMYOBWvn4HU0DGuT2JlPrS9IN6g=="],
 
     "@needle/honox": ["@needle/honox@link:../../packages/honox", {}],
 
