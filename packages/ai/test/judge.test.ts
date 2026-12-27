@@ -1,10 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
 import { JevClassifier } from "../src/agent-tools/sag/jev.js";
-import { CRITERION, EvidenceJudge, SCORE_NOTE } from "../src/agent-tools/sag/judge.js";
-import type { Candidate, SystemOneQuestion } from "../src/agent-tools/sag/types.js";
+import { CRITERION, EvidenceJudge, FALSE_CRITERION, SCORE_NOTE, TRUE_CRITERION } from "../src/agent-tools/sag/judge.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 
-type RequestBody = { state: string; questions: Record<string, SystemOneQuestion> };
+type WireQuestion = {
+  type: string;
+  instructions: string;
+  criteria: { true: string; false: string };
+};
+type RequestBody = {
+  state: Record<string, unknown>;
+  questions: Record<string, WireQuestion>;
+};
 
 function candidate(id: string, content: string): Candidate {
   return {
@@ -61,13 +69,17 @@ describe("EvidenceJudge", () => {
     // 一次请求就成：trace 的 attempts 靠它数次数
     expect(result.attempts).toBe(1);
     expect(Object.keys(calls[0]?.questions ?? {})).toStrictEqual(["candidate_1", "candidate_2"]);
-    expect(calls[0]?.questions.candidate_1?.instructions?.candidate_passage).toBe("first passage");
-    expect(calls[0]?.questions.candidate_1?.instructions?.candidate_heading).toBe("Heading");
-    expect(calls[0]?.questions.candidate_1?.instructions?.question).toBe(CRITERION);
-    const state = JSON.parse(calls[0]?.state ?? "{}") as Record<string, unknown>;
-    expect(state.original_question).toBe("original question");
-    expect(state.previously_retrieved_evidence).toStrictEqual([]);
-    expect(state.evidence_score_note).toBeUndefined();
+    const question = calls[0]?.questions.candidate_1;
+    expect(question?.type).toBe("noul");
+    expect(typeof question?.instructions).toBe("string");
+    const instructions = JSON.parse(question?.instructions ?? "{}") as Record<string, unknown>;
+    expect(instructions.candidate_passage).toBe("first passage");
+    expect(instructions.candidate_heading).toBe("Heading");
+    expect(instructions.question).toBe(CRITERION);
+    expect(question?.criteria).toStrictEqual({ true: TRUE_CRITERION, false: FALSE_CRITERION });
+    expect(calls[0]?.state.original_question).toBe("original question");
+    expect(calls[0]?.state.previously_retrieved_evidence).toStrictEqual([]);
+    expect(calls[0]?.state.evidence_score_note).toBeUndefined();
   });
 
   test("第二轮：evidence 每条带 previous_jev_score，state 带 evidence_score_note", async () => {
@@ -80,9 +92,8 @@ describe("EvidenceJudge", () => {
 
     await judge.judge("original question", [candidate("1", "fresh passage")], evidence);
 
-    const state = JSON.parse(calls[0]?.state ?? "{}") as Record<string, unknown>;
-    expect(state.evidence_score_note).toBe(SCORE_NOTE);
-    expect(state.previously_retrieved_evidence).toStrictEqual([
+    expect(calls[0]?.state.evidence_score_note).toBe(SCORE_NOTE);
+    expect(calls[0]?.state.previously_retrieved_evidence).toStrictEqual([
       { title: "Title", passage: "earlier one", heading: "Heading", previous_jev_score: 0.4 },
       { title: "Title", passage: "earlier two", heading: "Heading", previous_jev_score: 0.3 },
     ]);

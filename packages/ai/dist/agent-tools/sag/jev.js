@@ -58,24 +58,30 @@ export class JevClassifier {
         this._fetchImpl = options.fetchImpl;
         this._logStore = options.logStore ?? new LlmLogStore();
     }
-    async noul(questions, state, options) {
+    async noul(context, options) {
         const requestId = options?.requestId;
         const call = requestId === undefined ? 0 : this._nextCall(requestId);
         const startedAt = Date.now();
         if (requestId !== undefined) {
-            this._logNoulRequest(requestId, call, questions, state);
+            this._logNoulRequest(requestId, call, context);
         }
         let outcome = null;
         try {
-            const asked = await this._ask(questions, state, options);
+            const asked = await this._ask(context, options);
             outcome = asked;
-            const answers = asked.sent.map((key) => {
+            const answers = {};
+            for (const key of asked.sent) {
                 const answer = answerOf(asked.answers, key);
-                typeOf(answer, key, "noul");
-                return { key, truth: probabilityOf(answer.noul, `answers.${key}.noul`) };
-            });
+                if (answer.type !== "bool") {
+                    throw new Error(`systemone 的 answers.${key}.type 不是 bool`);
+                }
+                answers[key] = {
+                    type: "bool",
+                    probability: probabilityOf(answer.probability, `answers.${key}.probability`),
+                };
+            }
             if (requestId !== undefined) {
-                const stored = this._logStore.write(requestId, `${JUDGE_LOG_PREFIX}-${String(call)}-answer.json`, jsonTextOf(asked.answers));
+                const stored = this._logStore.write(requestId, `${JUDGE_LOG_PREFIX}-${String(call)}-answer.json`, jsonTextOf(answers));
                 this._logNoulResponse(requestId, call, {
                     status: asked.status,
                     ttfbMs: Date.now() - startedAt,
@@ -97,13 +103,13 @@ export class JevClassifier {
             throw cause;
         }
     }
-    async _ask(questions, state, options) {
+    async _ask(context, options) {
         const merged = {};
         const sent = [];
         let status = null;
         let attempts = 0;
-        for (const batch of this._batches(questions, state)) {
-            const outcome = await this._requestBatch(batch, state, options, attempts);
+        for (const batch of this._batches(context.questions, context.state)) {
+            const outcome = await this._requestBatch(batch, context.state, options, attempts);
             attempts = outcome.attempts;
             status = outcome.status;
             Object.assign(merged, outcome.answers);
@@ -165,7 +171,7 @@ export class JevClassifier {
                 lastStatus = status;
                 if (result.stopReason === "stop") {
                     return {
-                        answers: wireAnswersOf(batch.questions, result.answers),
+                        answers: result.answers,
                         attempts: attemptsSoFar + newAttempts,
                         status,
                     };
@@ -216,15 +222,15 @@ export class JevClassifier {
         }
         return call;
     }
-    _logNoulRequest(requestId, call, questions, state) {
+    _logNoulRequest(requestId, call, context) {
         const model = this._model.id;
-        const stored = this._logStore.write(requestId, `${JUDGE_LOG_PREFIX}-${String(call)}.json`, jsonTextOf({ model, state, questions }));
+        const stored = this._logStore.write(requestId, `${JUDGE_LOG_PREFIX}-${String(call)}.json`, jsonTextOf({ model, state: context.state, questions: context.questions }));
         logo.info("llm.request", {
             requestId,
             call,
             kind: "noul",
             model,
-            messages: Object.keys(questions).length,
+            messages: Object.keys(context.questions).length,
             payloadBytes: stored.bytes,
             payloadSha256: stored.sha256,
             ...(stored.ok ? {} : { payloadWriteFailed: true }),
@@ -273,53 +279,12 @@ function answerOf(answers, key) {
     }
     return answer;
 }
-function typeOf(answer, key, expected) {
-    if (answer.type !== expected) {
-        throw new Error(`systemone 的 answers.${key}.type 不是 ${expected}`);
-    }
-}
 function probabilityOf(value, where) {
     const number = numberField(value, where);
     if (number < 0 || number > 1) {
         throw new Error(`systemone 的 ${where} 不在 0～1`);
     }
     return number;
-}
-function wireAnswersOf(questions, answers) {
-    const rows = {};
-    for (const [key, question] of Object.entries(questions)) {
-        const answer = answers[key];
-        if (answer === undefined) {
-            throw new Error(`systemone 响应缺少 answers.${key}`);
-        }
-        if (question.type === "noul") {
-            if (answer.type !== "bool") {
-                throw new Error(`systemone 的 answers.${key}.type 不是 noul`);
-            }
-            rows[key] = {
-                type: "noul",
-                noul: probabilityOf(answer.probability, `answers.${key}.noul`),
-            };
-        }
-        else if (question.type === "choice") {
-            if (answer.type !== "choice") {
-                throw new Error(`systemone 的 answers.${key}.type 不是 choice`);
-            }
-            rows[key] = {
-                type: "choice",
-                choice: answer.choice,
-                confidence: answer.confidence,
-                probabilities: answer.probabilities,
-            };
-        }
-        else {
-            if (answer.type !== "score") {
-                throw new Error(`systemone 的 answers.${key}.type 不是 score`);
-            }
-            rows[key] = { type: "score", score: answer.score, confidence: answer.confidence };
-        }
-    }
-    return rows;
 }
 function timeoutOf(result, signal, status) {
     if (status !== null) {

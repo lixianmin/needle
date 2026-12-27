@@ -1,6 +1,10 @@
+/**
+ * SAG 判分胶水：分批、token 预算、重试退避、deadline、链路日志，基于 pi-ai 的 jev 模型。
+ */
+import type { ClassifierBoolAnswer, ClassifierContext } from "@earendil-works/pi-ai";
 import { type JevProviderKind } from "../../providers/index.js";
 import { LlmLogStore } from "./llm-log.js";
-import type { NoulAnswer, SystemOneQuestions, SystemOneRequestOptions } from "./types.js";
+import type { JevRequestOptions } from "./types.js";
 /** SAG 判分的装配参数：api key 必填，其余都有缺省。 */
 export type JevClassifierOptions = {
     readonly apiKey: string;
@@ -31,7 +35,7 @@ export declare class JevClassifier {
     private readonly _logStore;
     private readonly _calls;
     constructor(options: JevClassifierOptions);
-    noul(questions: SystemOneQuestions, state: string, options?: SystemOneRequestOptions): Promise<NoulAnswer[]>;
+    noul(context: ClassifierContext, options?: JevRequestOptions): Promise<Record<string, ClassifierBoolAnswer>>;
     private _ask;
     private _batches;
     private _requestBatch;

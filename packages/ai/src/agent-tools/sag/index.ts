@@ -103,11 +103,8 @@ export {
   type DocumentInput,
   type HopFailure,
   type HopTrace,
-  type NoulAnswer,
+  type JevRequestOptions,
   type RetrievalOptions,
   type SagInnerTiming,
-  type SystemOneQuestion,
-  type SystemOneQuestions,
-  type SystemOneRequestOptions,
   type Term,
 } from "./types.js";

@@ -4,10 +4,10 @@ import { compareIds, interleave, mergeBest, mergeById, rank } from "./search-mer
 import { SearchTrace } from "./search-trace.js";
 import { FtsStore } from "./store.js";
 import {
+  type JevRequestOptions,
   type Candidate,
   DEFAULT_RETRIEVAL,
   type RetrievalOptions,
-  type SystemOneRequestOptions,
   type Term,
 } from "./types.js";
 
@@ -174,8 +174,8 @@ export class AgenticSearch {
     return this._deadlineAt !== undefined && Date.now() >= this._deadlineAt;
   }
 
-  private _judgeOptions(): SystemOneRequestOptions | undefined {
-    const options: SystemOneRequestOptions = {
+  private _judgeOptions(): JevRequestOptions | undefined {
+    const options: JevRequestOptions = {
       ...(this._deadlineAt === undefined ? {} : { deadlineAt: this._deadlineAt }),
       ...(this._requestId === undefined ? {} : { requestId: this._requestId }),
     };

@@ -17,15 +17,15 @@ type Seen = {
 
 function contextOf(): ClassifierContext {
   return {
-    state: "state",
+    state: { note: "state" },
     questions: {
       p1: {
-        type: "noul",
-        instructions: { question: "q" },
+        type: "bool",
+        instructions: JSON.stringify({ question: "q" }),
         criteria: { true: "t", false: "f" },
       },
     },
-  } as unknown as ClassifierContext;
+  };
 }
 
 function recordingFetch(seen: Seen[], truth = 0.75): typeof fetch {
@@ -84,9 +84,13 @@ describe("pi-ai jev provider 薄集成", () => {
     expect(seen[0]?.headers.get("x-opencode-session")).toBeNull();
     expect(seen[0]?.body).toStrictEqual({
       model: "Kev-4b",
-      state: "state",
+      state: { note: "state" },
       questions: {
-        p1: { type: "noul", instructions: { question: "q" }, criteria: { true: "t", false: "f" } },
+        p1: {
+          type: "noul",
+          instructions: JSON.stringify({ question: "q" }),
+          criteria: { true: "t", false: "f" },
+        },
       },
     });
   });

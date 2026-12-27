@@ -1,6 +1,3 @@
-/**
- * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
- */
 import { JevClassifier } from "./jev.js";
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export const CRITERION = "Is this candidate itself necessary evidence in a fully supported answer chain for original_question? " +
@@ -24,8 +21,8 @@ function questionOf(candidate) {
         instructions.candidate_heading = candidate.heading;
     }
     return {
-        type: "noul",
-        instructions,
+        type: "bool",
+        instructions: JSON.stringify(instructions),
         criteria: { true: TRUE_CRITERION, false: FALSE_CRITERION },
     };
 }
@@ -48,10 +45,7 @@ function stateOf(query, evidence) {
     if (passages.some((passage) => passage.previous_jev_score !== undefined)) {
         state.evidence_score_note = SCORE_NOTE;
     }
-    return JSON.stringify(state);
-}
-function scoreMap(answers) {
-    return new Map(answers.map((answer) => [answer.key, answer.truth]));
+    return state;
 }
 /** 业务评判：把候选交给 `noul`，把概率写回 `score`。 */
 export class EvidenceJudge {
@@ -68,18 +62,21 @@ export class EvidenceJudge {
             questions[`candidate_${candidate.id}`] = questionOf(candidate);
         }
         let attempts = 0;
-        const answers = await this._client.noul(questions, stateOf(query, evidence), {
+        const context = {
+            state: stateOf(query, evidence),
+            questions,
+        };
+        const answers = await this._client.noul(context, {
             ...options,
             onAttempt: () => {
                 attempts += 1;
                 options?.onAttempt?.();
             },
         });
-        const scores = scoreMap(answers);
         const scored = [];
         const skipped = [];
         for (const candidate of candidates) {
-            const score = scores.get(`candidate_${candidate.id}`);
+            const score = answers[`candidate_${candidate.id}`]?.probability;
             if (score === undefined) {
                 skipped.push(candidate.id);
                 continue;

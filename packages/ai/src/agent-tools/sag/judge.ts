@@ -1,13 +1,14 @@
 /**
  * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
  */
-import { JevClassifier, type JevClassifierOptions } from "./jev.js";
 import type {
-  Candidate,
-  NoulAnswer,
-  SystemOneQuestion,
-  SystemOneRequestOptions,
-} from "./types.js";
+  ClassifierBoolQuestion,
+  ClassifierContext,
+  JsonObject,
+} from "@earendil-works/pi-ai";
+
+import { JevClassifier, type JevClassifierOptions } from "./jev.js";
+import type { Candidate, JevRequestOptions } from "./types.js";
 
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export const CRITERION =
@@ -36,7 +37,7 @@ type EvidencePassage = {
   previous_jev_score?: number;
 };
 
-function questionOf(candidate: Candidate): SystemOneQuestion {
+function questionOf(candidate: Candidate): ClassifierBoolQuestion {
   const instructions: Record<string, unknown> = {
     question: CRITERION,
     candidate_title: candidate.title,
@@ -47,8 +48,8 @@ function questionOf(candidate: Candidate): SystemOneQuestion {
   }
 
   return {
-    type: "noul",
-    instructions,
+    type: "bool",
+    instructions: JSON.stringify(instructions),
     criteria: { true: TRUE_CRITERION, false: FALSE_CRITERION },
   };
 }
@@ -66,9 +67,9 @@ function passageOf(candidate: Candidate): EvidencePassage {
   return passage;
 }
 
-function stateOf(query: string, evidence: readonly Candidate[]): string {
+function stateOf(query: string, evidence: readonly Candidate[]): JsonObject {
   const passages = evidence.map(passageOf);
-  const state: Record<string, unknown> = {
+  const state: JsonObject = {
     original_question: query,
     previously_retrieved_evidence: passages,
   };
@@ -76,11 +77,7 @@ function stateOf(query: string, evidence: readonly Candidate[]): string {
     state.evidence_score_note = SCORE_NOTE;
   }
 
-  return JSON.stringify(state);
-}
-
-function scoreMap(answers: readonly NoulAnswer[]): Map<string, number> {
-  return new Map(answers.map((answer) => [answer.key, answer.truth]));
+  return state;
 }
 
 /** 业务评判的产出：打分成功的候选，与超单条上下文预算被跳过的候选 id。 */
@@ -102,30 +99,33 @@ export class EvidenceJudge {
     query: string,
     candidates: readonly Candidate[],
     evidence: readonly Candidate[],
-    options?: SystemOneRequestOptions,
+    options?: JevRequestOptions,
   ): Promise<JudgeResult> {
     if (candidates.length === 0) {
       return { candidates: [], skipped: [] };
     }
 
-    const questions: Record<string, SystemOneQuestion> = {};
+    const questions: Record<string, ClassifierBoolQuestion> = {};
     for (const candidate of candidates) {
       questions[`candidate_${candidate.id}`] = questionOf(candidate);
     }
 
     let attempts = 0;
-    const answers = await this._client.noul(questions, stateOf(query, evidence), {
+    const context: ClassifierContext = {
+      state: stateOf(query, evidence),
+      questions,
+    };
+    const answers = await this._client.noul(context, {
       ...options,
       onAttempt: () => {
         attempts += 1;
         options?.onAttempt?.();
       },
     });
-    const scores = scoreMap(answers);
     const scored: Candidate[] = [];
     const skipped: string[] = [];
     for (const candidate of candidates) {
-      const score = scores.get(`candidate_${candidate.id}`);
+      const score = answers[`candidate_${candidate.id}`]?.probability;
 
       if (score === undefined) {
         skipped.push(candidate.id);
@@ -146,6 +146,6 @@ export type Judge = {
     query: string,
     candidates: readonly Candidate[],
     evidence: readonly Candidate[],
-    options?: SystemOneRequestOptions,
+    options?: JevRequestOptions,
   ): Promise<JudgeResult>;
 };

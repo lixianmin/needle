@@ -62,7 +62,11 @@ function fakeJudge(): Judge & { calls: number } {
 
 function fakeSystemOneFetch(
   calls: (RequestInfo | URL)[] = [],
-  bodies?: { model?: string }[],
+  bodies?: {
+    model?: string;
+    state?: unknown;
+    questions?: Record<string, unknown>;
+  }[],
   headers?: Headers[],
 ): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -70,9 +74,10 @@ function fakeSystemOneFetch(
     headers?.push(new Headers(init?.headers));
     const body = JSON.parse(String(init?.body)) as {
       model?: string;
+      state?: unknown;
       questions: Record<string, unknown>;
     };
-    bodies?.push({ model: body.model });
+    bodies?.push({ model: body.model, state: body.state, questions: body.questions });
     const answers: Record<string, unknown> = {};
     for (const key of Object.keys(body.questions)) {
       answers[key] = { type: "noul", noul: 0.9 };
@@ -132,7 +137,11 @@ describe("默认检索入口", () => {
   test("createSagSearchTool 只需 apiKey + store：工具真检索并返回命中", async () => {
     const store = seededStore();
     const urls: (RequestInfo | URL)[] = [];
-    const bodies: { model?: string }[] = [];
+    const bodies: {
+      model?: string;
+      state?: unknown;
+      questions?: Record<string, unknown>;
+    }[] = [];
     const outcomes: string[] = [];
     const tool = createSagSearchTool({
       store,
@@ -155,6 +164,14 @@ describe("默认检索入口", () => {
     expect(urls).toHaveLength(1);
     expect(String(urls[0])).toBe("https://api.siliconflow.cn/v1/systemone");
     expect(bodies[0]?.model).toBe("test-model");
+    expect(typeof bodies[0]?.state).toBe("object");
+    const wireQuestions = Object.values(bodies[0]?.questions ?? {}) as {
+      type?: string;
+      instructions?: unknown;
+    }[];
+    expect(wireQuestions.length).toBeGreaterThan(0);
+    expect(wireQuestions.every((question) => question.type === "noul")).toBe(true);
+    expect(wireQuestions.every((question) => typeof question.instructions === "string")).toBe(true);
     expect(result.content[0]?.text).toContain("unitId=doc-1");
     expect(result.details).toMatchObject({ ok: true, evidenceIds: expect.any(Array) });
     expect(outcomes).toHaveLength(1);
@@ -164,7 +181,11 @@ describe("默认检索入口", () => {
   test("apiKey + clientKind opencode：走内置 pi-ai provider，带会话头；缺 session 报错", async () => {
     const store = seededStore();
     const urls: (RequestInfo | URL)[] = [];
-    const bodies: { model?: string }[] = [];
+    const bodies: {
+      model?: string;
+      state?: unknown;
+      questions?: Record<string, unknown>;
+    }[] = [];
     const headers: Headers[] = [];
     const result = await searchSag({
       store,

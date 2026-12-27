@@ -3,8 +3,11 @@
  */
 import type {
   ClassifierAnswer,
+  ClassifierBoolAnswer,
   ClassifierContext,
+  ClassifierQuestion,
   ClassifierResult,
+  JsonObject,
 } from "@earendil-works/pi-ai";
 import { logo } from "@needle/logo";
 
@@ -14,12 +17,7 @@ import {
   type JevProviderKind,
 } from "../../providers/index.js";
 import { LlmLogStore } from "./llm-log.js";
-import type {
-  NoulAnswer,
-  SystemOneQuestion,
-  SystemOneQuestions,
-  SystemOneRequestOptions,
-} from "./types.js";
+import type { JevRequestOptions } from "./types.js";
 
 /** 缺省上下文预算：32000。 */
 const DEFAULT_CONTEXT_TOKENS = 32_000;
@@ -51,16 +49,14 @@ const JUDGE_LOG_PREFIX = "judge";
 /** 可重试 HTTP 状态：限流、超时、网关抖动。 */
 const RETRYABLE_HTTP_STATUSES = new Set([408, 409, 425, 429, 499, 500, 502, 503, 504, 529]);
 
-type AnswerRow = Record<string, unknown>;
-
 type Asked = {
-  answers: Record<string, AnswerRow>;
+  answers: Record<string, ClassifierAnswer>;
   sent: string[];
   status: number | null;
   attempts: number;
 };
 
-type Batch = { questions: SystemOneQuestions };
+type Batch = { questions: Record<string, ClassifierQuestion> };
 
 /** SAG 判分的装配参数：api key 必填，其余都有缺省。 */
 export type JevClassifierOptions = {
@@ -119,33 +115,38 @@ export class JevClassifier {
   }
 
   public async noul(
-    questions: SystemOneQuestions,
-    state: string,
-    options?: SystemOneRequestOptions,
-  ): Promise<NoulAnswer[]> {
+    context: ClassifierContext,
+    options?: JevRequestOptions,
+  ): Promise<Record<string, ClassifierBoolAnswer>> {
     const requestId = options?.requestId;
     const call = requestId === undefined ? 0 : this._nextCall(requestId);
     const startedAt = Date.now();
     if (requestId !== undefined) {
-      this._logNoulRequest(requestId, call, questions, state);
+      this._logNoulRequest(requestId, call, context);
     }
 
     let outcome: Asked | null = null;
     try {
-      const asked = await this._ask(questions, state, options);
+      const asked = await this._ask(context, options);
       outcome = asked;
-      const answers = asked.sent.map((key) => {
+      const answers: Record<string, ClassifierBoolAnswer> = {};
+      for (const key of asked.sent) {
         const answer = answerOf(asked.answers, key);
-        typeOf(answer, key, "noul");
+        if (answer.type !== "bool") {
+          throw new Error(`systemone 的 answers.${key}.type 不是 bool`);
+        }
 
-        return { key, truth: probabilityOf(answer.noul, `answers.${key}.noul`) };
-      });
+        answers[key] = {
+          type: "bool",
+          probability: probabilityOf(answer.probability, `answers.${key}.probability`),
+        };
+      }
 
       if (requestId !== undefined) {
         const stored = this._logStore.write(
           requestId,
           `${JUDGE_LOG_PREFIX}-${String(call)}-answer.json`,
-          jsonTextOf(asked.answers),
+          jsonTextOf(answers),
         );
         this._logNoulResponse(requestId, call, {
           status: asked.status,
@@ -171,16 +172,15 @@ export class JevClassifier {
   }
 
   private async _ask(
-    questions: SystemOneQuestions,
-    state: string,
-    options: SystemOneRequestOptions | undefined,
+    context: ClassifierContext,
+    options: JevRequestOptions | undefined,
   ): Promise<Asked> {
-    const merged: Record<string, AnswerRow> = {};
+    const merged: Record<string, ClassifierAnswer> = {};
     const sent: string[] = [];
     let status: number | null = null;
     let attempts = 0;
-    for (const batch of this._batches(questions, state)) {
-      const outcome = await this._requestBatch(batch, state, options, attempts);
+    for (const batch of this._batches(context.questions, context.state)) {
+      const outcome = await this._requestBatch(batch, context.state, options, attempts);
       attempts = outcome.attempts;
       status = outcome.status;
       Object.assign(merged, outcome.answers);
@@ -190,14 +190,17 @@ export class JevClassifier {
     return { answers: merged, sent, status, attempts };
   }
 
-  private _batches(questions: SystemOneQuestions, state: string): Batch[] {
+  private _batches(
+    questions: Record<string, ClassifierQuestion>,
+    state: JsonObject,
+  ): Batch[] {
     const base = estimateTokens(state) + STATE_OVERHEAD_TOKENS;
     if (base + QUESTION_OVERHEAD_TOKENS > this._contextTokens) {
       throw new Error("systemone 的 state 已超过上下文预算：请减少上一轮证据");
     }
 
     const batches: Batch[] = [];
-    let current: Record<string, SystemOneQuestion> = {};
+    let current: Record<string, ClassifierQuestion> = {};
     let size = base;
     for (const [key, question] of Object.entries(questions)) {
       const questionSize = estimateTokens(question) + QUESTION_OVERHEAD_TOKENS;
@@ -229,11 +232,11 @@ export class JevClassifier {
 
   private async _requestBatch(
     batch: Batch,
-    state: string,
-    options: SystemOneRequestOptions | undefined,
+    state: JsonObject,
+    options: JevRequestOptions | undefined,
     attemptsSoFar: number,
-  ): Promise<{ answers: Record<string, AnswerRow>; attempts: number; status: number | null }> {
-    const context = { state, questions: batch.questions } as unknown as ClassifierContext;
+  ): Promise<{ answers: Record<string, ClassifierAnswer>; attempts: number; status: number | null }> {
+    const context: ClassifierContext = { state, questions: batch.questions };
     let lastError: string | undefined;
     let lastStatus: number | null = null;
     let newAttempts = 0;
@@ -258,7 +261,7 @@ export class JevClassifier {
         lastStatus = status;
         if (result.stopReason === "stop") {
           return {
-            answers: wireAnswersOf(batch.questions, result.answers),
+            answers: result.answers,
             attempts: attemptsSoFar + newAttempts,
             status,
           };
@@ -294,7 +297,7 @@ export class JevClassifier {
     );
   }
 
-  private _requestTimeoutMs(options: SystemOneRequestOptions | undefined): number {
+  private _requestTimeoutMs(options: JevRequestOptions | undefined): number {
     const deadlineAt = options?.deadlineAt;
     if (deadlineAt === undefined) {
       return this._timeoutMs;
@@ -325,21 +328,20 @@ export class JevClassifier {
   private _logNoulRequest(
     requestId: string,
     call: number,
-    questions: SystemOneQuestions,
-    state: string,
+    context: ClassifierContext,
   ): void {
     const model = this._model.id;
     const stored = this._logStore.write(
       requestId,
       `${JUDGE_LOG_PREFIX}-${String(call)}.json`,
-      jsonTextOf({ model, state, questions }),
+      jsonTextOf({ model, state: context.state, questions: context.questions }),
     );
     logo.info("llm.request", {
       requestId,
       call,
       kind: "noul",
       model,
-      messages: Object.keys(questions).length,
+      messages: Object.keys(context.questions).length,
       payloadBytes: stored.bytes,
       payloadSha256: stored.sha256,
       ...(stored.ok ? {} : { payloadWriteFailed: true }),
@@ -399,19 +401,13 @@ function numberField(value: unknown, where: string): number {
   return value;
 }
 
-function answerOf(answers: Record<string, AnswerRow>, key: string): AnswerRow {
+function answerOf(answers: Record<string, ClassifierAnswer>, key: string): ClassifierAnswer {
   const answer = answers[key];
   if (answer === undefined) {
     throw new Error(`systemone 响应缺少 answers.${key}`);
   }
 
   return answer;
-}
-
-function typeOf(answer: AnswerRow, key: string, expected: string): void {
-  if (answer.type !== expected) {
-    throw new Error(`systemone 的 answers.${key}.type 不是 ${expected}`);
-  }
 }
 
 function probabilityOf(value: unknown, where: string): number {
@@ -421,49 +417,6 @@ function probabilityOf(value: unknown, where: string): number {
   }
 
   return number;
-}
-
-function wireAnswersOf(
-  questions: SystemOneQuestions,
-  answers: Record<string, ClassifierAnswer>,
-): Record<string, AnswerRow> {
-  const rows: Record<string, AnswerRow> = {};
-  for (const [key, question] of Object.entries(questions)) {
-    const answer = answers[key];
-    if (answer === undefined) {
-      throw new Error(`systemone 响应缺少 answers.${key}`);
-    }
-
-    if (question.type === "noul") {
-      if (answer.type !== "bool") {
-        throw new Error(`systemone 的 answers.${key}.type 不是 noul`);
-      }
-
-      rows[key] = {
-        type: "noul",
-        noul: probabilityOf(answer.probability, `answers.${key}.noul`),
-      };
-    } else if (question.type === "choice") {
-      if (answer.type !== "choice") {
-        throw new Error(`systemone 的 answers.${key}.type 不是 choice`);
-      }
-
-      rows[key] = {
-        type: "choice",
-        choice: answer.choice,
-        confidence: answer.confidence,
-        probabilities: answer.probabilities,
-      };
-    } else {
-      if (answer.type !== "score") {
-        throw new Error(`systemone 的 answers.${key}.type 不是 score`);
-      }
-
-      rows[key] = { type: "score", score: answer.score, confidence: answer.confidence };
-    }
-  }
-
-  return rows;
 }
 
 function timeoutOf(
