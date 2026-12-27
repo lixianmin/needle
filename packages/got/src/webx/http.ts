@@ -7,7 +7,7 @@
  *
  * 传输层是本仓自己写的六条口径，不要在这里加第二套：
  * - `query` 合并进 URL 自带的查询串（同名键以 `query` 为准）；
- * - 超时：没传 `signal` 时每次尝试用 `AbortSignal.timeout(5 秒)` 兜底；传了 `signal` 就原样交给 `fetch`，
+ * - 超时：没传 `signal` 时每次尝试用 `AbortSignal.timeout(10 秒)` 兜底；传了 `signal` 就原样交给 `fetch`，
  *   取消与超时都由调用方负责（可用 `AbortSignal.timeout` / `AbortSignal.any([...])` 组合）。超时中止落
  *   `error` 那半边、`status` 为 `null`、`kind: "network"`、`timeout: true`；
  * - 重试：GET 缺省 1 次、POST 缺省 0 次（写接口要幂等才允许调大），只对网络错误与
@@ -20,7 +20,7 @@
  * 它在本层的成功半边之上再查一次。
  *
  * `stream` 是同一套口径的流式版本：2xx 时把**还没读**的 `body` 交出去，非 2xx 照旧落 `error`
- * （错误体只读成文本预览，不把整份流读进内存）。超时由挂在 `fetch` 上的信号决定：缺省 5 秒或
+ * （错误体只读成文本预览，不把整份流读进内存）。超时由挂在 `fetch` 上的信号决定：缺省 10 秒或
  * 调用方信号到点后，后续读 `body` 也会被同一条信号中止。
  */
 
@@ -35,7 +35,7 @@ export interface WebRequest {
   /** 重试次数；缺省 GET 1 次、POST 0 次。 */
   readonly retry?: number;
   /**
-   * 中止信号。没传时每次尝试用 `AbortSignal.timeout(5 秒)` 兜底；传了就原样交给 `fetch`，
+   * 中止信号。没传时每次尝试用 `AbortSignal.timeout(10 秒)` 兜底；传了就原样交给 `fetch`，
    * webx 不挂任何计时器，取消与超时都由调用方负责（可用 `AbortSignal.timeout` /
    * `AbortSignal.any([...])` 组合）。
    */
@@ -79,7 +79,7 @@ export interface WebError {
   readonly message: string;
   /**
    * 是不是超时叫停的：只有 `kind === "network"` 且中止理由是 `TimeoutError` 时为 `true`
-   * （缺省 5 秒超时，或调用方 `signal` 以 `TimeoutError` 原因中止）。
+   * （缺省 10 秒超时，或调用方 `signal` 以 `TimeoutError` 原因中止）。
    * 调用方据此决定要不要重发（超时值得重试，连接被掐、证书错重发也是白搭）。
    */
   readonly timeout?: boolean;
@@ -112,8 +112,8 @@ export type WebResult<T> = Attempted<WebResponse<T>>;
 /** 流式调用的结果：同样一分为二，成功那半边换成可读的 body。 */
 export type WebStreamResult = Attempted<WebStreamResponse>;
 
-/** 超时缺省值：5 秒是本仓口径，不按接口逐个配。 */
-const DEFAULT_TIMEOUT_MS = 5_000;
+/** 超时缺省值：10 秒是本仓口径，不按接口逐个配。 */
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 /** 失败文案里最多带多少字正文：够认出是哪份响应，又不至于把整份 body 写进日志。 */
 const MAX_PREVIEW = 120;
@@ -313,7 +313,7 @@ export function post<T>(url: string, params: WebPostRequest = {}): Promise<WebRe
 /**
  * 流式请求：2xx 时把还没读的 `body` 交出去，非 2xx 与网络失败照旧落 `error` 那半边。
  *
- * 超时由挂在 `fetch` 上的信号决定：缺省 5 秒或调用方信号到点后，后续读 `body` 也会被同一条
+ * 超时由挂在 `fetch` 上的信号决定：缺省 10 秒或调用方信号到点后，后续读 `body` 也会被同一条
  * 信号中止。错误体只读成文本预览，不把整份流读进内存（非 2xx 的正文一般就是一小句错误信息）。
  */
 export function stream(url: string, params: WebStreamRequest = {}): Promise<WebStreamResult> {

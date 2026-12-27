@@ -295,7 +295,7 @@ describe("重试：读接口缺省一次，写接口缺省不重试", () => {
   });
 });
 
-describe("超时：没传 signal 走缺省 5 秒，传了 signal 原样使用", () => {
+describe("超时：没传 signal 走缺省 10 秒，传了 signal 原样使用", () => {
   /** 假 fetch：一直挂着，只在传进来的 signal 中止时 reject（同真 fetch：拒绝值就是中止理由）。 */
   function stubHangingFetch(): Captured[] {
     const calls: Captured[] = [];
@@ -313,7 +313,7 @@ describe("超时：没传 signal 走缺省 5 秒，传了 signal 原样使用", 
   }
 
   /**
-   * 把 `AbortSignal.timeout` 换成短时钟，记录原入参毫秒数：缺省 5 秒只看这个数，不真等 5 秒。
+   * 把 `AbortSignal.timeout` 换成短时钟，记录原入参毫秒数：缺省 10 秒只看这个数，不真等 10 秒。
    */
   function shortTimeout(ms: number): { seen: number[]; restore: () => void } {
     const real = AbortSignal.timeout;
@@ -341,15 +341,15 @@ describe("超时：没传 signal 走缺省 5 秒，传了 signal 原样使用", 
     };
   }
 
-  test("没传 signal：每次尝试都新建缺省 5 秒超时信号，到点落 network 且 timeout 为 true", async () => {
+  test("没传 signal：每次尝试都新建缺省 10 秒超时信号，到点落 network 且 timeout 为 true", async () => {
     const calls = stubHangingFetch();
     const { seen, restore } = shortTimeout(20);
 
     try {
       const result = await webx.get("http://foreman.test/items");
 
-      // GET 缺省重试一次：两次尝试各取一个 5 秒超时信号，不是复用同一个。
-      expect(seen).toStrictEqual([5_000, 5_000]);
+      // GET 缺省重试一次：两次尝试各取一个 10 秒超时信号，不是复用同一个。
+      expect(seen).toStrictEqual([10_000, 10_000]);
       expect(calls).toHaveLength(2);
       expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
       expect(calls[0]?.init?.signal).not.toBe(calls[1]?.init?.signal);
@@ -538,7 +538,7 @@ describe("webx.stream", () => {
     expect(error?.timeout).toBe(true);
   });
 
-  test("stream 缺省 5 秒超时信号：到点后同一条 signal 也会中止读 body", async () => {
+  test("stream 缺省 10 秒超时信号：到点后同一条 signal 也会中止读 body", async () => {
     const real = AbortSignal.timeout;
     const seen: number[] = [];
     Object.defineProperty(AbortSignal, "timeout", {
@@ -565,7 +565,7 @@ describe("webx.stream", () => {
     try {
       const { response, error } = await webx.stream("http://foreman.test/stream");
       expect(error).toBeNull();
-      expect(seen).toStrictEqual([5_000]);
+      expect(seen).toStrictEqual([10_000]);
       expect(seenSignal).toBeInstanceOf(AbortSignal);
 
       let readError: unknown;
