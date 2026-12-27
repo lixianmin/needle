@@ -2,7 +2,7 @@ import { Expander } from "./expander.js";
 import { compareIds, interleave, mergeBest, mergeById, rank } from "./search-merge.js";
 import { SearchTrace } from "./search-trace.js";
 import { FtsStore } from "./store.js";
-import { DEFAULT_RETRIEVAL } from "./types.js";
+import { DEFAULT_RETRIEVAL, } from "./types.js";
 export { interleave, mergeBest, rank } from "./search-merge.js";
 export { SearchTrace } from "./search-trace.js";
 const PROTECTED_COUNT = 5;

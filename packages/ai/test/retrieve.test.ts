@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { SearchUnavailableError } from "../src/agent-tools/sag/errors.js";
 import { EvidenceJudge, type Judge, type JudgeResult } from "../src/agent-tools/sag/judge.js";
-import { SiliconflowClient } from "../src/providers/index.js";
 import { retrieve, retrieveShallow2 } from "../src/agent-tools/sag/retrieve.js";
 import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
 import { SearchTrace } from "../src/agent-tools/sag/search-trace.js";
@@ -314,13 +313,11 @@ describe("retrieve", () => {
 
       return new Response(JSON.stringify({ answers }), { status: 200 });
     }) as unknown as typeof fetch;
-    const judge = new EvidenceJudge(
-      new SiliconflowClient({
-        apiKey: "key",
-        endpoints: ["https://example.test/systemone"],
-        fetchImpl: fakeFetch,
-      }),
-    );
+    const judge = new EvidenceJudge({
+      apiKey: "key",
+      fetchImpl: fakeFetch,
+      retries: 0,
+    });
 
     const result = await retrieve({
       store,

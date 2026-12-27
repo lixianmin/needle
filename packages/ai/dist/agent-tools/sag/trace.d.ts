@@ -1,7 +1,7 @@
 /**
  * SAG 检索内核的 trace → 通用对外形状：不依赖 teacher 的 chat trace 或业务配置。
  */
-import type { SystemOneClientKind } from "../../providers/index.js";
+import type { JevProviderKind } from "../../providers/index.js";
 import type { SearchTrace } from "./search-trace.js";
 /** 候选摘要的字数上限。 */
 export declare const EXCERPT_CHARS = 80;
@@ -36,8 +36,8 @@ export type RetrievalTrace = {
     readonly durationMs: number;
 };
 /** 证据门槛：`noul` 概率，≥ 门槛算证据。 */
-export declare const EVIDENCE_THRESHOLDS: Record<SystemOneClientKind, number>;
-export declare function evidenceThresholdOf(clientKind?: SystemOneClientKind, explicit?: string | number): number;
+export declare const EVIDENCE_THRESHOLDS: Record<JevProviderKind, number>;
+export declare function evidenceThresholdOf(clientKind?: JevProviderKind, explicit?: string | number): number;
 export declare function pageOf(position: string | undefined): number;
 /** 一次检索的 trace → 通用形状的纯映射：不读配置，门槛由调用方传。 */
 export declare function retrievalTraceOf(trace: SearchTrace, scorer: "systemone" | "local", threshold: number, truncated: boolean): RetrievalTrace;

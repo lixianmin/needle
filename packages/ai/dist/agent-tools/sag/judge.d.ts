@@ -1,8 +1,8 @@
 /**
  * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
  */
-import type { SystemOneClient, SystemOneRequestOptions } from "../../providers/index.js";
-import type { Candidate } from "./types.js";
+import { JevClassifier, type JevClassifierOptions } from "./jev.js";
+import type { Candidate, SystemOneRequestOptions } from "./types.js";
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export declare const CRITERION: string;
 /** 上一轮分数的说明：sag-wiki 的 `SCORE_NOTE` 原文。 */
@@ -20,7 +20,7 @@ export type JudgeResult = {
 /** 业务评判：把候选交给 `noul`，把概率写回 `score`。 */
 export declare class EvidenceJudge {
     private readonly _client;
-    constructor(client: SystemOneClient);
+    constructor(client: JevClassifier | JevClassifierOptions);
     judge(query: string, candidates: readonly Candidate[], evidence: readonly Candidate[], options?: SystemOneRequestOptions): Promise<JudgeResult>;
 }
 /** `AgenticSearch` 依赖的评判形状：真实实现是 `EvidenceJudge`，测试可注入假实现。 */

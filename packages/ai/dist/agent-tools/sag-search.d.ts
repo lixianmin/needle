@@ -6,8 +6,9 @@
  */
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { SAG_SEARCH_TOOL_NAME } from "./names.js";
+import type { JevProviderKind } from "../providers/index.js";
 import { SearchUnavailableError } from "./sag/errors.js";
-import { type FtsStore, type Judge, type LlmLogStore, type ParentTextResolver, type RetrieveResult, type SagScorer, type SystemOneClient, type SystemOneClientKind } from "./sag/index.js";
+import { type FtsStore, type Judge, type LlmLogStore, type ParentTextResolver, type RetrieveResult, type SagScorer } from "./sag/index.js";
 import { pageOf } from "./sag/trace.js";
 export { SAG_SEARCH_TOOL_NAME, SearchUnavailableError, pageOf };
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
@@ -100,15 +101,13 @@ declare const PARAMETERS: import("@earendil-works/pi-schema").Schema<{
     rounds?: 1 | 2 | undefined;
 }>;
 export declare function createSagTool(options: SagToolOptions): ToolRegistration<typeof PARAMETERS>;
-/** `createSagSearch` 的装配参数：给 store，并给 judge / client / apiKey 之一。 */
+/** `createSagSearch` 的装配参数：给 store，并给 judge 或 apiKey 之一。 */
 export type CreateSagSearchOptions = {
     readonly store: FtsStore;
     readonly judge?: Judge;
-    readonly client?: SystemOneClient;
-    readonly clientKind?: SystemOneClientKind;
+    readonly clientKind?: JevProviderKind;
     readonly apiKey?: string;
     readonly session?: string;
-    readonly endpoints?: readonly string[];
     readonly model?: string;
     readonly timeoutMs?: number;
     readonly retries?: number;

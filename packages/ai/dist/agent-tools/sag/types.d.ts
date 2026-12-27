@@ -83,6 +83,29 @@ export type SagInnerTiming = {
     readonly afterJudgeMs: number;
     readonly judgeCalls: number;
 };
+/** 一条 System One 请求里的问题。 */
+export type SystemOneQuestion = {
+    type: "noul" | "choice" | "score";
+    instructions?: Readonly<Record<string, unknown>>;
+    criteria?: {
+        readonly true: string;
+        readonly false: string;
+    };
+    choices?: readonly string[];
+};
+/** 一批问题：键是答案的键（`answers.<key>`）。 */
+export type SystemOneQuestions = Readonly<Record<string, SystemOneQuestion>>;
+/** `noul` 的结果：键与「是」的概率。 */
+export type NoulAnswer = {
+    key: string;
+    truth: number;
+};
+/** 一次评判请求的可选控制项。 */
+export type SystemOneRequestOptions = {
+    readonly deadlineAt?: number;
+    readonly onAttempt?: () => void;
+    readonly requestId?: string;
+};
 /** 一轮检索的 trace。 */
 export type HopTrace = {
     hop: number;
