@@ -7,7 +7,7 @@ import { logo } from "@needle/logo";
 
 import { SearchUnavailableError } from "./errors.js";
 import type { Judge, JudgeResult } from "./judge.js";
-import type { SystemOneClientKind } from "../../providers/index.js";
+import type { JevProviderKind } from "../../providers/index.js";
 import {
   REWRITE_EVIDENCE_LIMIT,
   REWRITE_PROMPT_VERSION,
@@ -52,7 +52,7 @@ export type RetrieveOptions = {
   readonly scorer?: SagScorer;
   /** 证据门槛（0～1）；缺省按 clientKind 取 0.5 / 0.16。 */
   readonly evidenceThreshold?: number;
-  readonly clientKind?: SystemOneClientKind;
+  readonly clientKind?: JevProviderKind;
   /** 候选片段的父正文解析：给了就用它回填整段正文，缺省用候选自身 content。 */
   readonly parentTextOf?: ParentTextResolver;
   readonly requestId?: string;

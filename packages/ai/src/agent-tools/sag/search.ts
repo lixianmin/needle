@@ -1,10 +1,15 @@
-import type { SystemOneRequestOptions } from "../../providers/index.js";
 import { Expander } from "./expander.js";
 import type { Judge, JudgeResult } from "./judge.js";
 import { compareIds, interleave, mergeBest, mergeById, rank } from "./search-merge.js";
 import { SearchTrace } from "./search-trace.js";
 import { FtsStore } from "./store.js";
-import { type Candidate, DEFAULT_RETRIEVAL, type RetrievalOptions, type Term } from "./types.js";
+import {
+  type Candidate,
+  DEFAULT_RETRIEVAL,
+  type RetrievalOptions,
+  type SystemOneRequestOptions,
+  type Term,
+} from "./types.js";
 
 export { interleave, mergeBest, rank } from "./search-merge.js";
 export { SearchTrace } from "./search-trace.js";

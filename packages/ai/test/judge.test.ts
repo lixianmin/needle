@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { JevClassifier } from "../src/agent-tools/sag/jev.js";
 import { CRITERION, EvidenceJudge, SCORE_NOTE } from "../src/agent-tools/sag/judge.js";
-import { SiliconflowClient, type SystemOneQuestion } from "../src/providers/index.js";
-import type { Candidate } from "../src/agent-tools/sag/types.js";
+import type { Candidate, SystemOneQuestion } from "../src/agent-tools/sag/types.js";
 
 type RequestBody = { state: string; questions: Record<string, SystemOneQuestion> };
 
@@ -25,7 +25,7 @@ function clientFor(
   scores: Record<string, number>,
   calls: RequestBody[],
   options: { contextTokens?: number } = {},
-): SiliconflowClient {
+): JevClassifier {
   const fakeFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as RequestBody;
     calls.push(body);
@@ -37,11 +37,11 @@ function clientFor(
     return new Response(JSON.stringify({ answers }), { status: 200 });
   }) as unknown as typeof fetch;
 
-  return new SiliconflowClient({
+  return new JevClassifier({
     apiKey: "key",
-    endpoints: ["https://example.test/systemone"],
     contextTokens: options.contextTokens,
     fetchImpl: fakeFetch,
+    retries: 0,
   });
 }
 

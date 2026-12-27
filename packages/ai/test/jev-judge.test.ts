@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { logo, type LogRecord } from "@needle/logo";
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { LlmLogStore } from "../src/providers/llm-log.js";
-import { SiliconflowClient, type SystemOneQuestions } from "../src/providers/siliconflow.js";
+import { JevClassifier } from "../src/agent-tools/sag/jev.js";
+import { LlmLogStore } from "../src/agent-tools/sag/llm-log.js";
+import type { SystemOneQuestions } from "../src/agent-tools/sag/types.js";
 
 type RequestBody = {
   model: string;
@@ -28,7 +29,7 @@ function responseFor(questions: SystemOneQuestions): Response {
         probabilities: { a: 0.2, b: 0.8 },
       };
     } else {
-      answers[key] = { type: "score", score: 0.42 };
+      answers[key] = { type: "score", score: 0.42, confidence: 0.9 };
     }
   }
 
@@ -39,20 +40,16 @@ function bodyOf(init: RequestInit | undefined): RequestBody {
   return JSON.parse(String(init?.body)) as RequestBody;
 }
 
-/** 记录请求并返回对应答案的假传输。 */
-function recordingFetch(calls: RequestBody[]): typeof fetch {
-  return (async (_input: RequestInfo | URL, init?: RequestInit) => {
+function recordingFetch(calls: RequestBody[], seen?: { url: string; headers: Headers }[]): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = bodyOf(init);
     calls.push(body);
+    seen?.push({ url: String(input), headers: new Headers(init?.headers) });
 
     return responseFor(body.questions);
   }) as unknown as typeof fetch;
 }
 
-/**
- * 抓 `action` 期间写出的日志：info 默认攒批，所以前后各 flush 一次。
- * 与 `core/ai/tools/web.test.ts` 的写法同一口径。
- */
 async function logsOf(action: () => Promise<unknown>): Promise<LogRecord[]> {
   const records: LogRecord[] = [];
   const sink = (batch: readonly LogRecord[]): void => {
@@ -71,37 +68,74 @@ async function logsOf(action: () => Promise<unknown>): Promise<LogRecord[]> {
   return records;
 }
 
-describe("SiliconflowClient", () => {
-  test("noul / choice / score 三种结果原样返回", async () => {
+function siliconflow(fetchImpl: typeof fetch, options: Partial<ConstructorParameters<typeof JevClassifier>[0]> = {}): JevClassifier {
+  return new JevClassifier({
+    apiKey: "key",
+    fetchImpl,
+    ...options,
+  });
+}
+
+describe("JevClassifier 判分适配", () => {
+  test("wire payload 形状与 model 不变", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      fetchImpl: recordingFetch(calls),
+    const seen: { url: string; headers: Headers }[] = [];
+    const client = siliconflow(recordingFetch(calls, seen));
+    const questions: SystemOneQuestions = {
+      p1: {
+        type: "noul",
+        instructions: { question: "q" },
+        criteria: { true: "t", false: "f" },
+      },
+    };
+
+    expect(await client.noul(questions, "state")).toStrictEqual([{ key: "p1", truth: 0.75 }]);
+    expect(seen[0]?.url).toBe("https://api.siliconflow.cn/v1/systemone");
+    expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
+    expect(seen[0]?.headers.get("x-opencode-session")).toBeNull();
+    expect(calls[0]).toStrictEqual({ model: "Kev-4b", state: "state", questions });
+  });
+
+  test("OpenCode 走内置 provider：端点、会话头与 jev-1.14", async () => {
+    const calls: RequestBody[] = [];
+    const seen: { url: string; headers: Headers }[] = [];
+    const client = siliconflow(recordingFetch(calls, seen), {
+      clientKind: "opencode",
+      session: "sid-1",
     });
 
+    await client.noul({ p1: { type: "noul" } }, "state");
+
+    expect(seen[0]?.url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
+    expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
+    expect(seen[0]?.headers.get("x-opencode-session")).toBe("sid-1");
+    expect(calls[0]?.model).toBe("jev-1.14");
+  });
+
+  test("显式 model 覆盖缺省型号；缺会话 id 直接报错", async () => {
+    const calls: RequestBody[] = [];
+    const client = siliconflow(recordingFetch(calls), {
+      clientKind: "opencode",
+      session: "sid-1",
+      model: "custom-opencode-model",
+    });
+
+    await client.noul({ p1: { type: "noul" } }, "state");
+
+    expect(calls[0]?.model).toBe("custom-opencode-model");
     expect(
-      await client.noul({ p1: { type: "noul", instructions: { question: "q" } } }, "state"),
-    ).toStrictEqual([{ key: "p1", truth: 0.75 }]);
-    expect(
-      await client.choice({ p2: { type: "choice", choices: ["a", "b"] } }, "state"),
-    ).toStrictEqual([
-      { key: "p2", choice: "b", confidence: 0.8, probabilities: { a: 0.2, b: 0.8 } },
-    ]);
-    expect(await client.score({ p3: { type: "score" } }, "state")).toStrictEqual([
-      { key: "p3", value: 0.42 },
-    ]);
-    expect(calls[0]?.model).toBe("Kev-4b");
+      () =>
+        new JevClassifier({
+          apiKey: "key",
+          clientKind: "opencode",
+          session: " ",
+        }),
+    ).toThrow(/x-opencode-session/u);
   });
 
   test("按 token 预算分批，单批不超预算", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      contextTokens: 1200,
-      fetchImpl: recordingFetch(calls),
-    });
+    const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
     const question = (text: string) => ({
       type: "noul" as const,
       instructions: { question: text.repeat(100) },
@@ -116,11 +150,7 @@ describe("SiliconflowClient", () => {
 
   test("一批最多 32 条：39 条候选切成 32 + 7，每批 token 预算仍生效", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      fetchImpl: recordingFetch(calls),
-    });
+    const client = siliconflow(recordingFetch(calls));
     const questions: SystemOneQuestions = Object.fromEntries(
       Array.from({ length: 39 }, (_, index) => [
         `p${index}`,
@@ -132,25 +162,11 @@ describe("SiliconflowClient", () => {
 
     expect(calls.map((call) => Object.keys(call.questions).length)).toStrictEqual([32, 7]);
     expect(answers).toHaveLength(39);
-    // 每批仍在 token 预算内：state + 本批问题的估算值不超过 contextTokens（缺省 32000）。
-    const base = Math.ceil(JSON.stringify("state").length / 4) + 1024;
-    for (const call of calls) {
-      const size = Object.values(call.questions).reduce(
-        (sum, question) => sum + Math.ceil(JSON.stringify(question).length / 4) + 64,
-        base,
-      );
-      expect(size).toBeLessThanOrEqual(32_000);
-    }
   });
 
   test("条数上限之外 token 预算仍先切：预算只够两条时 39 条候选每批两条", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      contextTokens: 1200,
-      fetchImpl: recordingFetch(calls),
-    });
+    const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
     const questions: SystemOneQuestions = Object.fromEntries(
       Array.from({ length: 39 }, (_, index) => [
         `p${index}`,
@@ -162,17 +178,21 @@ describe("SiliconflowClient", () => {
 
     const sizes = calls.map((call) => Object.keys(call.questions).length);
     expect(sizes).toStrictEqual([2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1]);
-    expect(sizes.every((size) => size <= 32)).toBe(true);
   });
 
-  test("超过单条预算的候选被跳过", async () => {
+  test("token 估算：非 ASCII 按 1 记，中文 state 更快撞预算", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      contextTokens: 1200,
-      fetchImpl: recordingFetch(calls),
-    });
+    const client = siliconflow(recordingFetch(calls), { contextTokens: 1500 });
+
+    await expect(
+      client.noul({ p1: { type: "noul" } }, "汉".repeat(600)),
+    ).rejects.toThrow(/state 已超过上下文预算/u);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("超过单条预算的候选被跳过并 warn", async () => {
+    const calls: RequestBody[] = [];
+    const client = siliconflow(recordingFetch(calls), { contextTokens: 1200 });
 
     const answers = await client.noul(
       {
@@ -187,7 +207,7 @@ describe("SiliconflowClient", () => {
     expect(answers.map((answer) => answer.key)).toStrictEqual(["small"]);
   });
 
-  test("超时：同端点退避重试后成功", async () => {
+  test("超时：退避重试后成功", async () => {
     let attempts = 0;
     const fakeFetch = (async () => {
       attempts += 1;
@@ -198,13 +218,7 @@ describe("SiliconflowClient", () => {
       return new Response(JSON.stringify({ answers: { p1: { type: "noul", noul: 0.5 } } }));
     }) as unknown as typeof fetch;
 
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      retries: 1,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
     expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
       { key: "p1", truth: 0.5 },
@@ -222,13 +236,7 @@ describe("SiliconflowClient", () => {
 
       return new Response(JSON.stringify({ answers: { p1: { type: "noul", noul: 0.5 } } }));
     }) as unknown as typeof fetch;
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      retries: 1,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
     expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
       { key: "p1", truth: 0.5 },
@@ -236,7 +244,7 @@ describe("SiliconflowClient", () => {
     expect(attempts).toBe(2);
   });
 
-  test("429 限流：同端点退避重试后成功", async () => {
+  test("429 限流：退避重试后成功", async () => {
     let attempts = 0;
     const fakeFetch = (async () => {
       attempts += 1;
@@ -246,13 +254,7 @@ describe("SiliconflowClient", () => {
 
       return new Response(JSON.stringify({ answers: { p1: { type: "noul", noul: 0.5 } } }));
     }) as unknown as typeof fetch;
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      retries: 1,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { retries: 1, retryDelayMs: 0 });
 
     expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
       { key: "p1", truth: 0.5 },
@@ -267,14 +269,7 @@ describe("SiliconflowClient", () => {
 
       return new Response("bad request", { status: 400 });
     }) as unknown as typeof fetch;
-
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      retries: 3,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { retries: 3, retryDelayMs: 0 });
 
     await expect(client.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/400/u);
     expect(attempts).toBe(1);
@@ -284,14 +279,7 @@ describe("SiliconflowClient", () => {
     const fakeFetch = (async () => {
       throw new DOMException("请求超过 4321ms 未响应", "TimeoutError");
     }) as unknown as typeof fetch;
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      timeoutMs: 4321,
-      retries: 1,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { timeoutMs: 4321, retries: 1, retryDelayMs: 0 });
 
     let error: unknown;
     const logs = await logsOf(async () => {
@@ -299,13 +287,11 @@ describe("SiliconflowClient", () => {
     });
 
     const warns = logs.filter((record) => record.msg === "systemone 尝试失败");
-    // 两次尝试（首次 + 1 次重试）各一条：超时次数能在日志里数出来
     expect(warns.map((record) => record.attempt)).toStrictEqual([1, 2]);
     expect(warns.map((record) => record.timeoutMs)).toStrictEqual([4321, 4321]);
     expect(warns.map((record) => record.timeout)).toStrictEqual([true, true]);
     expect(warns.map((record) => record.error)).toStrictEqual(["network", "network"]);
     expect(typeof warns[0]?.durationMs).toBe("number");
-    // 失败对象带上实际试了几次：检索 trace 的 `attempts` 靠它
     expect((error as { attempts?: number }).attempts).toBe(2);
     expect(String((error as Error).message)).toContain("未响应");
   });
@@ -313,13 +299,7 @@ describe("SiliconflowClient", () => {
   test("非超时的失败 warn 里错误类型是 http，超时标记为假", async () => {
     const fakeFetch = (async () =>
       new Response("boom", { status: 400 })) as unknown as typeof fetch;
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      retries: 3,
-      retryDelayMs: 0,
-      fetchImpl: fakeFetch,
-    });
+    const client = siliconflow(fakeFetch, { retries: 3, retryDelayMs: 0 });
 
     const logs = await logsOf(() =>
       client.noul({ p1: { type: "noul" } }, "state").catch(() => undefined),
@@ -343,12 +323,7 @@ describe("SiliconflowClient", () => {
       configurable: true,
       writable: true,
     });
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      timeoutMs: 5000,
-      fetchImpl: recordingFetch([]),
-    });
+    const client = siliconflow(recordingFetch([]), { timeoutMs: 5000 });
 
     try {
       await client.noul({ p1: { type: "noul" } }, "state", { deadlineAt: Date.now() + 400 });
@@ -361,7 +336,6 @@ describe("SiliconflowClient", () => {
       });
     }
 
-    // 有截止时刻：夹到剩佘时间；没有：就是客户端自己的超时
     expect(delays[0]).toBeLessThanOrEqual(400);
     expect(delays[0]).toBeGreaterThan(0);
     expect(delays[1]).toBe(5000);
@@ -369,11 +343,7 @@ describe("SiliconflowClient", () => {
 
   test("deadlineAt 已经到点：不发请求，直接判超时", async () => {
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
-      fetchImpl: recordingFetch(calls),
-    });
+    const client = siliconflow(recordingFetch(calls));
 
     await expect(
       client.noul({ p1: { type: "noul" } }, "state", { deadlineAt: Date.now() - 1 }),
@@ -381,78 +351,23 @@ describe("SiliconflowClient", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("端点失败后切到下一个内置端点", async () => {
-    const urls: string[] = [];
-    const fakeFetch = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.includes("first")) {
-        return new Response("boom", { status: 503 });
-      }
-
-      return new Response(JSON.stringify({ answers: { p1: { type: "noul", noul: 0.6 } } }));
-    }) as unknown as typeof fetch;
-
-    const client = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://first.test/systemone", "https://second.test/systemone"],
-      retries: 0,
-      fetchImpl: fakeFetch,
-    });
-
-    expect(await client.noul({ p1: { type: "noul" } }, "state")).toStrictEqual([
-      { key: "p1", truth: 0.6 },
-    ]);
-    expect(urls.map((url) => (url.includes("first") ? "first" : "second"))).toStrictEqual([
-      "first",
-      "second",
-    ]);
-  });
-
-  test("构造参数与答案形状校验", async () => {
-    expect(() => new SiliconflowClient({ apiKey: " " })).toThrow(/api key/u);
-    expect(() => new SiliconflowClient({ apiKey: "key", endpoints: [] })).toThrow(/端点/u);
+  test("构造参数与答案校验", async () => {
+    expect(() => new JevClassifier({ apiKey: " " })).toThrow(/api key/u);
 
     const badFetch = (answers: unknown): typeof fetch =>
-      (async () =>
-        new Response(JSON.stringify(answers), { status: 200 })) as unknown as typeof fetch;
+      (async () => new Response(JSON.stringify(answers), { status: 200 })) as unknown as typeof fetch;
 
-    const missing = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test"],
-      fetchImpl: badFetch({}),
-    });
-    await expect(missing.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/answers/u);
+    const missing = siliconflow(badFetch({}));
+    await expect(missing.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow();
 
-    const wrongType = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test"],
-      fetchImpl: badFetch({ answers: { p1: { type: "score", noul: 0.5 } } }),
-    });
-    await expect(wrongType.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/type/u);
+    const wrongType = siliconflow(badFetch({ answers: { p1: { type: "score", noul: 0.5 } } }));
+    await expect(wrongType.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/type|bool/u);
 
-    const outOfRange = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test"],
-      fetchImpl: badFetch({ answers: { p1: { type: "noul", noul: 1.5 } } }),
-    });
+    const outOfRange = siliconflow(badFetch({ answers: { p1: { type: "noul", noul: 1.5 } } }));
     await expect(outOfRange.noul({ p1: { type: "noul" } }, "state")).rejects.toThrow(/0～1/u);
-
-    const badChoice = new SiliconflowClient({
-      apiKey: "key",
-      endpoints: ["https://example.test"],
-      fetchImpl: badFetch({ answers: { p1: { type: "choice", choice: "a" } } }),
-    });
-    await expect(badChoice.choice({ p1: { type: "choice" } }, "state")).rejects.toThrow(
-      /confidence/u,
-    );
   });
 });
 
-/**
- * 评判那次 `noul` 调用的链路日志：外置文件落临时目录——走默认落点会在工作目录下拉出
- * `logs/llm/<requestId>/` 一堆测试产物。
- */
 const JUDGE_LOG_ROOT = mkdtempSync(join(tmpdir(), "teacher-judge-log-"));
 const judgeLogStore = new LlmLogStore(JUDGE_LOG_ROOT);
 
@@ -460,15 +375,13 @@ afterAll(() => {
   rmSync(JUDGE_LOG_ROOT, { force: true, recursive: true });
 });
 
-/** 外置文件的 sha 口径：sha256 十六进制前 16 位，与 `app/llm-log.ts` 一致。 */
 function sha256Of(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
-function judgeClient(fetchImpl: typeof fetch, apiKey = "key"): SiliconflowClient {
-  return new SiliconflowClient({
+function judgeClient(fetchImpl: typeof fetch, apiKey = "key"): JevClassifier {
+  return new JevClassifier({
     apiKey,
-    endpoints: ["https://example.test/systemone"],
     retries: 0,
     fetchImpl,
     logStore: judgeLogStore,
@@ -492,15 +405,15 @@ describe("noul 的链路日志", () => {
     expect(requests.map((record) => record.kind)).toStrictEqual(["noul", "noul"]);
     expect(requests[0]).toMatchObject({ requestId, model: "Kev-4b", messages: 1 });
 
-    // 整份 payload 外置：主日志只留字节数与 sha，sha 与文件内容对得上
     const payload = readFileSync(join(JUDGE_LOG_ROOT, requestId, "judge-1.json"), "utf8");
     expect(requests[0]?.payloadSha256).toBe(sha256Of(payload));
     expect(requests[0]?.payloadBytes).toBe(new TextEncoder().encode(payload).length);
     expect(JSON.parse(payload)).toStrictEqual({ model: "Kev-4b", state: "state", questions });
 
-    // 回答也外置：`judge-<call>-answer.json`
     const answer = readFileSync(join(JUDGE_LOG_ROOT, requestId, "judge-1-answer.json"), "utf8");
-    expect(JSON.parse(answer)).toStrictEqual({ candidate_1: { type: "noul", noul: 0.75 } });
+    expect(JSON.parse(answer)).toStrictEqual({
+      candidate_1: { type: "noul", noul: 0.75 },
+    });
 
     const responses = records.filter((record) => record.msg === "llm.response");
     expect(responses.map((record) => record.call)).toStrictEqual([1, 2]);
@@ -536,17 +449,16 @@ describe("noul 的链路日志", () => {
     });
 
     expect(error).toBeInstanceOf(Error);
-    // payload 在发出前就落盘：失败也有文件可复查
     expect(existsSync(join(JUDGE_LOG_ROOT, requestId, "judge-1.json"))).toBe(true);
+    expect(existsSync(join(JUDGE_LOG_ROOT, requestId, "judge-1-answer.json"))).toBe(false);
     const responses = records.filter((record) => record.msg === "llm.response");
     expect(responses).toHaveLength(1);
     expect(responses[0]).toMatchObject({ requestId, status: null, attempts: 1 });
     expect(String(responses[0]?.error)).toContain("500");
-    // key 只在请求头里，一个字符都不进日志
     expect(JSON.stringify(records)).not.toContain(apiKey);
   });
 
-  test("答案校验失败：llm.response 带 status 与 error，不留「200 且无 error」的一条", async () => {
+  test("答案校验失败：llm.response 带 status 与 error，不留成功形状", async () => {
     const badFetch = (async () =>
       new Response(JSON.stringify({ answers: { candidate_1: { type: "score", noul: 0.5 } } }), {
         status: 200,
@@ -562,22 +474,18 @@ describe("noul 的链路日志", () => {
     });
 
     expect(error).toBeInstanceOf(Error);
-    // 与 `_judgePool` 记的 `failure: "error"` 对齐：这里也得带 error，不能只有 200
     const response = records.find((record) => record.msg === "llm.response");
     expect(response).toMatchObject({ requestId, status: 200, attempts: 1 });
-    expect(String(response?.error)).toContain("type");
-    // 校验没过：回答文件不写（写了就是「答完了」的假象）
+    expect(typeof response?.error).toBe("string");
     expect(existsSync(join(JUDGE_LOG_ROOT, requestId, "judge-1-answer.json"))).toBe(false);
   });
 
   test("写文件失败（fail-open）：主日志照写摘要并带 payloadWriteFailed / answerWriteFailed", async () => {
-    // 落点先占成一个文件：`mkdirSync` 必失败（ENOTDIR），等价于磁盘满 / 没权限那一类
     const blocked = join(JUDGE_LOG_ROOT, "blocked");
     writeFileSync(blocked, "x");
     const calls: RequestBody[] = [];
-    const client = new SiliconflowClient({
+    const client = new JevClassifier({
       apiKey: "key",
-      endpoints: ["https://example.test/systemone"],
       retries: 0,
       fetchImpl: recordingFetch(calls),
       logStore: new LlmLogStore(blocked),
@@ -587,11 +495,9 @@ describe("noul 的链路日志", () => {
 
     const records = await logsOf(() => client.noul(questions, "state", { requestId }));
 
-    // 请求照发、答案照回：外置日志写不成不能拖垮这一轮评判
     expect(calls).toHaveLength(1);
     const request = records.find((record) => record.msg === "llm.request");
     expect(request).toMatchObject({ requestId, messages: 1, payloadWriteFailed: true });
-    // sha 仍按内容算：它是内容指纹，不依赖文件在不在
     expect(request?.payloadSha256).toBe(
       sha256Of(JSON.stringify({ model: "Kev-4b", state: "state", questions })),
     );

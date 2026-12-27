@@ -1,13 +1,13 @@
 /**
  * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
  */
+import { JevClassifier, type JevClassifierOptions } from "./jev.js";
 import type {
+  Candidate,
   NoulAnswer,
-  SystemOneClient,
   SystemOneQuestion,
   SystemOneRequestOptions,
-} from "../../providers/index.js";
-import type { Candidate } from "./types.js";
+} from "./types.js";
 
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export const CRITERION =
@@ -92,10 +92,10 @@ export type JudgeResult = {
 
 /** 业务评判：把候选交给 `noul`，把概率写回 `score`。 */
 export class EvidenceJudge {
-  private readonly _client: SystemOneClient;
+  private readonly _client: JevClassifier;
 
-  public constructor(client: SystemOneClient) {
-    this._client = client;
+  public constructor(client: JevClassifier | JevClassifierOptions) {
+    this._client = client instanceof JevClassifier ? client : new JevClassifier(client);
   }
 
   public async judge(

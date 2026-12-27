@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { SiliconflowClient } from "../src/providers/index.js";
 import { EvidenceJudge, type Judge } from "../src/agent-tools/sag/judge.js";
 import { AgenticSearch, interleave, mergeBest, rank } from "../src/agent-tools/sag/search.js";
 import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
@@ -201,14 +200,12 @@ describe("AgenticSearch", () => {
 
       return new Response(JSON.stringify({ answers }), { status: 200 });
     }) as unknown as typeof fetch;
-    const judge = new EvidenceJudge(
-      new SiliconflowClient({
-        apiKey: "key",
-        endpoints: ["https://example.test/systemone"],
-        contextTokens: 2000,
-        fetchImpl: fakeFetch,
-      }),
-    );
+    const judge = new EvidenceJudge({
+      apiKey: "key",
+      contextTokens: 2000,
+      fetchImpl: fakeFetch,
+      retries: 0,
+    });
     const search = new AgenticSearch({ store, judge, retrieval: { maxHops: 0 } });
 
     const result = await search.search(["needle"]);
@@ -609,15 +606,12 @@ describe("AgenticSearch 的总时限", () => {
 
       return new Response(JSON.stringify({ answers }), { status: 200 });
     }) as unknown as typeof fetch;
-    const judge = new EvidenceJudge(
-      new SiliconflowClient({
-        apiKey: "key",
-        endpoints: ["https://example.test/systemone"],
-        retries: 3,
-        retryDelayMs: 0,
-        fetchImpl: fakeFetch,
-      }),
-    );
+    const judge = new EvidenceJudge({
+      apiKey: "key",
+      retries: 3,
+      retryDelayMs: 0,
+      fetchImpl: fakeFetch,
+    });
     const search = new AgenticSearch({ store, judge, retrieval: { maxHops: 0 } });
 
     const result = await search.search(["needle"]);

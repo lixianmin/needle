@@ -4,34 +4,11 @@
  * 本目录不依赖 pi-durable / pi-schema，工具壳与内核分开。
  */
 export {
-  type ChoiceAnswer,
-  DEFAULT_CONTEXT_TOKENS,
-  DEFAULT_MODEL,
-  DEFAULT_RETRIES,
-  DEFAULT_TIMEOUT_MS,
   LLM_LOG_KEEP_DAYS,
   LLM_LOG_ROOT,
   LlmLogStore,
-  type NoulAnswer,
-  OPENCODE_ENDPOINTS,
-  OPENCODE_MODEL,
-  OPENCODE_SESSION_HEADER,
-  OPENCODE_SYSTEMONE_PATH,
-  OpenCodeClient,
-  type OpenCodeClientOptions,
-  type ScoreAnswer,
   type StoredFile,
-  SiliconflowClient,
-  type SiliconflowClientOptions,
-  SYSTEMONE_ENDPOINTS,
-  SystemOneClient,
-  type SystemOneClientKind,
-  type SystemOneClientOptions,
-  type SystemOneQuestion,
-  type SystemOneQuestions,
-  type SystemOneRequestOptions,
-  systemOneClientKindOf,
-} from "../../providers/index.js";
+} from "./llm-log.js";
 export {
   chunkOf,
   type ChunkOfInput,
@@ -43,6 +20,10 @@ export {
 } from "./chunker.js";
 export { SearchUnavailableError } from "./errors.js";
 export { Expander } from "./expander.js";
+export {
+  JevClassifier,
+  type JevClassifierOptions,
+} from "./jev.js";
 export {
   CRITERION,
   EvidenceJudge,
@@ -122,7 +103,11 @@ export {
   type DocumentInput,
   type HopFailure,
   type HopTrace,
+  type NoulAnswer,
   type RetrievalOptions,
   type SagInnerTiming,
+  type SystemOneQuestion,
+  type SystemOneQuestions,
+  type SystemOneRequestOptions,
   type Term,
 } from "./types.js";

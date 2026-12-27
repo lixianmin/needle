@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  OPENCODE_MODEL,
-  OpenCodeClient,
+  OPENCODE_JEV_MODEL,
   chunkOf,
   createSagSearch,
   createSagSearchTool,
@@ -65,9 +64,11 @@ function fakeJudge(): Judge & { calls: number } {
 function fakeSystemOneFetch(
   calls: (RequestInfo | URL)[] = [],
   bodies?: { model?: string }[],
+  headers?: Headers[],
 ): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push(input);
+    headers?.push(new Headers(init?.headers));
     const body = JSON.parse(String(init?.body)) as {
       model?: string;
       questions: Record<string, unknown>;
@@ -132,11 +133,11 @@ describe("默认检索入口", () => {
   test("createSagSearchTool 只需 apiKey + store：工具真检索并返回命中", async () => {
     const store = seededStore();
     const urls: (RequestInfo | URL)[] = [];
+    const bodies: { model?: string }[] = [];
     const outcomes: string[] = [];
     const tool = createSagSearchTool({
       store,
       apiKey: "sk-test",
-      endpoints: ["https://example.test/systemone"],
       model: "test-model",
       timeoutMs: 2_000,
       retries: 0,
@@ -145,7 +146,7 @@ describe("默认检索入口", () => {
       batchLimit: 32,
       candidateK: 10,
       topK: 8,
-      fetchImpl: fakeSystemOneFetch(urls),
+      fetchImpl: fakeSystemOneFetch(urls, bodies),
       onCall: (outcome) => outcomes.push(outcome.text),
       canSearch: () => true,
     });
@@ -153,36 +154,19 @@ describe("默认检索入口", () => {
     const result = await runnerOf(tool).execute({ queries: ["needle"] });
 
     expect(urls).toHaveLength(1);
-    expect(String(urls[0])).toBe("https://example.test/systemone");
+    expect(String(urls[0])).toBe("https://api.siliconflow.cn/v1/systemone");
+    expect(bodies[0]?.model).toBe("test-model");
     expect(result.content[0]?.text).toContain("unitId=doc-1");
     expect(result.details).toMatchObject({ ok: true, evidenceIds: expect.any(Array) });
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0]).toContain("unitId=");
   });
 
-  test("createSagSearchTool 也支持传入 client（OpenCode）", async () => {
-    const store = seededStore();
-    const urls: (RequestInfo | URL)[] = [];
-    const client = new OpenCodeClient({
-      apiKey: "key",
-      session: "sid-1",
-      endpoints: ["https://example.test"],
-      retries: 0,
-      fetchImpl: fakeSystemOneFetch(urls),
-    });
-    const tool = createSagSearchTool({ store, client, candidateK: 10 });
-
-    const result = await runnerOf(tool).execute({ queries: ["needle"] });
-
-    expect(urls).toHaveLength(1);
-    expect(String(urls[0])).toContain("/inference/go/systemone/v1/systemone");
-    expect(result.content[0]?.text).toContain("unitId=");
-  });
-
-  test("apiKey + clientKind opencode 装配 OpenCodeClient；缺 session 报错", async () => {
+  test("apiKey + clientKind opencode：走内置 pi-ai provider，带会话头；缺 session 报错", async () => {
     const store = seededStore();
     const urls: (RequestInfo | URL)[] = [];
     const bodies: { model?: string }[] = [];
+    const headers: Headers[] = [];
     const result = await searchSag({
       store,
       queries: ["needle"],
@@ -190,13 +174,14 @@ describe("默认检索入口", () => {
       apiKey: "key",
       clientKind: "opencode",
       session: "sid-2",
-      endpoints: ["https://example.test"],
-      fetchImpl: fakeSystemOneFetch(urls, bodies),
+      fetchImpl: fakeSystemOneFetch(urls, bodies, headers),
       retries: 0,
     });
 
     expect(urls).toHaveLength(1);
-    expect(bodies[0]?.model).toBe(OPENCODE_MODEL);
+    expect(String(urls[0])).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
+    expect(headers[0]?.get("x-opencode-session")).toBe("sid-2");
+    expect(bodies[0]?.model).toBe(OPENCODE_JEV_MODEL);
     expect(result.hits.length).toBeGreaterThan(0);
     expect(() =>
       createSagSearch({
@@ -208,10 +193,10 @@ describe("默认检索入口", () => {
     ).toThrow(/x-opencode-session/u);
   });
 
-  test("没有 judge / client / apiKey：直接报配置错误", () => {
+  test("没有 judge / apiKey：直接报配置错误", () => {
     const store = seededStore();
 
-    expect(() => createSagSearch({ store })).toThrow(/需要 judge、client 或 apiKey/u);
-    expect(() => createSagSearch({ store, apiKey: "  " })).toThrow(/需要 judge、client 或 apiKey/u);
+    expect(() => createSagSearch({ store })).toThrow(/需要 judge 或 apiKey/u);
+    expect(() => createSagSearch({ store, apiKey: "  " })).toThrow(/需要 judge 或 apiKey/u);
   });
 });

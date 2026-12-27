@@ -8,7 +8,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { arr, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import { SearchUnavailableError } from "./sag/errors.js";
-import { EvidenceJudge, OpenCodeClient, SiliconflowClient, retrieve, } from "./sag/index.js";
+import { EvidenceJudge, retrieve, } from "./sag/index.js";
 import { pageOf } from "./sag/trace.js";
 export { SAG_SEARCH_TOOL_NAME, SearchUnavailableError, pageOf };
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
@@ -212,41 +212,28 @@ export function createSagTool(options) {
         },
     });
 }
-function providerOptionsOf(options) {
-    return {
-        ...(options.endpoints === undefined ? {} : { endpoints: options.endpoints }),
-        ...(options.model === undefined ? {} : { model: options.model }),
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-        ...(options.retries === undefined ? {} : { retries: options.retries }),
-        ...(options.retryDelayMs === undefined ? {} : { retryDelayMs: options.retryDelayMs }),
-        ...(options.contextTokens === undefined ? {} : { contextTokens: options.contextTokens }),
-        ...(options.batchLimit === undefined ? {} : { batchLimit: options.batchLimit }),
-        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-        ...(options.logStore === undefined ? {} : { logStore: options.logStore }),
-    };
-}
 function resolvedOf(options) {
     if (options.judge !== undefined) {
-        const kind = options.clientKind ?? (options.client instanceof OpenCodeClient ? "opencode" : "siliconflow");
-        return { judge: options.judge, clientKind: kind };
-    }
-    if (options.client !== undefined) {
-        const kind = options.clientKind ?? (options.client instanceof OpenCodeClient ? "opencode" : "siliconflow");
-        return { judge: new EvidenceJudge(options.client), clientKind: kind };
+        return { judge: options.judge, clientKind: options.clientKind ?? "siliconflow" };
     }
     if (options.apiKey !== undefined && options.apiKey.trim() !== "") {
         const kind = options.clientKind ?? "siliconflow";
-        const shared = providerOptionsOf(options);
-        const client = kind === "opencode"
-            ? new OpenCodeClient({
-                apiKey: options.apiKey,
-                session: options.session ?? "",
-                ...shared,
-            })
-            : new SiliconflowClient({ apiKey: options.apiKey, ...shared });
-        return { judge: new EvidenceJudge(client), clientKind: kind };
+        const judge = new EvidenceJudge({
+            apiKey: options.apiKey,
+            clientKind: kind,
+            ...(options.session === undefined ? {} : { session: options.session }),
+            ...(options.model === undefined ? {} : { model: options.model }),
+            ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+            ...(options.retries === undefined ? {} : { retries: options.retries }),
+            ...(options.retryDelayMs === undefined ? {} : { retryDelayMs: options.retryDelayMs }),
+            ...(options.contextTokens === undefined ? {} : { contextTokens: options.contextTokens }),
+            ...(options.batchLimit === undefined ? {} : { batchLimit: options.batchLimit }),
+            ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+            ...(options.logStore === undefined ? {} : { logStore: options.logStore }),
+        });
+        return { judge, clientKind: kind };
     }
-    throw new Error("createSagSearch 需要 judge、client 或 apiKey");
+    throw new Error("createSagSearch 需要 judge 或 apiKey");
 }
 export function createSagSearch(options) {
     const resolved = resolvedOf(options);

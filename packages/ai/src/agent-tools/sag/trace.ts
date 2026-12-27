@@ -1,7 +1,7 @@
 /**
  * SAG 检索内核的 trace → 通用对外形状：不依赖 teacher 的 chat trace 或业务配置。
  */
-import type { SystemOneClientKind } from "../../providers/index.js";
+import type { JevProviderKind } from "../../providers/index.js";
 import type { SearchTrace } from "./search-trace.js";
 import type { Candidate, HopTrace } from "./types.js";
 
@@ -48,13 +48,13 @@ export type RetrievalTrace = {
 };
 
 /** 证据门槛：`noul` 概率，≥ 门槛算证据。 */
-export const EVIDENCE_THRESHOLDS: Record<SystemOneClientKind, number> = {
+export const EVIDENCE_THRESHOLDS: Record<JevProviderKind, number> = {
   siliconflow: 0.5,
   opencode: 0.16,
 };
 
 export function evidenceThresholdOf(
-  clientKind: SystemOneClientKind = "siliconflow",
+  clientKind: JevProviderKind = "siliconflow",
   explicit?: string | number,
 ): number {
   if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0 && explicit <= 1) {

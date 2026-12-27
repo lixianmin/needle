@@ -1,3 +1,7 @@
+/**
+ * 业务判断：用 System One 的 `noul` 原语判「这一段本身是不是回答原问题所必需的证据」。
+ */
+import { JevClassifier } from "./jev.js";
 /** 判定口径：sag-wiki 的 `CRITERION` 原文。 */
 export const CRITERION = "Is this candidate itself necessary evidence in a fully supported answer chain for original_question? " +
     "Follow all entity and relation constraints. Use context only to connect facts; never attribute context facts " +
@@ -53,7 +57,7 @@ function scoreMap(answers) {
 export class EvidenceJudge {
     _client;
     constructor(client) {
-        this._client = client;
+        this._client = client instanceof JevClassifier ? client : new JevClassifier(client);
     }
     async judge(query, candidates, evidence, options) {
         if (candidates.length === 0) {
