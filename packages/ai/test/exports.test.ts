@@ -18,7 +18,7 @@ describe("@needle/ai 的导出映射", () => {
     };
 
     expect(pkg.name).toBe("@needle/ai");
-    expect(Object.keys(pkg.exports)).toEqual(["."]);
+    expect(Object.keys(pkg.exports)).toEqual([".", "./node"]);
 
     for (const entry of Object.values(pkg.exports)) {
       expect(entry.default.startsWith("./dist/")).toBe(true);
@@ -28,18 +28,12 @@ describe("@needle/ai 的导出映射", () => {
     }
   });
 
-  test("按包名能拿到三个工具与关键导出", async () => {
+  test("根入口按包名导出 web 工具与 providers，不含 SAG", async () => {
     const agentTools = await import("@needle/ai");
 
     expect(typeof agentTools.webFetchTool).toBe("function");
     expect(typeof agentTools.webSearchTool).toBe("function");
-    expect(typeof agentTools.createSagTool).toBe("function");
-    expect(typeof agentTools.createSagSearch).toBe("function");
-    expect(typeof agentTools.searchSag).toBe("function");
-    expect(typeof agentTools.createSagSearchTool).toBe("function");
-    expect(typeof agentTools.FtsStore).toBe("function");
-    expect(typeof agentTools.chunkOf).toBe("function");
-    expect(typeof agentTools.EvidenceJudge).toBe("function");
+    expect(typeof agentTools.registerWebTools).toBe("function");
     expect(typeof agentTools.createJevModels).toBe("function");
     expect(typeof agentTools.createSiliconflowJevProvider).toBe("function");
     expect(typeof agentTools.jevModelOf).toBe("function");
@@ -48,17 +42,39 @@ describe("@needle/ai 的导出映射", () => {
     expect(agentTools.SILICONFLOW_PROVIDER_ID).toBe("siliconflow");
     expect(agentTools.OPENCODE_JEV_MODEL).toBe("jev-1.14");
     expect(agentTools.SILICONFLOW_JEV_MODEL).toBe("Kev-4b");
-    expect(typeof agentTools.LlmLogStore).toBe("function");
+    expect(agentTools.WEB_SEARCH_TOOL_NAME).toBe("web_search");
+    expect(agentTools.WEB_FETCH_TOOL_NAME).toBe("web_fetch");
+    expect("createSagSearch" in agentTools).toBe(false);
+    expect("createSagTool" in agentTools).toBe(false);
+    expect("FtsStore" in agentTools).toBe(false);
+    expect("SAG_SEARCH_TOOL_NAME" in agentTools).toBe(false);
     expect("SiliconflowClient" in agentTools).toBe(false);
     expect("OpenCodeClient" in agentTools).toBe(false);
     expect("SystemOneClient" in agentTools).toBe(false);
+  });
+
+  test("node 入口包含根入口全部导出与 SAG 导出", async () => {
+    const root = await import("@needle/ai");
+    const agentTools = await import("@needle/ai/node");
+
+    for (const key of Object.keys(root)) {
+      expect(key in agentTools).toBe(true);
+    }
+
+    expect(typeof agentTools.createSagTool).toBe("function");
+    expect(typeof agentTools.createSagSearch).toBe("function");
+    expect(typeof agentTools.searchSag).toBe("function");
+    expect(typeof agentTools.createSagSearchTool).toBe("function");
+    expect(typeof agentTools.FtsStore).toBe("function");
+    expect(typeof agentTools.chunkOf).toBe("function");
+    expect(typeof agentTools.EvidenceJudge).toBe("function");
+    expect(typeof agentTools.LlmLogStore).toBe("function");
     expect(typeof agentTools.retrieve).toBe("function");
     expect(typeof agentTools.retrieveShallow2).toBe("function");
-    expect(typeof agentTools.registerWebTools).toBe("function");
     expect(typeof agentTools.SearchUnavailableError).toBe("function");
-    expect(agentTools.WEB_SEARCH_TOOL_NAME).toBe("web_search");
-    expect(agentTools.WEB_FETCH_TOOL_NAME).toBe("web_fetch");
     expect(agentTools.SAG_SEARCH_TOOL_NAME).toBe("sag_search");
+    expect(typeof agentTools.registerWebTools).toBe("function");
+    expect(typeof agentTools.createJevModels).toBe("function");
   });
 });
 
