@@ -8,7 +8,7 @@ import {
   type Judge,
   type JudgeResult,
   searchSag,
-} from "../src/agent-tools/index.js";
+} from "../src/node.js";
 import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
 import type { Candidate } from "../src/agent-tools/sag/types.js";
 import { runnerOf } from "./test-doubles.js";

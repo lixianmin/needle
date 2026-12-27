@@ -7,7 +7,7 @@
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { logo, type LogRecord } from "@needle/logo";
 
-import type { WebToolDeps } from "../src/agent-tools/index.js";
+import type { WebToolDeps } from "../src/index.js";
 
 /** 一次假 fetch 的调用记录：断言请求次数与发给接口的 body / 头。 */
 export interface FetchCall {
