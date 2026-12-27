@@ -7,10 +7,6 @@ import {
   createSiliconflowJevProvider,
   jevKindOf,
   jevModelOf,
-  OPENCODE_JEV_MODEL,
-  OPENCODE_PROVIDER_ID,
-  SILICONFLOW_JEV_MODEL,
-  SILICONFLOW_PROVIDER_ID,
 } from "../src/providers/index.js";
 
 type Seen = {
@@ -50,15 +46,15 @@ describe("pi-ai jev provider 薄集成", () => {
 
     expect(jevModelOf(models, "siliconflow")).toMatchObject({
       type: "classifier",
-      id: SILICONFLOW_JEV_MODEL,
-      provider: SILICONFLOW_PROVIDER_ID,
+      id: "Kev-4b",
+      provider: "siliconflow",
       api: "typesafe-system-one",
       baseUrl: "https://api.siliconflow.cn/v1",
     });
     expect(jevModelOf(models, "opencode")).toMatchObject({
       type: "classifier",
-      id: OPENCODE_JEV_MODEL,
-      provider: OPENCODE_PROVIDER_ID,
+      id: "jev-1.14",
+      provider: "opencode-go",
       api: "typesafe-system-one",
       baseUrl: "https://opencode.ai/inference/go/systemone/v1",
     });
@@ -109,7 +105,7 @@ describe("pi-ai jev provider 薄集成", () => {
     expect(seen[0]?.url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
     expect(seen[0]?.headers.get("x-opencode-session")).toBe("sid-1");
-    expect(seen[0]?.body.model).toBe(OPENCODE_JEV_MODEL);
+    expect(seen[0]?.body.model).toBe("jev-1.14");
   });
 
   test("createSiliconflowJevProvider 自带 auth 与 classifier 模型", () => {
@@ -117,6 +113,6 @@ describe("pi-ai jev provider 薄集成", () => {
 
     expect(provider.id).toBe("siliconflow");
     expect(provider.auth.apiKey).toBeDefined();
-    expect(provider.getAllModels?.().map((model) => model.id)).toContain(SILICONFLOW_JEV_MODEL);
+    expect(provider.getAllModels?.().map((model) => model.id)).toContain("Kev-4b");
   });
 });

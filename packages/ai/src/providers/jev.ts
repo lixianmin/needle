@@ -14,24 +14,6 @@ import {
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go";
 
-/** OpenCode Go 在 pi-ai 里的 provider id。 */
-export const OPENCODE_PROVIDER_ID = "opencode-go";
-
-/** SiliconFlow 自定义 provider 的 id。 */
-export const SILICONFLOW_PROVIDER_ID = "siliconflow";
-
-/** OpenCode Go 的缺省 jev 分类型号。 */
-export const OPENCODE_JEV_MODEL = "jev-1.14";
-
-/** SiliconFlow 的缺省 jev 分类型号。 */
-export const SILICONFLOW_JEV_MODEL = "Kev-4b";
-
-/** SiliconFlow 网关根：System One transport 会拼 `/systemone`。 */
-const SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1";
-
-/** SiliconFlow 分类模型的上下文窗口。 */
-const SILICONFLOW_CONTEXT_WINDOW = 32_000;
-
 /** jev 厂商种类。 */
 export type JevProviderKind = "siliconflow" | "opencode";
 
@@ -42,20 +24,26 @@ export function jevKindOf(value: string): JevProviderKind {
 
 /** SiliconFlow provider：id `siliconflow`，classifier `Kev-4b` 走 System One 协议。 */
 export function createSiliconflowJevProvider(): Provider {
+  const providerId = "siliconflow";
+  const modelId = "Kev-4b";
+  // SiliconFlow 网关根：System One transport 会拼 `/systemone`。
+  const baseUrl = "https://api.siliconflow.cn/v1";
+  // SiliconFlow 分类模型的上下文窗口。
+  const contextWindow = 32_000;
   const model: ClassifierModel<"typesafe-system-one"> = {
     type: "classifier",
-    id: SILICONFLOW_JEV_MODEL,
-    name: SILICONFLOW_JEV_MODEL,
+    id: modelId,
+    name: modelId,
     api: "typesafe-system-one",
-    provider: SILICONFLOW_PROVIDER_ID,
-    baseUrl: SILICONFLOW_BASE_URL,
+    provider: providerId,
+    baseUrl,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: SILICONFLOW_CONTEXT_WINDOW,
+    contextWindow,
   };
 
   return createProvider({
-    id: SILICONFLOW_PROVIDER_ID,
+    id: providerId,
     name: "SiliconFlow",
     auth: { apiKey: envApiKeyAuth("SiliconFlow API key", ["SILICONFLOW_API_KEY"]) },
     models: [model],
@@ -74,8 +62,10 @@ export function createJevModels(): MutableModels {
 
 /** 按厂商种类取 jev classifier 模型。 */
 export function jevModelOf(models: Models, kind: JevProviderKind): ClassifierModel<ClassifierApi> {
-  const providerId = kind === "opencode" ? OPENCODE_PROVIDER_ID : SILICONFLOW_PROVIDER_ID;
-  const modelId = kind === "opencode" ? OPENCODE_JEV_MODEL : SILICONFLOW_JEV_MODEL;
+  const { providerId, modelId } = {
+    opencode: { providerId: "opencode-go", modelId: "jev-1.14" },
+    siliconflow: { providerId: "siliconflow", modelId: "Kev-4b" },
+  }[kind];
   const model = models.getModelOfType("classifier", providerId, modelId);
   if (model === undefined) {
     throw new Error(`jev 模型不存在：${providerId}/${modelId}`);

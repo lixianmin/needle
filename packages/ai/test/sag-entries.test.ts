@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  OPENCODE_JEV_MODEL,
   chunkOf,
   createSagSearch,
   createSagSearchTool,
@@ -181,7 +180,7 @@ describe("默认检索入口", () => {
     expect(urls).toHaveLength(1);
     expect(String(urls[0])).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
     expect(headers[0]?.get("x-opencode-session")).toBe("sid-2");
-    expect(bodies[0]?.model).toBe(OPENCODE_JEV_MODEL);
+    expect(bodies[0]?.model).toBe("jev-1.14");
     expect(result.hits.length).toBeGreaterThan(0);
     expect(() =>
       createSagSearch({

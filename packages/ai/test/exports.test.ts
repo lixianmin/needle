@@ -38,10 +38,15 @@ describe("@needle/ai 的导出映射", () => {
     expect(typeof agentTools.createSiliconflowJevProvider).toBe("function");
     expect(typeof agentTools.jevModelOf).toBe("function");
     expect(typeof agentTools.jevKindOf).toBe("function");
-    expect(agentTools.OPENCODE_PROVIDER_ID).toBe("opencode-go");
-    expect(agentTools.SILICONFLOW_PROVIDER_ID).toBe("siliconflow");
-    expect(agentTools.OPENCODE_JEV_MODEL).toBe("jev-1.14");
-    expect(agentTools.SILICONFLOW_JEV_MODEL).toBe("Kev-4b");
+    const models = agentTools.createJevModels();
+    expect(agentTools.jevModelOf(models, "opencode")).toMatchObject({
+      provider: "opencode-go",
+      id: "jev-1.14",
+    });
+    expect(agentTools.jevModelOf(models, "siliconflow")).toMatchObject({
+      provider: "siliconflow",
+      id: "Kev-4b",
+    });
     expect(agentTools.WEB_SEARCH_TOOL_NAME).toBe("web_search");
     expect(agentTools.WEB_FETCH_TOOL_NAME).toBe("web_fetch");
     expect("createSagSearch" in agentTools).toBe(false);
