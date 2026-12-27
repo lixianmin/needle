@@ -5,7 +5,7 @@ import {
   deepseekKey,
   searchWeb,
   shapeSearch,
-} from "../src/agent-tools/lib/deepseek-search.js";
+} from "../src/agent-tools/web-search.js";
 import { contentKind, htmlToText, shapeFetch } from "../src/agent-tools/lib/html.js";
 import {
   DEEPSEEK_KEY_ENV,

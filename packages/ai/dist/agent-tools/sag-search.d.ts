@@ -5,11 +5,11 @@
  * 直接驱动的默认入口：`createSagSearch` / `searchSag` / `createSagSearchTool`。
  */
 import { type ToolRegistration } from "@earendil-works/pi-durable";
-import { SAG_TOOL_NAME } from "./names.js";
+import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import { SearchUnavailableError } from "./sag/errors.js";
 import { type FtsStore, type Judge, type LlmLogStore, type ParentTextResolver, type RetrieveResult, type SagScorer, type SystemOneClient, type SystemOneClientKind } from "./sag/index.js";
 import { pageOf } from "./sag/trace.js";
-export { SAG_TOOL_NAME, SearchUnavailableError, pageOf };
+export { SAG_SEARCH_TOOL_NAME, SearchUnavailableError, pageOf };
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
 export declare const MAX_QUERIES = 8;
 /** 200 字：一条检索句的长度上限，超了基本是被拆坏的整段问题。 */

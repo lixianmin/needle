@@ -1,17 +1,24 @@
 /**
- * `web_search` 工具：判定层在 `lib/deepseek-search.ts`，本文件只做 key 检查、参数夹取与日志。
+ * `web_search` 工具：key 检查、参数夹取、日志与 DeepSeek 搜索实现都在本文件。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { webx } from "@needle/got";
 import { logo } from "@needle/logo";
 
 import { envDeps, type WebToolDeps } from "./deps.js";
 import {
-  clampCount,
-  type SearchResult,
-  searchWeb,
-} from "./lib/deepseek-search.js";
-import { DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, MISSING_KEY_REASON } from "./lib/limits.js";
+  DEEPSEEK_KEY_ENV,
+  DEEPSEEK_SEARCH_URL,
+  DEFAULT_MAX_CHARS,
+  DEFAULT_SEARCH_COUNT,
+  FETCH_TIMEOUT_MS,
+  MAX_SEARCH_COUNT,
+  MISSING_KEY_REASON,
+} from "./lib/limits.js";
+import type { FetchImpl } from "./lib/page.js";
+import { type Failure, fail } from "./lib/result.js";
+import { truncate } from "./lib/text.js";
 import { redactUrl } from "./lib/url.js";
 import { WEB_SEARCH_TOOL_NAME } from "./names.js";
 
@@ -30,20 +37,20 @@ const SEARCH_PARAMS = obj(
 );
 
 /** `web_search` 的入参。 */
-type SearchParams = Static<typeof SEARCH_PARAMS>;
+type WebSearchParams = Static<typeof SEARCH_PARAMS>;
 
-/** 一条搜索结果的 trace 形状。 */
-export interface WebResultTrace {
+/** 一条搜索结果的形状：trace、回执与结果共用这一处定义。 */
+export type WebSearchResult = {
   readonly title: string;
   readonly url: string;
   readonly snippet: string;
   readonly publishedAt?: string;
-}
+};
 
 /** 一次搜索的 trace：总条数 + 前几条结果。 */
-export interface WebTrace {
+export interface WebSearchTrace {
   readonly count: number;
-  readonly results: readonly WebResultTrace[];
+  readonly results: readonly WebSearchResult[];
 }
 
 /**
@@ -52,38 +59,173 @@ export interface WebTrace {
  * 5 是「一眼看清搜到了什么」与体积的折中（单条消息的 trace 增量目标 < 2KB）：
  * 再多就变成把搜索结果搬家，想看全的点链接去原页面。
  */
-export const WEB_TRACE_LIMIT = 5;
+export const WEB_SEARCH_TRACE_LIMIT = 5;
 
 /**
  * 单条摘要的字数上限。
  *
  * 120 是「窄屏两行说清是哪条」的经验值；摘要再长就把 trace 撑成半篇正文，而正文不进 trace。
  */
-export const WEB_SNIPPET_CHARS = 120;
+export const WEB_SEARCH_SNIPPET_CHARS = 120;
 
 /** 一次搜索的结果：`missingKey` 单列，因为缺 key 与调用失败的日志文案不同。 */
-export type SearchOutcome =
-  | { readonly ok: true; readonly text: string; readonly results: readonly SearchResult[] }
+export type WebSearchOutcome =
+  | { readonly ok: true; readonly text: string; readonly results: readonly WebSearchResult[] }
   | { readonly ok: false; readonly reason: string; readonly missingKey: boolean };
+
+/** DeepSeek 搜索回执：成功的正文与结果，或失败原因。 */
+export type WebSearchReceipt =
+  | { readonly ok: true; readonly text: string; readonly results: readonly WebSearchResult[] }
+  | Failure;
+
+type WebSearchEntry = {
+  readonly title: string;
+  readonly url: string;
+  readonly summary: string;
+  readonly date: string;
+};
+
+export function clampCount(raw: number | undefined): number {
+  return raw === undefined
+    ? DEFAULT_SEARCH_COUNT
+    : Math.min(Math.max(1, Math.trunc(raw)), MAX_SEARCH_COUNT);
+}
+
+export function deepseekKey(env: Readonly<Record<string, string | undefined>>): string {
+  return (env[DEEPSEEK_KEY_ENV] ?? "").trim();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function oneLine(value: unknown): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
+function entryBody(item: Record<string, unknown>): string {
+  return [item.summary, item.snippet, item.content].map(oneLine).find((text) => text !== "") ?? "";
+}
+
+function toEntry(item: unknown): WebSearchEntry | null {
+  const record = isRecord(item);
+  const url = record ? oneLine(item.url) : "";
+  const title = record ? oneLine(item.title) : "";
+
+  return record && url !== ""
+    ? { title: title === "" ? url : title, url, summary: entryBody(item), date: oneLine(item.date) }
+    : null;
+}
+
+function searchEntries(
+  payload: unknown,
+): { readonly ok: true; readonly entries: readonly WebSearchEntry[] } | Failure {
+  if (!isRecord(payload)) {
+    return fail("DeepSeek 返回的不是 JSON 对象");
+  }
+
+  const results = payload.results;
+  if (!Array.isArray(results)) {
+    return fail(
+      results === undefined
+        ? "DeepSeek 响应缺 results（接口形状变了，不猜）"
+        : "DeepSeek 响应的 results 不是数组（接口形状变了，不猜）",
+    );
+  }
+
+  const entries = results.map(toEntry).filter((entry): entry is WebSearchEntry => entry !== null);
+
+  return { ok: true, entries };
+}
+
+function renderEntry(entry: WebSearchEntry, index: number): string {
+  const extra = `${entry.summary === "" ? "" : `\n   摘要：${entry.summary}`}${entry.date === "" ? "" : `\n   时间：${entry.date}`}`;
+
+  return `${index + 1}. ${entry.title}\n   ${entry.url}${extra}`;
+}
+
+function resultOf(entry: WebSearchEntry): WebSearchResult {
+  return {
+    title: entry.title,
+    url: entry.url,
+    snippet: entry.summary,
+    ...(entry.date === "" ? {} : { publishedAt: entry.date }),
+  };
+}
+
+/**
+ * 把搜索响应裁成日志/工具可用的文本：返回结构化结果与拼接正文。
+ * 不把响应正文拼进错误原因（可能是任意内容，也会把错误变噪声）。
+ */
+export function shapeSearch(payload: unknown, maxChars: number): WebSearchReceipt {
+  const parsed = searchEntries(payload);
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const results = parsed.entries.map(resultOf);
+
+  return parsed.entries.length === 0
+    ? { ok: true, text: "无结果（DeepSeek 搜索没有返回条目）", results }
+    : { ok: true, text: truncate(parsed.entries.map(renderEntry).join("\n"), maxChars), results };
+}
+
+export async function searchWeb(
+  fetchImpl: FetchImpl,
+  key: string,
+  query: string,
+  count: number,
+  maxChars: number,
+  cancel?: AbortSignal,
+): Promise<WebSearchReceipt> {
+  // webx 在收到 signal 时不再挂自己的超时计时器：这里先合并取消与 15s 超时，两个都保留。
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+
+  const result = await webx.post<unknown>(DEEPSEEK_SEARCH_URL, {
+    headers: { Authorization: `Bearer ${key}` },
+    body: { query, count, need_content: true },
+    retry: 0,
+    fetch: fetchImpl as typeof fetch,
+    signal,
+  });
+  if (result.error !== null) {
+    return fail(result.error.message);
+  }
+
+  const { data } = result.response;
+  // webx 解析失败会退回原文字符串；沿用「返回的不是 JSON」这一句，不让它混成形状错误。
+  if (typeof data === "string") {
+    try {
+      JSON.parse(data);
+    } catch {
+      return fail("DeepSeek 返回的不是 JSON");
+    }
+  }
+
+  return shapeSearch(data, maxChars);
+}
 
 /** 按码点截断摘要，超长补「…」。只影响 trace：给模型的 `text` 用不截断的原文。 */
 function clipSnippet(text: string): string {
   const chars = Array.from(text);
 
-  return chars.length > WEB_SNIPPET_CHARS ? `${chars.slice(0, WEB_SNIPPET_CHARS).join("")}…` : text;
+  return chars.length > WEB_SEARCH_SNIPPET_CHARS
+    ? `${chars.slice(0, WEB_SEARCH_SNIPPET_CHARS).join("")}…`
+    : text;
 }
 
 /**
- * 搜索结果 → 工具 `details` 里的 trace：前 {@link WEB_TRACE_LIMIT} 条，摘要截短，URL 脱敏。
+ * 搜索结果 → 工具 `details` 里的 trace：前 {@link WEB_SEARCH_TRACE_LIMIT} 条，摘要截短，URL 脱敏。
  *
  * 脱敏是必须的：`details` 会随 `step` 帧出去、也会落 `chat_message.steps`，带 `user:pass@`
  * 的地址一旦落库就是永久的凭据泄漏（与日志同一个口径，见 `redactUrl`）。
  * `count` 保留接口返回的总条数，前端才能说「还有 N 条」。
  */
-export function searchTraceOf(results: readonly SearchResult[]): WebTrace {
+export function searchTraceOf(results: readonly WebSearchResult[]): WebSearchTrace {
   return {
     count: results.length,
-    results: results.slice(0, WEB_TRACE_LIMIT).map((result): WebResultTrace => ({
+    results: results.slice(0, WEB_SEARCH_TRACE_LIMIT).map((result): WebSearchResult => ({
       title: result.title,
       url: redactUrl(result.url),
       snippet: clipSnippet(result.snippet),
@@ -97,12 +239,12 @@ export function searchTraceOf(results: readonly SearchResult[]): WebTrace {
  *
  * 判据只有「`count` 是数、`results` 是数组」两条：别的字段坏了只是少显示几行，不拓到整条回答。
  */
-export function webTraceOf(details: unknown): WebTrace | undefined {
+export function webTraceOf(details: unknown): WebSearchTrace | undefined {
   if (typeof details !== "object" || details === null) {
     return undefined;
   }
 
-  const trace = details as Partial<WebTrace>;
+  const trace = details as Partial<WebSearchTrace>;
 
   return typeof trace.count === "number" && Array.isArray(trace.results)
     ? { count: trace.count, results: trace.results }
@@ -116,9 +258,9 @@ export function webTraceOf(details: unknown): WebTrace | undefined {
  */
 export async function searchOf(
   deps: WebToolDeps,
-  params: SearchParams,
+  params: WebSearchParams,
   signal?: AbortSignal,
-): Promise<SearchOutcome> {
+): Promise<WebSearchOutcome> {
   const key = deps.keyOf();
   if (key === "") {
     return { ok: false, reason: MISSING_KEY_REASON, missingKey: true };
@@ -147,7 +289,7 @@ type JsonValue =
   | { [key: string]: JsonValue };
 
 /** 把 trace 收窄成纯 JSON 形状：字段逐项拷贝，不靠 `as never` 绕过类型检查。 */
-function jsonDetailsOf(trace: WebTrace): JsonValue {
+function jsonDetailsOf(trace: WebSearchTrace): JsonValue {
   return {
     count: trace.count,
     results: trace.results.map((result) => ({

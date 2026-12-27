@@ -47,7 +47,7 @@ describe("@needle/ai 的导出映射", () => {
     expect(typeof agentTools.SearchUnavailableError).toBe("function");
     expect(agentTools.WEB_SEARCH_TOOL_NAME).toBe("web_search");
     expect(agentTools.WEB_FETCH_TOOL_NAME).toBe("web_fetch");
-    expect(agentTools.SAG_TOOL_NAME).toBe("sag_search");
+    expect(agentTools.SAG_SEARCH_TOOL_NAME).toBe("sag_search");
   });
 });
 
