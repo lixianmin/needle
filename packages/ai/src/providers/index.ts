@@ -5,8 +5,4 @@ export {
   type JevProviderKind,
   jevKindOf,
   jevModelOf,
-  OPENCODE_JEV_MODEL,
-  OPENCODE_PROVIDER_ID,
-  SILICONFLOW_JEV_MODEL,
-  SILICONFLOW_PROVIDER_ID,
 } from "./jev.js";
