@@ -39,7 +39,7 @@
     "@needle/logo": "workspace:*",
     "@needle/mutate": "workspace:*",
     "@needle/shell": "workspace:*",
-    "@earendil-works/pi-schema": "^1.10.0",
+    "@earendil-works/pi-schema": "^1.12.0",
     "@stryker-mutator/core": "^10.1.1",
     "@types/bun": "^1.4.3",
     "fake-indexeddb": "^6.2.6",

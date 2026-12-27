@@ -53,7 +53,7 @@ describe("needle 的旧三包不依赖 Hono", () => {
   test("依赖图：got → pi-schema、logo 空、shell → logo", () => {
     const deps = (rel: string): Record<string, string> => pkg(rel).dependencies ?? {};
     expect(deps("packages/got/package.json")).toEqual({
-      "@earendil-works/pi-schema": "^1.10.0",
+      "@earendil-works/pi-schema": "^1.12.0",
     });
     expect(deps("packages/logo/package.json")).toEqual({});
     expect(deps("packages/shell/package.json")).toEqual({ "@needle/logo": "workspace:*" });

@@ -13,7 +13,7 @@
     "@needle/logo": "link:../../packages/logo",
     "@needle/shell": "link:../../packages/shell",
     "hono": "^4.13.14",
-    "@earendil-works/pi-schema": "^1.10.0"
+    "@earendil-works/pi-schema": "^1.12.0"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",
