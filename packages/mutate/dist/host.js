@@ -45,6 +45,21 @@ export class KvPort {
         return this._del(key);
     }
 }
+/** 建 / 删 detached 变异 worktree 的口子；宿主决定路径，但不得是主 worktree。 */
+export class WorktreePort {
+    _add;
+    _remove;
+    constructor(options) {
+        this._add = options.add;
+        this._remove = options.remove;
+    }
+    add(root, sha) {
+        return this._add(root, sha);
+    }
+    remove(root, path) {
+        return this._remove(root, path);
+    }
+}
 /** 台账的最小面：按去重键查、开条目、读状态、追加一轮。 */
 export class LedgerPort {
     _project;

@@ -5,6 +5,7 @@
  */
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -18,7 +19,7 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { type Host, KvPort, LedgerPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort, WorktreePort } from "../src/host.js";
 import {
   defaultRoot,
   kickMain,
@@ -26,11 +27,9 @@ import {
   type RoundOptions,
   runKick,
   runRound,
-  watch,
 } from "../src/kick.js";
 import { leaseOwnerNow, serializeLeaseOwner } from "../src/lock.js";
 import type { LeasePort } from "../src/mutate-lease.js";
-import type { RoundFacts } from "../src/mutation-summary.js";
 import { conclusionOf, ticketFactsOf } from "../src/mutation-ticket.js";
 import type { MutationOutcome } from "../src/run.js";
 import { logOnlyTicketPorts, type TicketPorts } from "../src/tickets.js";
@@ -67,6 +66,31 @@ function kvOf(input: {
   });
 }
 
+let treeSeq = 0;
+
+/** 假变异树：建在主树下的临时目录并带上 stryker 配置，删树时整目录清掉。 */
+function worktreeOf(root: string): WorktreePort {
+  return new WorktreePort({
+    add: (_root, _sha) => {
+      treeSeq += 1;
+      const tree = join(root, `.tree-${String(treeSeq)}`);
+      mkdirSync(tree, { recursive: true });
+      for (const name of readdirSync(root)) {
+        if (/^stryker.*\.conf\.json$/u.test(name)) {
+          copyFileSync(join(root, name), join(tree, name));
+        }
+      }
+
+      return { ok: true, value: tree };
+    },
+    remove: (_root, path) => {
+      rmSync(path, { recursive: true, force: true });
+
+      return { ok: true, value: undefined };
+    },
+  });
+}
+
 function hostOf(root: string, overrides: Partial<Host> = {}): Host {
   const host: Host = {
     root,
@@ -77,7 +101,9 @@ function hostOf(root: string, overrides: Partial<Host> = {}): Host {
       revParse: () => HEAD,
       isMainWorktree: () => true,
       changedFiles: () => [],
+      isAncestor: () => false,
     },
+    worktree: worktreeOf(root),
     ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
@@ -420,48 +446,6 @@ describe("runRound", () => {
   });
 });
 
-function roundOf(overrides: Partial<RoundFacts> = {}): RoundFacts {
-  // 收窄轮只命中一份配置时的形状：门槛的真值在那个 scope 里，与 `breaking` 一致。
-  const only = { file: "stryker.logo.conf.json", score: 50, breaking: 85, code: 1 };
-  const facts: RoundFacts = {
-    startAt: 0,
-    endAt: 1,
-    base: OTHER,
-    head: HEAD,
-    candidates: ["core/a.ts"],
-    fullLane: false,
-    reason: null,
-    error: null,
-    score: only.score,
-    breaking: only.breaking,
-    scopes: [only],
-    tally: { killed: 1, timeout: 0, survived: 1, noCoverage: 0, runtimeError: 0, compileError: 0 },
-    survivedFiles: ["core/a.ts"],
-    survivedLocations: { "core/a.ts": 3 },
-    survivedCounts: { "core/a.ts": 1 },
-    noCoverageFiles: [],
-    verdict: "failed",
-    pushed: false,
-    pushFailure: null,
-    reportPath: join("reports", "x", "mutation.json"),
-    ...overrides,
-  };
-
-  return facts;
-}
-
-function roundOutcomeOf(facts: RoundFacts): Awaited<ReturnType<typeof runRound>> {
-  return {
-    verdict: facts.verdict,
-    code: facts.verdict === "passed" ? 0 : 1,
-    base: facts.base,
-    head: facts.head,
-    pushed: facts.pushed,
-    summary: "摘要",
-    facts,
-  };
-}
-
 function ticketPortsOf(overrides: Partial<TicketPorts> = {}): TicketPorts {
   return {
     seenKey: async () => null,
@@ -472,275 +456,6 @@ function ticketPortsOf(overrides: Partial<TicketPorts> = {}): TicketPorts {
     ...overrides,
   };
 }
-
-describe("watch", () => {
-  test("main 前进就续跑，跟上了就停", async () => {
-    const root = tempRoot();
-    const heads = [HEAD, OTHER, OTHER];
-    const notes: string[] = [];
-    const rounds: string[] = [];
-    const result = await watch({
-      round: async () => {
-        const head = heads[Math.min(rounds.length, heads.length - 1)] ?? HEAD;
-        rounds.push(head);
-
-        return roundOutcomeOf(roundOf({ head, verdict: "passed" }));
-      },
-      headNow: () => OTHER,
-      clock: () => 0,
-      note: (line) => notes.push(line),
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf(),
-      agentId: null,
-    });
-
-    expect(result.rounds).toBe(2);
-    expect(notes.some((line) => line.includes("续跑下一轮"))).toBe(true);
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("连续 maxRounds 仍落后：写一行「交人」并停手", async () => {
-    const root = tempRoot();
-    let counter = 0;
-    const result = await watch({
-      round: async () => {
-        counter += 1;
-
-        return roundOutcomeOf(roundOf({ head: `${String(counter)}`.padStart(40, "a") }));
-      },
-      headNow: () => `${String(counter + 1)}`.padStart(40, "b"),
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf(),
-      agentId: null,
-      maxRounds: 2,
-    });
-
-    expect(result.rounds).toBe(2);
-    expect(readFileSync(join(root, "cache", "last-round.md"), "utf8")).toContain("交人");
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("连续 3 轮仍落后：开一张「落后」单，正文写根因行", async () => {
-    const root = tempRoot();
-    let counter = 0;
-    const created: { key: string; title: string; body: string; tags: readonly string[] }[] = [];
-    const docs: { specPath: string; specText: string; tasksText: string }[] = [];
-    const result = await watch({
-      round: async () => {
-        counter += 1;
-
-        return roundOutcomeOf(
-          roundOf({ head: `${String(counter)}`.padStart(40, "a"), verdict: "passed" }),
-        );
-      },
-      headNow: () => `${String(counter + 1)}`.padStart(40, "b"),
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({
-        writeDocs: (input) => {
-          docs.push({ specPath: input.specPath, specText: input.specText, tasksText: input.tasksText });
-
-          return null;
-        },
-        createLedger: async (input) => {
-          created.push({ key: input.key, title: input.title, body: input.body, tags: input.tags });
-
-          return { id: "t-1" };
-        },
-      }),
-      agentId: null,
-      maxRounds: 3,
-    });
-
-    expect(result.rounds).toBe(3);
-    // 三个通过轮一张单都不开：只有落后这一张。
-    expect(created).toHaveLength(1);
-    // 独立前缀：不跟 `survivors:` / `nocov:` / `dryrun:` 混用。
-    expect(created[0]?.key).toStartWith("lag:");
-    expect(created[0]?.title).toContain("续跑落后");
-    expect(created[0]?.body).toContain("连续 3 轮仍落后");
-    expect(created[0]?.body).toContain("main 已到 bbbb");
-    expect(created[0]?.body).toContain("最后跑的是 aaaa");
-    expect(created[0]?.tags).toStrictEqual(["mutation", "lag"]);
-    // 单子本体也得是「落后」口径：目录名、spec、tasks 都不能把人引去补断言。
-    expect(docs[0]?.specPath).toContain("mutation-lag-");
-    expect(docs[0]?.tasksText).toContain("让看护者跟上 main");
-    for (const text of [docs[0]?.specText, docs[0]?.tasksText]) {
-      expect(text).not.toContain("补断言");
-      expect(text).not.toContain("只补测试与豁免");
-    }
-
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("第一轮没跑成、第二轮通过：第一轮的结论仍落单", async () => {
-    const root = tempRoot();
-    const heads = [`${String(1).padStart(40, "a")}`, `${String(2).padStart(40, "a")}`];
-    let index = 0;
-    const created: string[] = [];
-    const result = await watch({
-      round: async () => {
-        const head = heads[index] ?? HEAD;
-        index += 1;
-
-        // 第一轮 failed，第二轮 passed：第二轮通过不能让第一轮的结论消失。
-        return roundOutcomeOf(
-          roundOf({ head, verdict: index === 1 ? "failed" : "passed" }),
-        );
-      },
-      headNow: () => heads[1] ?? HEAD,
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({
-        createLedger: async (input) => {
-          created.push(input.key);
-
-          return { id: "t-1" };
-        },
-      }),
-      agentId: null,
-    });
-
-    expect(result.rounds).toBe(2);
-    expect(created).toHaveLength(1);
-    expect(created[0]).toStartWith("survivors:");
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("两轮都没过且存活集相同：只开一条，第二轮追加一行", async () => {
-    const root = tempRoot();
-    const heads = [`${String(1).padStart(40, "a")}`, `${String(2).padStart(40, "a")}`];
-    let index = 0;
-    const created: string[] = [];
-    const appended: string[] = [];
-    const result = await watch({
-      round: async () => {
-        const head = heads[index] ?? HEAD;
-        index += 1;
-
-        return roundOutcomeOf(roundOf({ head }));
-      },
-      headNow: () => heads[1] ?? HEAD,
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({
-        // 第二轮命中第一轮开的那条。
-        seenKey: async () => (created.length === 0 ? null : "t-1"),
-        createLedger: async (input) => {
-          created.push(input.key);
-
-          return { id: "t-1" };
-        },
-        appendRound: async (input) => {
-          appended.push(input.round);
-
-          return { ok: true };
-        },
-      }),
-      agentId: null,
-    });
-
-    expect(result.rounds).toBe(2);
-    expect(created).toHaveLength(1);
-    expect(appended).toHaveLength(1);
-    expect(appended[0]).toContain("分数");
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("读不到 HEAD（空串）：不当成 main 前进，不续跑", async () => {
-    const root = tempRoot();
-    const result = await watch({
-      round: async () => roundOutcomeOf(roundOf({ head: HEAD, verdict: "passed" })),
-      headNow: () => "",
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf(),
-      agentId: null,
-    });
-
-    expect(result.rounds).toBe(1);
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("红了就开单（同一批存活的去重键）", async () => {
-    const root = tempRoot();
-    const created: string[] = [];
-    const result = await watch({
-      round: async () => roundOutcomeOf(roundOf()),
-      headNow: () => HEAD,
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({
-        createLedger: async (input) => {
-          created.push(input.title);
-
-          return { id: "t-1" };
-        },
-      }),
-      agentId: null,
-    });
-
-    expect(created).toHaveLength(1);
-    expect(result.code).toBe(1);
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("开单卡住：摘要追加「开单未完成」这一行", async () => {
-    const root = tempRoot();
-    await watch({
-      round: async () => roundOutcomeOf(roundOf()),
-      headNow: () => HEAD,
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({ createLedger: async () => ({ id: null, failure: "台账不可达" }) }),
-      agentId: null,
-    });
-
-    expect(readFileSync(join(root, "cache", "last-round.md"), "utf8")).toContain("开单未完成");
-    rmSync(root, { recursive: true, force: true });
-  });
-
-  test("通过：不开单、不通知", async () => {
-    const root = tempRoot();
-    let opened = 0;
-    const result = await watch({
-      round: async () => roundOutcomeOf(roundOf({ verdict: "passed", pushed: true })),
-      headNow: () => HEAD,
-      clock: () => 0,
-      note: () => undefined,
-      cacheDir: join(root, "cache"),
-      logPath: join(root, "cache", "kick.log"),
-      ticket: ticketPortsOf({
-        createLedger: async () => {
-          opened += 1;
-
-          return { id: "t-1" };
-        },
-      }),
-      agentId: "agent-1",
-    });
-
-    expect(opened).toBe(0);
-    expect(result.code).toBe(0);
-    rmSync(root, { recursive: true, force: true });
-  });
-});
 
 describe("kickMain", () => {
   test("完整一轮：读配置 → 看护 → 返回码", async () => {
@@ -826,7 +541,7 @@ describe("kickMain", () => {
 
     expect(code).toBe(1);
     expect(titles).toHaveLength(1);
-    expect(lines.some((line) => line.includes("看护者未完成"))).toBe(true);
+    expect(lines.some((line) => line.includes("本轮没跑成"))).toBe(true);
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -963,21 +678,31 @@ describe("kickMain", () => {
       ...logOnlyTicketPorts((line) => lines.push(line)),
       createLedger: async () => ({ id: "t-1" }),
     };
+    writeFileSync(
+      join(root, "stryker.conf.json"),
+      JSON.stringify({ thresholds: { break: 85 }, mutate: ["core/**/*.ts"] }),
+    );
     const originalPath = process.env["PATH"];
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
-      await watch({
-        round: async () => roundOutcomeOf(roundOf()),
-        headNow: () => HEAD,
-        clock: () => 0,
-        note: (line) => lines.push(line),
-        cacheDir: join(root, "cache"),
-        logPath: join(root, "cache", "kick.log"),
-        ticket,
-        agentId: "agent-1",
-      });
+      const code = await runKick(
+        hostOf(root, {
+          kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }),
+          git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
+        }),
+        {
+          clock: () => 0,
+          ticket,
+          agentId: "agent-1",
+          cacheDir: join(root, "cache"),
+          logPath: join(root, "cache", "kick.log"),
+          note: (line) => lines.push(line),
+          mutate: () => outcomeOf(),
+        },
+      );
 
+      expect(code).toBe(1);
       expect(lines.filter((line) => line.includes("开单口未注入：没通知"))).toHaveLength(1);
       expect(existsSync(calls)).toBe(false);
     } finally {
@@ -986,22 +711,23 @@ describe("kickMain", () => {
     }
   });
 
-  test("runKick：给了 maxRounds 就按它收口（无候选不跑变异）", async () => {
+  test("runKick：无候选不跑变异，返回 0", async () => {
     const root = tempRoot();
+    writeFileSync(
+      join(root, "stryker.conf.json"),
+      JSON.stringify({ thresholds: { break: 85 }, mutate: ["core/**/*.ts"] }),
+    );
 
     try {
       const code = await runKick(
         hostOf(root, { kv: kvOf({ read: async () => ({ ok: true, value: OTHER }) }) }),
         {
-          startAt: 0,
           clock: () => 1,
-          config: { break: 85, mutate: ["core/**/*.ts"] },
           ticket: ticketPortsOf(),
           agentId: null,
           cacheDir: join(root, "cache"),
           logPath: join(root, "cache", "kick.log"),
           note: () => undefined,
-          maxRounds: 1,
         },
       );
 
@@ -1019,9 +745,7 @@ describe("kickMain", () => {
         git: { ...hostOf(root).git, changedFiles: () => ["core/a.ts"] },
       }),
       {
-        startAt: 0,
         clock: () => 1,
-        config: { break: 85, mutate: ["core/**/*.ts"] },
         ticket: ticketPortsOf(),
         agentId: null,
         cacheDir: join(root, "cache"),
@@ -1030,7 +754,7 @@ describe("kickMain", () => {
       },
     );
 
-    // 临时仓没有 stryker.conf.json：生产跑道抛在装配那一步，本轮按「没跑成」收口。
+    // 临时仓没有 stryker.conf.json：本轮按「没跑成」收口。
     expect(code).toBe(1);
     rmSync(root, { recursive: true, force: true });
   });

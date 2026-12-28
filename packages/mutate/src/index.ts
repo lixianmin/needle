@@ -6,7 +6,7 @@
 
 export { cli, hostPathOf, loadHost } from "./cli.js";
 export * from "./host.js";
-export { kickMain, type RoundOutcome, runKick, runRound, type WatchDeps } from "./kick.js";
+export { kickMain, type RoundOutcome, runKick, runRound } from "./kick.js";
 export {
   type HeartbeatJob,
   leaseLogPath,
@@ -59,6 +59,7 @@ export {
   ticketTagsOf,
   ticketTitleOf,
 } from "./mutation-ticket.js";
+export { PENDING_KEY, PENDING_MAX, pendingKeyOf } from "./pending.js";
 export {
   mutateMain,
   type MutationOutcome,

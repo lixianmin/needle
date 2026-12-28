@@ -1,5 +1,5 @@
 /**
- * 本仓的 `@needle/mutate` 宿主：把包要的四个口子（KV / git / 台账 / 日志）接到本仓的传输层。
+ * 本仓的 `@needle/mutate` 宿主：把包要的五个口子（KV / git / worktree / 台账 / 日志）接到本仓的传输层。
  *
  * 分工：流程与判定全在包里（`mutateMain` / `kickMain` 与它们调的那一堆纯函数），本文件只碰
  * 外部世界——读配置、拼请求、起进程、写日志。这里一行判定都不许留。
@@ -9,7 +9,7 @@
  * 台账的工程 id 读 `.pi/orch.json` 的 `foreman.project`；读不到就是空串，四条台账动作各回一句原因。
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ import type {
   Host,
   LedgerReply,
 } from "@needle/mutate";
-import { KvPort, LedgerPort } from "@needle/mutate";
+import { KvPort, LedgerPort, WorktreePort } from "@needle/mutate";
 
 /** REST 版本前缀：foreman-server 的所有接口都挂在它下面。 */
 const API_PREFIX = "/api/v1";
@@ -300,6 +300,9 @@ export function gitPort(run: GitRunner = gitRun): GitPort {
     revParse(root, ref) {
       return lineOf(run, root, ["rev-parse", "--verify", "--quiet", ref]);
     },
+    isAncestor(root, ancestor, descendant) {
+      return run(root, ["merge-base", "--is-ancestor", ancestor, descendant]).ok;
+    },
     changedFiles(root, base) {
       const reply = run(root, [
         "-c",
@@ -319,6 +322,54 @@ export function gitPort(run: GitRunner = gitRun): GitPort {
       return reply.output.split("\0").filter((path) => path !== "");
     },
   };
+}
+
+/** 变异树根：建在 `<git-common-dir>/needle-mutation/` 下，不落在主 worktree 里。 */
+const WORKTREE_DIR = "needle-mutation";
+
+/**
+ * detached worktree 口子：`git worktree add --detach` 建树，`worktree remove --force` + `prune` 删树。
+ *
+ * 路径由宿主定，取 `<common-dir>/needle-mutation/<短 sha>-<随机>`：common-dir 在各 worktree 共享，
+ * 也不会撞上主 worktree 的目录。两个动作都不抛，失败落成回执的原因。
+ */
+export function worktreePort(run: GitRunner = gitRun): WorktreePort {
+  const git = gitPort(run);
+
+  return new WorktreePort({
+    add(root, sha) {
+      const common = git.commonDir(root);
+      if (common === "") {
+        return { ok: false, reason: "读不到 git-common-dir" };
+      }
+
+      const parent = join(common, WORKTREE_DIR);
+      mkdirSync(parent, { recursive: true });
+      const path = join(parent, `${sha.slice(0, 12)}-${randomUUID().slice(0, 8)}`);
+      const reply = run(root, ["worktree", "add", "--detach", path, sha]);
+      if (!reply.ok) {
+        return { ok: false, reason: reply.output.trim() || "git worktree add 失败" };
+      }
+
+      return { ok: true, value: path };
+    },
+    remove(root, path) {
+      const existed = existsSync(path);
+      if (existed) {
+        const reply = run(root, ["worktree", "remove", "--force", path]);
+        if (!reply.ok) {
+          return { ok: false, reason: reply.output.trim() || "git worktree remove 失败" };
+        }
+      }
+
+      const pruned = run(root, ["worktree", "prune"]);
+      if (!pruned.ok) {
+        return { ok: false, reason: pruned.output.trim() || "git worktree prune 失败" };
+      }
+
+      return { ok: true, value: undefined };
+    },
+  });
 }
 
 /* -------------------------------------------------------------- ledger --- */
@@ -526,7 +577,7 @@ export function eventLog(root: string): EventLogPort {
 /* --------------------------------------------------------------- 装配 --- */
 
 /**
- * 跑变异前的准备：示例 app 的依赖先装进它自己的 `node_modules`（spec C2）。
+ * 跑变异前的准备：在传入的树路径上把示例 app 的依赖装进它的 `node_modules`（spec C2）。
  *
  * 已经装过就什么都不做；装不上就抛——跳过只会让 `stryker.example.conf.json` 的
  * `cd examples/honox-app && bun test` 整轮丢报告，读者还得从 `stryker.log` 里倒推真因。
@@ -565,7 +616,7 @@ export function guardPlanOf(env: NodeJS.ProcessEnv = process.env): GuardPlanOver
   };
 }
 
-/** 装配：四个口子 + 示例依赖的准备步骤，绑到一棵仓库根上。 */
+/** 装配：五个口子 + 示例依赖的准备步骤，绑到一棵仓库根上。 */
 export function makeHost(root: string = REPO_ROOT, env: NodeJS.ProcessEnv = process.env): Host {
   const baseUrl = foremanUrlOf(root, env);
 
@@ -573,6 +624,7 @@ export function makeHost(root: string = REPO_ROOT, env: NodeJS.ProcessEnv = proc
     root,
     kv: kvPort(baseUrl),
     git: gitPort(),
+    worktree: worktreePort(),
     ledger: ledgerPort(baseUrl, projectOf(root)),
     log: eventLog(root),
     prepareTree: prepareExampleDeps,

@@ -46,7 +46,7 @@ export declare class KvPort {
     }): Promise<KvReply<boolean>>;
     del(key: string): Promise<KvReply<boolean>>;
 }
-/** git 的最小面：公共目录、HEAD、基线校验、是不是主工作树、相对基线改过的文件。 */
+/** git 的最小面：公共目录、HEAD、基线校验、是不是主工作树、相对基线改过的文件、祖先判定。 */
 export interface GitPort {
     commonDir(root: string): string;
     head(root: string): string;
@@ -54,6 +54,29 @@ export interface GitPort {
     revParse(root: string, ref: string): string;
     isMainWorktree(root: string): boolean;
     changedFiles(root: string, base: string): string[];
+    /** `ancestor` 是不是 `descendant` 的祖先；读不出来返回 `false`。 */
+    isAncestor(root: string, ancestor: string, descendant: string): boolean;
+}
+/** 变异树操作的回执：要么带值，要么带一句能照抄排查的原因。不抛。 */
+export type TreeReply<T> = {
+    readonly ok: true;
+    readonly value: T;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+/** 建 / 删 detached 变异 worktree 的口子；宿主决定路径，但不得是主 worktree。 */
+export declare class WorktreePort {
+    private readonly _add;
+    private readonly _remove;
+    constructor(options: {
+        /** 在 root 仓建一棵 detached worktree 检出 sha；返回这棵树的绝对路径。失败落 reason，不抛。 */
+        readonly add: (root: string, sha: string) => TreeReply<string>;
+        /** 删掉 add 建出的那棵树；幂等（树已不在也算成功）。失败落 reason，不抛。 */
+        readonly remove: (root: string, path: string) => TreeReply<void>;
+    });
+    add(root: string, sha: string): TreeReply<string>;
+    remove(root: string, path: string): TreeReply<void>;
 }
 /** 一条链路日志事件：宿主的 sink 决定落到哪里（文件 / spool / no-op）。 */
 export interface EventLogPort {
@@ -115,9 +138,11 @@ export interface Host {
     readonly root: string;
     readonly kv: KvPort;
     readonly git: GitPort;
+    /** 派生独立 detached worktree 的口子；必填，不静默回落到主树。 */
+    readonly worktree: WorktreePort;
     readonly ledger: LedgerPort;
     readonly log: EventLogPort;
-    /** 建变异树之后的准备步骤（foreman 要装插件依赖；别的仓没有这一步）。缺省什么都不做。 */
+    /** 建变异树之后的准备步骤（传新建的树路径；foreman 要装插件依赖；别的仓没有这一步）。缺省什么都不做。 */
     readonly prepareTree?: (worktreePath: string) => void;
     /** 一轮变异的护栏脚本（超时 + 内存上限）；缺省不套护栏，直接 `bunx`。 */
     readonly guardScript?: string;

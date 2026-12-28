@@ -13,8 +13,6 @@ export declare const BASE_KEY = "mutation.base";
  * 每轮都退化全量（2026-12-06 实测）。
  */
 export declare function baseKeyOf(project: string): string;
-/** 一轮最多跑几次：main 在本轮期间前进就续跑，连续 3 轮仍落后交人。 */
-export declare const MAX_ROUNDS = 3;
 /** 一行状态：打到 stdout，同时追加进 `kick.log`。 */
 export declare function note(logPath: string, line: string, now: number): void;
 /** 跑一轮变异：入参是 worktree 根、报告落点、可选的车道与范围。 */
@@ -37,47 +35,22 @@ export interface RoundOutcome {
 /** 一轮的全部依赖（用例逐项注入；生产在 `kickMain` 里装配）。 */
 export interface RoundOptions {
     readonly host: Host;
+    /** 本轮固定 sha；缺省读主树 HEAD。 */
+    readonly sha?: string;
     readonly startAt: number;
     readonly cacheDir: string;
     readonly logPath: string;
-    readonly patterns: readonly string[];
-    readonly breaking: number | null;
+    /** 不注入时从本轮变异树的 stryker 配置读。 */
+    readonly patterns?: readonly string[];
+    readonly breaking?: number | null;
     readonly mutate: MutationPort;
     readonly note: (line: string) => void;
     readonly clock?: () => number;
 }
-/** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
+/** 跑一轮：按固定 sha 建 detached 树，所有读取与 stryker 都落在这棵树里，finally 删树。 */
 export declare function runRound(options: RoundOptions): Promise<RoundOutcome>;
-/** 摘要追加一行（续跑掐断的那种「交人」事实）：md 与 kick.log 都要有。 */
+/** 摘要追加一行（开单没完成的收口事实）：md 与 kick.log 都要有。 */
 export declare function appendSummaryLine(cacheDir: string, logPath: string, line: string): void;
-/** 续跑与三态处置的注入面。 */
-export interface WatchDeps {
-    readonly round: (startAt: number) => Promise<RoundOutcome>;
-    readonly headNow: () => string;
-    readonly clock: () => number;
-    readonly note: (line: string) => void;
-    readonly cacheDir: string;
-    readonly logPath: string;
-    readonly ticket: TicketPorts;
-    readonly agentId: string | null;
-    readonly maxRounds?: number;
-}
-export interface WatchResult {
-    readonly code: number;
-    readonly rounds: number;
-    readonly last: RoundOutcome;
-}
-/**
- * 跑一轮 → 看 main 有没有前进 → 没前进就处置（红了开单 + 通知）。
- *
- * 每轮跑完立刻落结论：`verdict !== "passed"` 就开单（同一去重键命中则在既有单上追加一行）；
- * 开单成功会通知编排者，**续跑轮也一样**——中间轮没过的结论不能因为后面还有一轮就不落。
- *
- * 前进过就续跑一轮（上限 {@link MAX_ROUNDS}）；超了停手：摘要写「交人」，
- * 同时另开一张「落后」单（独立去重键 `lag:`），不让这个状态只躺在 `kick.log` 里。
- * 通过轮本身静默（不建单、不通知）；落后这一支是例外：通过轮也会为它开单。
- */
-export declare function watch(deps: WatchDeps): Promise<WatchResult>;
 /** `kick` 入口的注入面：生产的每一项都有缺省，用例只换要看的那几项。 */
 export interface KickDeps {
     readonly now?: number;
@@ -94,27 +67,23 @@ export interface KickDeps {
     readonly emit?: (root: string, line: string) => void;
 }
 /**
- * 看护者入口：主 worktree 自守 → 单槽锁 → 读配置 / 开单口 → `runKick`。
- *
- * 自守不能省：worker worktree 与评审临时树跑的是各自分支的旧代码，抢同一把全局锁只会变异错的树。
+ * 看护者入口：主 worktree 自守 → 单槽锁 → 锁忙入队 / 拿到锁按待跑队列补跑并跑当前 HEAD。
  */
 export declare function kickMain(host: Host, deps?: KickDeps): Promise<number>;
-/** 装配后的一轮看护：配置 → 一轮 → 续跑 → 开单。锁与主 worktree 的判据留在 `kickMain`。 */
+/** 装配后的一轮看护：当前 HEAD 与待跑队列合并 → 按序补跑 → 出队 → 开单。 */
 interface KickOptions {
-    readonly startAt: number;
     readonly clock: () => number;
-    readonly config: {
-        readonly break: number | null;
-        readonly mutate: readonly string[];
-    };
     readonly ticket: TicketPorts;
     readonly agentId: string | null;
     readonly cacheDir: string;
     readonly logPath: string;
     readonly note: (line: string) => void;
     readonly mutate?: MutationPort;
-    readonly maxRounds?: number;
 }
+/**
+ * 拿到锁后的调度：FIFO 跑完待跑队列再跑当前 HEAD（当前 HEAD 已在队列则只跑队列）；
+ * 每跑完 / 丢弃一个就出队，队列清空后返回最后一轮退出码。
+ */
 export declare function runKick(host: Host, options: KickOptions): Promise<number>;
 /** `kick` 的默认仓库根：调用方的 cwd。 */
 export declare function defaultRoot(): string;

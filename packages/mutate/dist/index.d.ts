@@ -5,7 +5,7 @@
  */
 export { cli, hostPathOf, loadHost } from "./cli.js";
 export * from "./host.js";
-export { kickMain, type RoundOutcome, runKick, runRound, type WatchDeps } from "./kick.js";
+export { kickMain, type RoundOutcome, runKick, runRound } from "./kick.js";
 export { type HeartbeatJob, leaseLogPath, leaseOwnerNow, mutateCacheDir, mutationLeaseUrl, startLeaseHeartbeat, } from "./lock.js";
 export { parseArgs, reportStamp } from "./mutate-args.js";
 export { acquireLease, type AcquireResult, judgeLease, LEASE_HEARTBEAT_INTERVAL_MS, LEASE_KEY, LEASE_TTL_SECONDS, LEASE_WAIT_INTERVAL_MS, leaseBusyLine, type LeaseOwner, leaseOwnerLine, type LeasePort, type LeaseWaitResult, parseLeaseOwner, releaseLease, type ReleaseResult, renewLease, sameLeaseOwner, serializeLeaseOwner, waitForLease, } from "./mutate-lease.js";
@@ -16,6 +16,7 @@ export { unattributedFailures, unattributedFailureText } from "./mutation-log-di
 export { mutationScore, tallyMutants } from "./mutation-report.js";
 export { renderRoundSummary, type RoundFacts, type RoundVerdict } from "./mutation-summary.js";
 export { abnormalTicketFacts, dedupeKeyOf, notifyPromptOf, roundLineOf, specTextOf, tasksTextOf, TICKET_TASK_REF, ticketBodyOf, type TicketFacts, ticketFactsOf, ticketPriorityOf, ticketSlugOf, ticketTagsOf, ticketTitleOf, } from "./mutation-ticket.js";
+export { PENDING_KEY, PENDING_MAX, pendingKeyOf } from "./pending.js";
 export { mutateMain, type MutationOutcome, readStrykerConfig, runMutation, runMutationOutcome, type StrykerConfig, } from "./run.js";
 export { idempotencyKeyOf, openTicket, type TicketPorts, ticketPorts, type TicketResult, } from "./tickets.js";
 export * from "./watchdog.js";
