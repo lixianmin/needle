@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
@@ -611,11 +612,63 @@ describe("runStryker 与 packagedGuard", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("packagedGuard：给出的路径真实存在", () => {
-    const guard = packagedGuard();
+  test("packagedGuard：源码态给出的路径真实存在", () => {
+    const choice = packagedGuard();
 
-    expect(existsSync(guard)).toBe(true);
-    expect(guard).toMatch(/guard\.(?:ts|js)$/u);
+    expect(choice.reason).toBeNull();
+    expect(choice.path).toMatch(/guard\.(?:ts|js)$/u);
+    expect(existsSync(choice.path ?? "")).toBe(true);
+  });
+
+  test("packagedGuard：dist 下 guard.js 存在时优先用它", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-guard-"));
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "dist", "guard.js"), "//\n");
+    writeFileSync(join(dir, "src", "guard.ts"), "//\n");
+
+    const choice = packagedGuard(pathToFileURL(join(dir, "dist", "run.js")).href);
+
+    expect(choice).toStrictEqual({ path: join(dir, "dist", "guard.js"), reason: null });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("packagedGuard：dist/guard.js 缺失时回退到 ../src/guard.ts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-guard-"));
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "guard.ts"), "//\n");
+
+    const choice = packagedGuard(pathToFileURL(join(dir, "dist", "run.js")).href);
+
+    expect(choice).toStrictEqual({ path: join(dir, "src", "guard.ts"), reason: null });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("packagedGuard：候选都不存在时返回原因", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-guard-"));
+    mkdirSync(join(dir, "dist"), { recursive: true });
+
+    const choice = packagedGuard(pathToFileURL(join(dir, "dist", "run.js")).href);
+
+    expect(choice.path).toBeNull();
+    expect(choice.reason).toContain("护栏脚本不存在");
+    expect(choice.reason).toContain(join(dir, "dist", "guard.js"));
+    expect(choice.reason).toContain(join(dir, "src", "guard.ts"));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("runStryker：护栏脚本不存在时不 spawn，返回带原因的没跑成", () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-stryker-"));
+
+    const run = runStryker(dir, ["--version"], join(dir, "missing-guard.ts"));
+
+    expect(run).toStrictEqual({
+      status: null,
+      stdout: "",
+      stderr: "",
+      spawnError: `护栏脚本不存在：${join(dir, "missing-guard.ts")}`,
+    });
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

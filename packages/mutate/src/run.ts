@@ -340,8 +340,29 @@ export function runStryker(
   guardScript?: string,
   guardPlan?: GuardPlanOverride,
 ): StrykerRun {
-  const guard = guardScript ?? packagedGuard();
   const plan = strykerGuardPlan(guardPlan);
+  let guard: string | null = guardScript ?? null;
+  let missingReason: string | null = null;
+  if (guardScript === undefined) {
+    const choice = packagedGuard();
+    guard = choice.path;
+    missingReason = choice.reason;
+  }
+
+  if (guard !== null && !existsSync(resolve(root, guard))) {
+    missingReason = `护栏脚本不存在：${guard}`;
+    guard = null;
+  }
+
+  if (guard === null) {
+    return {
+      status: null,
+      stdout: "",
+      stderr: "",
+      spawnError: missingReason ?? "护栏脚本不存在",
+    };
+  }
+
   const argv = guardArgv(guard, plan, ["bunx", ...args]);
   const spawned = spawnSync("bun", argv, {
     cwd: root,
@@ -362,18 +383,31 @@ export function runStryker(
   };
 }
 
+/** 护栏脚本候选（相对 run 模块 URL）：编译产物、源码态、dist 态回退到源文件。 */
+const GUARD_CANDIDATES = ["./guard.js", "./guard.ts", "../src/guard.ts"] as const;
+
+/** 护栏脚本的解析结果：找到给路径，找不到给原因。 */
+export interface GuardChoice {
+  readonly path: string | null;
+  readonly reason: string | null;
+}
+
 /**
- * 包自带护栏脚本的路径：编译后是 `dist/guard.js`，源码态是 `src/guard.ts`。
+ * 包自带护栏脚本的路径解析：按候选顺序找 `./guard.js`、`./guard.ts`、`../src/guard.ts`。
  *
- * 为什么按存在性选：包在 needle 仓里跑测试时走 `.ts`，被 teacher / foreman 通过 `link:` 消费时走 `dist`。
+ * 为什么带 `../src/guard.ts`：`dist/run.js` 正在重建的窗口里 `dist/guard.js` 可能暂时不存在，
+ * 退回 `./guard.ts` 会指向同样不存在的 `dist/guard.ts`。
  */
-export function packagedGuard(): string {
-  const compiled = fileURLToPath(new URL("./guard.js", import.meta.url));
-  if (existsSync(compiled)) {
-    return compiled;
+export function packagedGuard(moduleUrl: string = import.meta.url): GuardChoice {
+  const tried = GUARD_CANDIDATES.map((candidate) =>
+    fileURLToPath(new URL(candidate, moduleUrl)),
+  );
+  const found = tried.find((path) => existsSync(path));
+  if (found !== undefined) {
+    return { path: found, reason: null };
   }
 
-  return fileURLToPath(new URL("./guard.ts", import.meta.url));
+  return { path: null, reason: `护栏脚本不存在：${tried.join("、")}` };
 }
 
 /** stryker 日志的落点：与报告同一个 `reports/<时刻>/`。 */
