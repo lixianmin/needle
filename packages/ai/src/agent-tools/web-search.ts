@@ -2,7 +2,7 @@
  * `web_search` 工具：key 检查、参数夹取、日志与 DeepSeek 搜索实现都在本文件。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import { arr, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import { webx } from "@needle/got";
 import { logo } from "@needle/logo";
 
@@ -38,6 +38,18 @@ const SEARCH_PARAMS = obj(
 
 /** `web_search` 的入参。 */
 type WebSearchParams = Static<typeof SEARCH_PARAMS>;
+
+const WEB_SEARCH_RESULT_SCHEMA = obj({
+  title: str({ description: "结果标题" }),
+  url: str({ description: "结果链接" }),
+  snippet: str({ description: "结果摘要" }),
+  publishedAt: opt(str({ description: "发布时间（有则给出）" })),
+});
+
+const WEB_SEARCH_STRUCTURED_OUTPUT_SCHEMA = obj({
+  count: int({ description: "接口返回的总条数" }),
+  results: arr(WEB_SEARCH_RESULT_SCHEMA, { description: "前几条结果" }),
+});
 
 /** 一条搜索结果的形状：trace、回执与结果共用这一处定义。 */
 export type WebSearchResult = {
@@ -309,6 +321,7 @@ export function webSearchTool(
     description:
       "搜索网页获取相关结果：每条含标题、URL、摘要（正文）、发布时间（有则给出）；入参 query 是搜索词，count 是返回条数（默认 5，上限 10），结果整体会截断以控制长度。无结果时明确返回「无结果」，失败时返回可读的错误原因。",
     parameters: SEARCH_PARAMS,
+    structuredOutputSchema: WEB_SEARCH_STRUCTURED_OUTPUT_SCHEMA,
     async execute(params: Static<typeof SEARCH_PARAMS>, _api, context) {
       const startedAt = performance.now();
       const outcome = await searchOf(deps, params, context.abortSignal);
@@ -332,10 +345,13 @@ export function webSearchTool(
       // 搜索回执只有文本，没有 HTTP 状态与字节数；这两个字段只由 web_fetch 的日志给。
       logo.info("web_search", { tool: "web_search", url: DEEPSEEK_SEARCH_URL, durationMs });
 
+      const trace = jsonDetailsOf(searchTraceOf(outcome.results));
+
       return {
         output: [{ type: "text" as const, text: outcome.text }],
+        structuredOutput: trace,
         // 结果只进 details（思考过程 / 审计），不回灌模型上下文：`output` 一个字都没变
-        details: jsonDetailsOf(searchTraceOf(outcome.results)),
+        details: trace,
       };
     },
   });

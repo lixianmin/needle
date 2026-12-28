@@ -3,6 +3,7 @@
  *
  * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
+import { compile } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
 import { MISSING_KEY_REASON, WEB_SEARCH_TOOL_NAME, webSearchTool, webTraceOf } from "../src/index.js";
@@ -194,6 +195,43 @@ describe("web_search", () => {
 
     expect(textOf(result)).toBe("无结果（DeepSeek 搜索没有返回条目）");
     expect(webTraceOf(result.details)).toStrictEqual({ count: 0, results: [] });
+  });
+
+  test("structuredOutput：schema 存在，返回值通过校验，字段形状与反例", async () => {
+    const { deps } = depsOf(
+      () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              resultOf(1),
+              { title: "无日期", url: "https://example.com/x", snippet: "摘要 x" },
+            ],
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const tool = webSearchTool(deps);
+    expect(tool.structuredOutputSchema).toBeDefined();
+    const validator = compile(tool.structuredOutputSchema as object);
+    const result = await runnerOf(tool).execute({ query: "q" });
+
+    expect(result.structuredOutput).toStrictEqual({
+      count: 2,
+      results: [
+        {
+          title: "第 1 条",
+          url: "https://example.com/1",
+          snippet: "摘要 1",
+          publishedAt: "2025-08-01T10:00:00+08:00",
+        },
+        { title: "无日期", url: "https://example.com/x", snippet: "摘要 x" },
+      ],
+    });
+    expect(validator.check(result.structuredOutput)).toBe(true);
+    expect(validator.check({ count: 2, results: [{ title: "t", url: "https://e.com" }] })).toBe(
+      false,
+    );
+    expect(validator.check({ count: "2", results: [] })).toBe(false);
   });
 
   test("webTraceOf：形状不对的 details（web_fetch 的空对象 / 旧帧）读出 undefined", () => {

@@ -5,7 +5,18 @@
  * 直接驱动的默认入口：`createSagSearch` / `searchSag` / `createSagSearchTool`。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { arr, lit, obj, opt, type Static, str, union } from "@earendil-works/pi-schema";
+import {
+  arr,
+  bool,
+  int,
+  lit,
+  num,
+  obj,
+  opt,
+  type Static,
+  str,
+  union,
+} from "@earendil-works/pi-schema";
 
 import type { JevProviderKind } from "../providers/index.js";
 import { SAG_SEARCH_TOOL_NAME } from "./names.js";
@@ -293,6 +304,20 @@ const PARAMETERS = obj(
   { open: true },
 );
 
+const SAG_HIT_SCHEMA = obj({
+  unitId: str({ description: "命中单元标识" }),
+  page: int({ description: "页码（解析不出为 0）" }),
+  score: num({ description: "评判分" }),
+});
+
+const SAG_STRUCTURED_OUTPUT_SCHEMA = obj({
+  ok: bool({ description: "检索是否成功" }),
+  queries: arr(str({ description: "一条检索查询" })),
+  rounds: union([lit(1), lit(2)]),
+  hits: arr(SAG_HIT_SCHEMA, { description: "命中摘要" }),
+  evidenceIds: arr(str({ description: "证据单元标识" })),
+});
+
 /** 工具描述：通用 SAG 知识检索的适用场景与多查询用法，必须写给模型看。 */
 const DESCRIPTION = [
   "在已索引的 SAG 知识范围（知识库 / 文档 / 笔记 / 代码）内做通用知识检索：找回与问题相关的原文段落",
@@ -313,6 +338,7 @@ export function createSagTool(options: SagToolOptions): ToolRegistration<typeof 
     name: SAG_SEARCH_TOOL_NAME,
     description: DESCRIPTION,
     parameters: PARAMETERS,
+    structuredOutputSchema: SAG_STRUCTURED_OUTPUT_SCHEMA,
     async execute(params: Static<typeof PARAMETERS>) {
       const rounds = params.rounds ?? 2;
       const outcome =
@@ -322,15 +348,27 @@ export function createSagTool(options: SagToolOptions): ToolRegistration<typeof 
       options.onCall?.(outcome);
 
       const inner = outcome.inner;
+      const evidenceIds = outcome.hits.map((hit) => hit.unitId);
 
       return {
         output: [{ type: "text" as const, text: outcome.text }],
+        structuredOutput: {
+          ok: outcome.ok,
+          queries: [...outcome.queries],
+          rounds: outcome.rounds,
+          hits: outcome.hits.map((hit) => ({
+            unitId: hit.unitId,
+            page: hit.page,
+            score: hit.score,
+          })),
+          evidenceIds,
+        },
         details: {
           ok: outcome.ok,
           queries: [...outcome.queries],
           rounds: outcome.rounds,
           durationMs: outcome.durationMs,
-          evidenceIds: outcome.hits.map((hit) => hit.unitId),
+          evidenceIds,
           ...(inner === undefined
             ? {}
             : {
