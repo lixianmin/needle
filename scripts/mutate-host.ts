@@ -56,8 +56,11 @@ const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 /** 工程没配出来时的说法（四条台账动作共用一句）。 */
 const MISSING_PROJECT = "读不到 .pi/orch.json 的 foreman.project";
 
-/** stryker 车道护栏的 RSS 上限（单位 MB）：设了才覆盖，缺省 8192。 */
+/** stryker 车道护栏的 RSS 上限（单位 MB）：设了以它为准，未设用宿主缺省。 */
 const ENV_RSS_MB = "NEEDLE_MUTATE_RSS_MB";
+
+/** `NEEDLE_MUTATE_RSS_MB` 未设时的宿主缺省（单位 MB）：12288（12 GB），24GB+ 机器上留足余量。 */
+const DEFAULT_RSS_MB = 12288;
 
 /** stryker 车道护栏的「无进展」阈值（单位毫秒）：设了才覆盖，缺省 1200000（20 分钟）。 */
 const ENV_STALL_MS = "NEEDLE_MUTATE_STALL_MS";
@@ -634,15 +637,16 @@ export function prepareTree(root: string, run: BunInstallRunner = runBunInstall)
 /**
  * stryker 车道的门限覆盖：`NEEDLE_MUTATE_RSS_MB`（MB）/ `NEEDLE_MUTATE_STALL_MS`（毫秒）。
  *
- * 未设的变量就不传字段（走包里的 8192 MB / 1200000 ms）。设了但坏掉的值交给包里的校验抛：
- * 这里不重复判一遍——两处判定到头来只会修好一处，而静默回落成缺省比抛更坏。
+ * `rssMb` 未设给宿主缺省 12288（包里的缺省 8192 在 24GB+ 机器上不够）；`stallMs` 未设不传字段
+ * （走包里的 1200000 ms）。设了但坏掉的值交给包里的校验抛：这里不重复判一遍——两处判定到头来
+ * 只会修好一处，而静默回落成缺省比抛更坏。
  */
 export function guardPlanOf(env: NodeJS.ProcessEnv = process.env): GuardPlanOverride {
   const rssMb = env[ENV_RSS_MB];
   const stallMs = env[ENV_STALL_MS];
 
   return {
-    ...(rssMb === undefined ? {} : { rssMb: Number(rssMb) }),
+    rssMb: rssMb === undefined ? DEFAULT_RSS_MB : Number(rssMb),
     ...(stallMs === undefined ? {} : { stallMs: Number(stallMs) }),
   };
 }

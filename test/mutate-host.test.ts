@@ -613,8 +613,8 @@ describe("eventLog 与 makeHost", () => {
     expect(host.ledger.project).toBe("");
     expect(typeof host.worktree.add).toBe("function");
     expect(typeof host.worktree.remove).toBe("function");
-    // 环境变量没设：门限覆盖是空对象，走包里的 8192 MB / 1200000 ms。
-    expect(host.guardPlan).toStrictEqual({});
+    // 环境变量没设：rssMb 用宿主缺省 12288，stallMs 不传字段（走包里的 1200000 ms）。
+    expect(host.guardPlan).toStrictEqual({ rssMb: 12288 });
     expect(host.prepareTree).toBe(prepareTree);
     expect(host.git.isMainWorktree(dir)).toBe(false);
     expect(existsSync(join(dir, ".worktree"))).toBe(false);
@@ -623,15 +623,17 @@ describe("eventLog 与 makeHost", () => {
 });
 
 describe("guardPlanOf（NEEDLE_MUTATE_RSS_MB / NEEDLE_MUTATE_STALL_MS）", () => {
-  test("未设：不传字段，走包里的缺省", () => {
-    expect(guardPlanOf({})).toStrictEqual({});
+  test("未设：rssMb 给宿主缺省 12288，stallMs 不传字段（走包里的 1200000 ms）", () => {
+    expect(guardPlanOf({})).toStrictEqual({ rssMb: 12288 });
   });
 
   test("设了合法值：转成数字，只带设了的那几个", () => {
     expect(
       guardPlanOf({ NEEDLE_MUTATE_RSS_MB: "16384", NEEDLE_MUTATE_STALL_MS: "3600000" }),
     ).toStrictEqual({ rssMb: 16384, stallMs: 3_600_000 });
+    expect(guardPlanOf({ NEEDLE_MUTATE_RSS_MB: "16384" })).toStrictEqual({ rssMb: 16384 });
     expect(guardPlanOf({ NEEDLE_MUTATE_STALL_MS: "3600000" })).toStrictEqual({
+      rssMb: 12288,
       stallMs: 3_600_000,
     });
   });

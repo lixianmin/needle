@@ -173,19 +173,21 @@ async function runGuard(stallMs: number, script: string): Promise<GuardRun> {
 }
 
 /**
- * 杀树必须在多久内收手（毫秒）：**4 秒**。
+ * 杀树必须在多久内收手（毫秒）：**6 秒**。
  *
  * 阈值 600 ms + `TERM` 宽限 300 ms + 3 轮 `SIGKILL`（约 200 ms）+ 两次进程启动，实测不到 1.4 秒；
- * 取 4 秒留约 3 倍余量，又远小于假子进程自己退出的 8 秒——**只有看护真的杀了树才可能在上界内结束**。
+ * 负载下 4 秒断言实测到 4.3 秒，放宽到 6 秒（原值的 1.5 倍），仍远小于 12 秒静默基线——
+ * **只有看护真的杀了树才可能在上界内结束**。
  */
-const KILL_DEADLINE_MS = 4000;
+const KILL_DEADLINE_MS = 6000;
 
 /**
- * 孙进程持着管道的静默基线（秒）：**6**。
+ * 孙进程持着管道的静默基线（秒）：**10**。
  *
- * 看护的排空宽限窗是 2 秒，所以「拆掉管道收尾」约 2 秒完成；不拆的话要等这个后台进程退出，即 6 秒。
+ * 看护的排空宽限窗是 2 秒，所以「拆掉管道收尾」约 2 秒完成；不拆的话要等这个后台进程退出，即 10 秒
+ * （明显超过 6 秒的耗时上界）。
  */
-const PIPE_HOLDER_SECONDS = 6;
+const PIPE_HOLDER_SECONDS = 10;
 
 /**
  * 每 `TICK_MS` 打一行，连打 `TICKS` 次（3 秒）后自己退 0：总时长超过 `stallMs`，但一直有输出。
@@ -202,12 +204,12 @@ const CHATTY =
 const CHATTY_STALL_MS = 2000;
 
 /**
- * 一字节都不输出，静默 8 秒（阈值 600 ms 的 13 倍）。
+ * 一字节都不输出，静默 12 秒（阈值 600 ms 的 20 倍）。
  *
- * 为什么是 8 秒：它得远长于阈值，免得「阈值没到就自己退了」冒充「没触发」；也要远长于用例 4 秒的
+ * 为什么是 12 秒：它得远长于阈值，免得「阈值没到就自己退了」冒充「没触发」；也要远长于用例 6 秒的
  * 耗时上界，好让「看护没杀树」这条路径把上界撞红，而不是被假子进程自己退掩过去。
  */
-const SILENT = "setTimeout(() => {}, 8000);";
+const SILENT = "setTimeout(() => {}, 12000);";
 
 /** 静默 0.8 秒就自己退 0：用来验「stallMs = 0 时看护不会自己下手」。 */
 const SHORT_SILENT = "setTimeout(() => {}, 800);";
@@ -233,7 +235,7 @@ describe("无进展超时", () => {
     // 两处都要有：`watchdog.log` 是现场，stderr 是当轮前台能看到的那一行。
     expect(run.log).toMatch(killLine);
     expect(run.stderr).toMatch(killLine);
-    // 只靠退出码分不出「杀过树」与「树自己退了」：静默基线 8 秒，4 秒内结束只能是看护下的手。
+    // 只靠退出码分不出「杀过树」与「树自己退了」：静默基线 12 秒，6 秒内结束只能是看护下的手。
     expect(run.elapsedMs).toBeLessThan(KILL_DEADLINE_MS);
   });
 
@@ -257,7 +259,7 @@ describe("排空宽限窗", () => {
     expect(run.status).toBe(0);
     // 这一行是「尾部可能有字节被拆掉的管道吞掉」的唯一现场记录。
     expect(run.log).toContain("子进程已退出但 stdio 2s 未关上：拆掉管道，按退出结论收尾");
-    // 没宽限窗时要等后台 `sleep` 退出（6 秒）才 `close`：这就是「看护挂死、锁一直续」的形状。
+    // 没宽限窗时要等后台 `sleep` 退出（10 秒）才 `close`：这就是「看护挂死、锁一直续」的形状。
     expect(run.elapsedMs).toBeLessThan(KILL_DEADLINE_MS);
   });
 

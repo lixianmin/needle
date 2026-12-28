@@ -1,6 +1,6 @@
 {
   "name": "@needle/ai",
-  "version": "0.3.145",
+  "version": "0.3.146",
   "description": "可复用的 agent 联网与知识检索工具与 System One provider：web_search / web_fetch / sag_search",
   "type": "module",
   "sideEffects": false,
