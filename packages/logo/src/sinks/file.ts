@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSyn
 import { join } from "node:path";
 
 import { formatLine } from "../line.js";
-import { LEVELS, type Level, type LogRecord, type Sink } from "../types.js";
+import { type Level, LEVELS, type LogRecord, type Sink } from "../types.js";
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_KEEP_DAYS = 7;
@@ -95,8 +95,10 @@ export function createFileSink(options: FileSinkOptions): FileSink {
   /** 同一毫秒内两次轮转不能让后者覆盖前者，那批日志就永久丢了。 */
   function archivePath(level: Level, stamp: string): string {
     let target = join(options.dir, `${level}-${stamp}.log`);
-    for (let index = 1; existsSync(target); index += 1) {
+    let index = 1;
+    while (existsSync(target)) {
       target = join(options.dir, `${level}-${stamp}-${index}.log`);
+      index += 1;
     }
 
     return target;

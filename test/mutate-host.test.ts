@@ -1,24 +1,24 @@
-import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openTicket, type TicketFacts, ticketPorts } from "@needle/mutate";
+import { describe, expect, test } from "bun:test";
+
+import { runStryker } from "../packages/mutate/src/run.js";
 import {
   eventLog,
+  type Fetcher,
   foremanUrlOf,
   gitPort,
+  type GitRunner,
   guardPlanOf,
   kvPort,
   ledgerPort,
   makeHost,
   prepareExampleDeps,
   projectOf,
-  type Fetcher,
-  type GitRunner,
 } from "../scripts/mutate-host.js";
-import { runStryker } from "../packages/mutate/src/run.js";
-import type { TicketFacts } from "../packages/mutate/src/mutation-ticket.js";
-import { openTicket, ticketPorts } from "../packages/mutate/src/tickets.js";
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-host-"));

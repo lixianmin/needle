@@ -1,24 +1,24 @@
+import type { LogRecord } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import {
-  DEFAULT_HEARTBEAT_MS,
   createBroadcast,
   createSseResponse,
+  DEFAULT_HEARTBEAT_MS,
   parseTopicSpecs,
 } from "../src/sse.js";
-import type { Command, Topic } from "../src/types.js";
-import type { LogRecord } from "@needle/logo";
+import { Command, Topic } from "../src/types.js";
 import { TEST_VERSION } from "./fixtures.js";
 
 const record = (msg: string): LogRecord => ({ time: 1, level: "info", msg });
 
 const commands: Command[] = [
-  { name: "help", note: "列出命令", run: () => ({ kind: "text", text: "" }) },
+  new Command({ name: "help", note: "列出命令", run: () => ({ kind: "text", text: "" }) }),
 ];
 
 const topics: Topic[] = [
-  { name: "top", note: "cpu", intervalMs: 1000, read: () => ({ cpu: 1 }) },
-  { name: "mem", note: "内存", intervalMs: 5000, read: () => ({ rss: 2 }) },
+  new Topic({ name: "top", note: "cpu", intervalMs: 1000, read: () => ({ cpu: 1 }) }),
+  new Topic({ name: "mem", note: "内存", intervalMs: 5000, read: () => ({ rss: 2 }) }),
 ];
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -233,12 +233,14 @@ describe("广播日志帧", () => {
 });
 
 describe("订阅参数", () => {
-  const many: Topic[] = Array.from({ length: 20 }, (_, index) => ({
-    name: `t${index}`,
-    note: "",
-    intervalMs: 1000,
-    read: async () => ({}),
-  }));
+  const many: Topic[] = Array.from({ length: 20 }, (_, index) =>
+    new Topic({
+      name: `t${index}`,
+      note: "",
+      intervalMs: 1000,
+      read: async () => ({}),
+    }),
+  );
 
   test("同名主题只保留一个", () => {
     const specs = parseTopicSpecs("t1:1000,t1:2000,t2", many);

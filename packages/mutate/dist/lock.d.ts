@@ -96,8 +96,17 @@ export declare function startHeartbeatLoop(job: HeartbeatJob, options?: {
     readonly sleep?: (ms: number) => Promise<void>;
 }): Promise<void>;
 /** 心跳线程的最小面：生产是 `new Worker(...)`，用例换成可控的替身。 */
-export interface HeartbeatWorker {
-    onerror: ((event: unknown) => void) | null;
+export declare class HeartbeatWorker {
+    private _onerror;
+    private readonly _postMessage;
+    private readonly _terminate;
+    constructor(options: {
+        readonly onerror?: ((event: unknown) => void) | null;
+        readonly postMessage: (job: HeartbeatJob) => void;
+        readonly terminate: () => Promise<void>;
+    });
+    get onerror(): ((event: unknown) => void) | null;
+    set onerror(handler: ((event: unknown) => void) | null);
     postMessage(job: HeartbeatJob): void;
     terminate(): Promise<void>;
 }

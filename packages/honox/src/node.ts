@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+
 import { parse } from "yaml";
-import { applyEnv, assertRequired, createConfig, deepMerge, type Config, type EnvLike } from "./config.js";
+
+import { applyEnv, assertRequired, type Config, createConfig, deepMerge, type EnvLike } from "./config.js";
 
 export type { Config } from "./config.js";
 
@@ -58,15 +60,7 @@ function parseYamlFileOptional(path: string): Record<string, unknown> {
 
 /** 通用配置缺失是常态（新项目只写环境文件），环境文件缺失则是配置错。 */
 function readCommon(path: string): Record<string, unknown> {
-  try {
-    return parseYamlFile(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return {};
-    }
-
-    throw error;
-  }
+  return parseYamlFileOptional(path);
 }
 
 /**
@@ -96,7 +90,7 @@ export function loadConfig<C extends Record<string, unknown>>(
     envConfig = parseYamlFile(envPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(`找不到环境配置：${envPath}（ENV=${env}）`);
+      throw new Error(`找不到环境配置：${envPath}（ENV=${env}）`, { cause: error });
     }
 
     throw error;

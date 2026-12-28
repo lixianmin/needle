@@ -1,12 +1,13 @@
-import { logo, type Logger } from "@needle/logo";
-import { createAuth, type Auth } from "./auth.js";
+import type { LogFiles } from "@needle/logo";
+import { type Logger, logo } from "@needle/logo";
+
+import { type Auth, createAuth } from "./auth.js";
 import { createBuiltinCommands, createHelpCommand } from "./builtins.js";
 import { CommandError, findCommand, splitArgs } from "./commands.js";
 import { createMetrics } from "./metrics.js";
-import { createBroadcast, type Broadcast } from "./sse.js";
 import { normalizeBasePath } from "./router.js";
-import type { LogFiles } from "@needle/logo";
-import type { AuthOptions, Command, CommandOutput, Topic } from "./types.js";
+import { type Broadcast, createBroadcast } from "./sse.js";
+import { type AuthOptions, Command, type CommandOutput, Topic } from "./types.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -69,20 +70,90 @@ export interface ShellSourceOptions {
  * 它是 Node 服务、Workers、浏览器页面、Chrome 扩展共用的那一层：
  * 同一个 source 上面可以挂 HTTP/SSE 适配器，也可以直接挂 DOM。
  */
-export interface ShellSource {
-  commands: readonly Command[];
-  topics: readonly Topic[];
-  broadcast: Broadcast;
-  logFiles?: LogFiles;
-  auth: Auth;
-  title: string;
-  version: string;
+export class ShellSource {
+  private readonly _commands: readonly Command[];
+  private readonly _topics: readonly Topic[];
+  private readonly _broadcast: Broadcast;
+  private readonly _logFiles: LogFiles | undefined;
+  private readonly _auth: Auth;
+  private readonly _title: string;
+  private readonly _version: string;
+  private readonly _user: string | null;
+  private readonly _exec: (line: string, token: string | null) => Promise<ExecResult>;
+  private readonly _authenticate: (user: string, password: string) => Promise<AuthResult>;
+  private readonly _dispose: () => void;
+
+  public constructor(options: {
+    readonly commands: readonly Command[];
+    readonly topics: readonly Topic[];
+    readonly broadcast: Broadcast;
+    readonly logFiles?: LogFiles;
+    readonly auth: Auth;
+    readonly title: string;
+    readonly version: string;
+    readonly user: string | null;
+    readonly exec: (line: string, token: string | null) => Promise<ExecResult>;
+    readonly authenticate: (user: string, password: string) => Promise<AuthResult>;
+    readonly dispose: () => void;
+  }) {
+    this._commands = options.commands;
+    this._topics = options.topics;
+    this._broadcast = options.broadcast;
+    this._logFiles = options.logFiles;
+    this._auth = options.auth;
+    this._title = options.title;
+    this._version = options.version;
+    this._user = options.user;
+    this._exec = options.exec;
+    this._authenticate = options.authenticate;
+    this._dispose = options.dispose;
+  }
+
+  public get commands(): readonly Command[] {
+    return this._commands;
+  }
+
+  public get topics(): readonly Topic[] {
+    return this._topics;
+  }
+
+  public get broadcast(): Broadcast {
+    return this._broadcast;
+  }
+
+  public get logFiles(): LogFiles | undefined {
+    return this._logFiles;
+  }
+
+  public get auth(): Auth {
+    return this._auth;
+  }
+
+  public get title(): string {
+    return this._title;
+  }
+
+  public get version(): string {
+    return this._version;
+  }
+
   /** 本地身份；服务端模式为 null。 */
-  user: string | null;
-  exec(line: string, token: string | null): Promise<ExecResult>;
+  public get user(): string | null {
+    return this._user;
+  }
+
+  public exec(line: string, token: string | null): Promise<ExecResult> {
+    return this._exec(line, token);
+  }
+
   /** 校验口令并签发 token。密码不走命令行，所以单独开一个入口。 */
-  authenticate(user: string, password: string): Promise<AuthResult>;
-  dispose(): void;
+  public authenticate(user: string, password: string): Promise<AuthResult> {
+    return this._authenticate(user, password);
+  }
+
+  public dispose(): void {
+    this._dispose();
+  }
 }
 
 export type AuthResult = { ok: true; user: string; token: string } | { ok: false; error: string };
@@ -90,13 +161,13 @@ export type AuthResult = { ok: true; user: string; token: string } | { ok: false
 /** 指标命令与主题共用一次读取，避免同一秒内重复探测运行时。 */
 function createDefaultTopics(metrics: ReturnType<typeof createMetrics>): Topic[] {
   return [
-    {
+    new Topic({
       name: "top",
       note: "进程指标",
       intervalMs: 1000,
       read: () => metrics.read(),
-    },
-    {
+    }),
+    new Topic({
       name: "mem",
       note: "内存与事件循环",
       intervalMs: 5000,
@@ -105,11 +176,21 @@ function createDefaultTopics(metrics: ReturnType<typeof createMetrics>): Topic[]
         const { rss, heapUsed, loopUtilization } = snapshot;
         return { rss, heapUsed, loopUtilization };
       },
-    },
+    }),
   ];
 }
 
-export function createShellSource(options:ShellSourceOptions):ShellSource {
+function withBuiltin(command: Command): Command {
+  return new Command({
+    name: command.name,
+    note: command.note,
+    builtin: true,
+    ...(command.args === undefined ? {} : { args: command.args }),
+    run: (ctx) => command.run(ctx),
+  });
+}
+
+export function createShellSource(options: ShellSourceOptions): ShellSource {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const version = options.version ?? "unknown";
   const title = options.title ?? "shell";
@@ -141,7 +222,7 @@ export function createShellSource(options:ShellSourceOptions):ShellSource {
     // 内置命令打标：help 据此分组，也方便调用方判断某个名字是不是库提供的。
     ...builtins
       .filter((command) => !shadowed.has(command.name))
-      .map((command) => ({ ...command, builtin: true })),
+      .map((command) => withBuiltin(command)),
   ];
 
   // help 要列全量（含自定义命令），所以先建空数组再插 —— 让它持有最终引用。
@@ -150,7 +231,7 @@ export function createShellSource(options:ShellSourceOptions):ShellSource {
   // help 是库提供的，跟其他内置命令一样打标——它属于"内置"，不是"自定义"。
   const help = merged.some((command) => command.name === "help")
     ? []
-    : [{ ...createHelpCommand(() => commands), builtin: true }];
+    : [withBuiltin(createHelpCommand(() => commands))];
   commands.push(...help, ...merged);
 
   const customTopics = options.topics ?? [];
@@ -228,7 +309,7 @@ export function createShellSource(options:ShellSourceOptions):ShellSource {
     }
   }
 
-  return {
+  return new ShellSource({
     commands,
     topics,
     broadcast,
@@ -258,5 +339,5 @@ export function createShellSource(options:ShellSourceOptions):ShellSource {
       broadcast.closeAll();
       logger.removeSink(broadcast.sink);
     },
-  };
+  });
 }

@@ -1,8 +1,8 @@
+import type { LogFiles } from "@needle/logo";
 import { type Logger } from "@needle/logo";
 import { type Auth } from "./auth.js";
 import { type Broadcast } from "./sse.js";
-import type { LogFiles } from "@needle/logo";
-import type { AuthOptions, Command, CommandOutput, Topic } from "./types.js";
+import { type AuthOptions, Command, type CommandOutput, Topic } from "./types.js";
 /**
  * 命令失败的原因。HTTP 适配器拿它选状态码；浏览器适配器只关心 unauthorized。
  */
@@ -50,16 +50,40 @@ export interface ShellSourceOptions {
  * 它是 Node 服务、Workers、浏览器页面、Chrome 扩展共用的那一层：
  * 同一个 source 上面可以挂 HTTP/SSE 适配器，也可以直接挂 DOM。
  */
-export interface ShellSource {
-    commands: readonly Command[];
-    topics: readonly Topic[];
-    broadcast: Broadcast;
-    logFiles?: LogFiles;
-    auth: Auth;
-    title: string;
-    version: string;
+export declare class ShellSource {
+    private readonly _commands;
+    private readonly _topics;
+    private readonly _broadcast;
+    private readonly _logFiles;
+    private readonly _auth;
+    private readonly _title;
+    private readonly _version;
+    private readonly _user;
+    private readonly _exec;
+    private readonly _authenticate;
+    private readonly _dispose;
+    constructor(options: {
+        readonly commands: readonly Command[];
+        readonly topics: readonly Topic[];
+        readonly broadcast: Broadcast;
+        readonly logFiles?: LogFiles;
+        readonly auth: Auth;
+        readonly title: string;
+        readonly version: string;
+        readonly user: string | null;
+        readonly exec: (line: string, token: string | null) => Promise<ExecResult>;
+        readonly authenticate: (user: string, password: string) => Promise<AuthResult>;
+        readonly dispose: () => void;
+    });
+    get commands(): readonly Command[];
+    get topics(): readonly Topic[];
+    get broadcast(): Broadcast;
+    get logFiles(): LogFiles | undefined;
+    get auth(): Auth;
+    get title(): string;
+    get version(): string;
     /** 本地身份；服务端模式为 null。 */
-    user: string | null;
+    get user(): string | null;
     exec(line: string, token: string | null): Promise<ExecResult>;
     /** 校验口令并签发 token。密码不走命令行，所以单独开一个入口。 */
     authenticate(user: string, password: string): Promise<AuthResult>;

@@ -1,8 +1,9 @@
+import { formatLine, type LogRecord, newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
-import { formatLine, newLogger, type LogRecord } from "@needle/logo";
-import { sign } from "hono/jwt";
 import { HTTPException } from "hono/http-exception";
+import { sign } from "hono/jwt";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+
 import { createHonox } from "../src/index.js";
 import { RequestError } from "../src/request.js";
 import { apiRoute, createApi } from "../src/route.js";

@@ -1,17 +1,56 @@
 import { createAuthRoute } from "./authenticate.js";
 import { createExecHandler } from "./exec.js";
-import { ResponseX } from "./web/responsex.js";
 import { renderPage } from "./page.js";
 import { createRouter, normalizeBasePath } from "./router.js";
 import { createShellSource } from "./source.js";
 import { createSseResponse } from "./sse.js";
 import { createLocalAdapter } from "./ui/local.js";
 import { mountShell } from "./ui/view.js";
+import { ResponseX } from "./web/responsex.js";
+export class ServerShell {
+    _source;
+    _handler;
+    _dispose;
+    constructor(options) {
+        this._source = options.source;
+        this._handler = options.handler;
+        this._dispose = options.dispose;
+    }
+    get source() {
+        return this._source;
+    }
+    /** 以函数属性暴露：调用方常把它直接交给 serve / Hono，不能依赖 this。 */
+    get handler() {
+        return this._handler;
+    }
+    dispose() {
+        this._dispose();
+    }
+}
+export class BrowserShell {
+    _source;
+    _view;
+    _dispose;
+    constructor(options) {
+        this._source = options.source;
+        this._view = options.view;
+        this._dispose = options.dispose;
+    }
+    get source() {
+        return this._source;
+    }
+    get view() {
+        return this._view;
+    }
+    dispose() {
+        this._dispose();
+    }
+}
 function bearer(header) {
     if (header === null) {
         return null;
     }
-    const match = /^bearer\s+(.+)$/i.exec(header.trim());
+    const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
     return match?.[1] ?? null;
 }
 /**
@@ -91,7 +130,7 @@ export function createServerShell(options) {
         basePath,
         routes,
     });
-    return {
+    return new ServerShell({
         source,
         async handler(req) {
             if (disposed) {
@@ -112,7 +151,7 @@ export function createServerShell(options) {
             disposed = true;
             source.dispose();
         },
-    };
+    });
 }
 /**
  * 浏览器页面 / 扩展里的 Shell：把面板挂到一个 DOM 节点上。
@@ -124,19 +163,19 @@ export function createBrowserShell(options) {
     const { element, ...rest } = options;
     const source = createShellSource(rest);
     const view = mountShell(element, createLocalAdapter(source));
-    return {
+    return new BrowserShell({
         source,
         view,
         dispose() {
             view.dispose();
             source.dispose();
         },
-    };
+    });
 }
 export { createShellSource } from "./source.js";
 export { table } from "./table.js";
-// 宿主应用可复用同一套错误契约（spec §8.2），不用自己再拼一份 {code, message}
-export { ResponseX } from "./web/responsex.js";
-export { mountShell } from "./ui/view.js";
-export { createLocalAdapter } from "./ui/local.js";
+export { Command, Topic } from "./types.js";
 export { createFetchAdapter } from "./ui/fetch-adapter.js";
+export { createLocalAdapter } from "./ui/local.js";
+export { mountShell } from "./ui/view.js";
+export { ResponseX } from "./web/responsex.js";

@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+
 import { describe, expect, test } from "bun:test";
 
 import { formatLine, parseLine } from "../src/line.js";
@@ -217,6 +218,7 @@ async function withConsoleErrors<T>(fn: (errors: string[]) => Promise<T>): Promi
   console.error = (...args: unknown[]) => {
     errors.push(args.map((arg) => String(arg)).join(" "));
   };
+
   try {
     return await fn(errors);
   } finally {
@@ -231,6 +233,7 @@ function openLegacyV1(name: string): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       request.result.createObjectStore("records", { keyPath: "id", autoIncrement: true });
     };
+
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -248,8 +251,10 @@ function rawAll(dbName: string): Promise<Array<Record<string, unknown>>> {
         database.close();
         resolve(getAll.result as Array<Record<string, unknown>>);
       };
+
       getAll.onerror = () => reject(getAll.error);
     };
+
     request.onerror = () => reject(request.error);
   });
 }
@@ -259,10 +264,12 @@ function tryOpenVersion(dbName: string, version: number): Promise<boolean> {
   return new Promise((resolve) => {
     const request = indexedDB.open(dbName, version);
     request.onupgradeneeded = () => {};
+
     request.onsuccess = () => {
       request.result.close();
       resolve(true);
     };
+
     request.onblocked = () => resolve(false);
     request.onerror = () => resolve(false);
   });

@@ -1,4 +1,5 @@
 import { displayNumber, formatDuration, toHuman } from "@needle/logo";
+
 import type { Cell, ColumnFormat, LinkedCell } from "../types.js";
 import { el } from "./dom.js";
 

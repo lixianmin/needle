@@ -1,7 +1,8 @@
-import { logo, type Logger } from "@needle/logo";
+import { type Logger, logo } from "@needle/logo";
 import { ResponseX } from "@needle/shell";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+
 import type { HonoxEnv } from "./types.js";
 
 /**
@@ -60,16 +61,16 @@ const DEFAULT_UNAVAILABLE = "服务暂不可用";
  */
 class RequestTrace implements Trace {
   /** 响应出口要用它造响应。 */
-  private readonly ctx: Context<HonoxEnv>;
-  private readonly write: Logger;
+  private readonly _ctx: Context<HonoxEnv>;
+  private readonly _write: Logger;
   /** 绑定字段。生成时从 ctx 取干净，之后打日志不再碰 ctx。 */
-  private readonly base: Record<string, unknown>;
+  private readonly _base: Record<string, unknown>;
 
-  constructor(ctx: Context<HonoxEnv>, write: Logger) {
-    this.ctx = ctx;
-    this.write = write;
+  public constructor(ctx: Context<HonoxEnv>, write: Logger) {
+    this._ctx = ctx;
+    this._write = write;
     const where = ctx.get("api");
-    this.base = {
+    this._base = {
       rid: ctx.get("rid"),
       uid: ctx.get("uid"),
       path: ctx.req.path,
@@ -77,50 +78,50 @@ class RequestTrace implements Trace {
     };
   }
 
-  debug(...args: unknown[]): Trace {
-    this.write.debug(this.base, ...args);
+  public debug(...args: unknown[]): Trace {
+    this._write.debug(this._base, ...args);
     return this;
   }
 
-  info(...args: unknown[]): Trace {
-    this.write.info(this.base, ...args);
+  public info(...args: unknown[]): Trace {
+    this._write.info(this._base, ...args);
     return this;
   }
 
-  warn(...args: unknown[]): Trace {
-    this.write.warn(this.base, ...args);
+  public warn(...args: unknown[]): Trace {
+    this._write.warn(this._base, ...args);
     return this;
   }
 
-  error(...args: unknown[]): Trace {
-    this.write.error(this.base, ...args);
+  public error(...args: unknown[]): Trace {
+    this._write.error(this._base, ...args);
     return this;
   }
 
-  json(body: unknown, status?: ContentfulStatusCode): Response {
+  public json(body: unknown, status?: ContentfulStatusCode): Response {
     this.info({ status: status ?? 200, result: body });
-    return this.ctx.json(body as never, status);
+    return this._ctx.json(body as never, status);
   }
 
-  badRequest(message = DEFAULT_BAD_REQUEST): Response {
+  public badRequest(message = DEFAULT_BAD_REQUEST): Response {
     // 与 json 同一条规则：记的就是返回的响应体。
     this.info({ status: 400, result: { code: "bad_request", message } });
     return ResponseX.badRequest(message);
   }
 
-  notFound(message = DEFAULT_NOT_FOUND): Response {
+  public notFound(message = DEFAULT_NOT_FOUND): Response {
     // 与 json 同一条规则：记的就是返回的响应体。
     this.info({ status: 404, result: { code: "not_found", message } });
     return ResponseX.notFound(message);
   }
 
-  internalError(message = DEFAULT_INTERNAL_ERROR): Response {
+  public internalError(message = DEFAULT_INTERNAL_ERROR): Response {
     // 与 json 同一条规则：记的就是返回的响应体。
     this.info({ status: 500, result: { code: "internal_error", message } });
     return ResponseX.internalError(message);
   }
 
-  unavailable(message = DEFAULT_UNAVAILABLE): Response {
+  public unavailable(message = DEFAULT_UNAVAILABLE): Response {
     // 与 json 同一条规则：记的就是返回的响应体。
     this.info({ status: 503, result: { code: "service_unavailable", message } });
     return ResponseX.unavailable(message);

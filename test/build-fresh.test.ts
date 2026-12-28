@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+
+import { describe, expect, test } from "bun:test";
 
 const ROOT = join(import.meta.dir, "..");
 // git checkout / clone 会把一批文件写成几乎相同的 mtime，给 2 秒容差防误报。

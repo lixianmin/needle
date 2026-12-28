@@ -224,6 +224,29 @@ export async function startHeartbeatLoop(job, options = {}) {
         repeats += 1;
     }
 }
+/** 心跳线程的最小面：生产是 `new Worker(...)`，用例换成可控的替身。 */
+export class HeartbeatWorker {
+    _onerror;
+    _postMessage;
+    _terminate;
+    constructor(options) {
+        this._onerror = options.onerror ?? null;
+        this._postMessage = options.postMessage;
+        this._terminate = options.terminate;
+    }
+    get onerror() {
+        return this._onerror;
+    }
+    set onerror(handler) {
+        this._onerror = handler;
+    }
+    postMessage(job) {
+        this._postMessage(job);
+    }
+    terminate() {
+        return this._terminate();
+    }
+}
 /**
  * 起真心跳线程。
  *

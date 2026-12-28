@@ -1,4 +1,5 @@
 import type { HonoxApp } from "@needle/honox";
+
 import { createBotsApi } from "./bots.js";
 import { createHealthApi } from "./health.js";
 import { createHomeApi } from "./home.js";

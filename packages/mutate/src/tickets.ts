@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Host } from "./host.js";
 import { changeIdOf } from "./change-id.js";
+import type { Host } from "./host.js";
 import {
   dedupeKeyOf,
   notifyPromptOf,
@@ -18,11 +18,11 @@ import {
   specTextOf,
   tasksTextOf,
   ticketBodyOf,
+  type TicketFacts,
   ticketPriorityOf,
   ticketSlugOf,
   ticketTagsOf,
   ticketTitleOf,
-  type TicketFacts,
 } from "./mutation-ticket.js";
 
 /** 开单要用的全部副作用口子。用例逐项注入替身，`openTicket` 自己不碰网络与进程。 */

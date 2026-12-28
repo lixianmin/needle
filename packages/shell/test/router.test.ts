@@ -78,7 +78,7 @@ describe("createRouter", () => {
 
   test("命中不到时返回 null，不抛错", () => {
     const router = createRouter({ routes: routes() });
-    expect(router.match(new Request("http://x/health", { method: "DELETE" }))).toBeNull();
+    expect(router.match(new Request("https://x/health", { method: "DELETE" }))).toBeNull();
   });
 });
 
@@ -99,7 +99,7 @@ describe("畸形路径", () => {
       routes: [{ method: "GET", pattern: "/log/:name", handler: () => new Response("ok") }],
     });
 
-    expect(() => router.match(new Request("http://x/shell/log/%E0%A4%A"))).not.toThrow();
-    expect(router.match(new Request("http://x/shell/log/%E0%A4%A"))).toBeNull();
+    expect(() => router.match(new Request("https://x/shell/log/%E0%A4%A"))).not.toThrow();
+    expect(router.match(new Request("https://x/shell/log/%E0%A4%A"))).toBeNull();
   });
 });

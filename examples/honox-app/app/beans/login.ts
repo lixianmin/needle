@@ -11,6 +11,6 @@ import "./login.generated.js";
  * schema 校验的 400，不会走到「没给密码所以放行」这种分支。
  */
 export class LoginBody {
-  user: string = "";
-  passcode: string = "";
+  public user: string = "";
+  public passcode: string = "";
 }

@@ -34,7 +34,13 @@ function toBase64Url(bytes: Uint8Array): string {
     binary += String.fromCharCode(byte);
   }
 
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const encoded = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_");
+  let end = encoded.length;
+  while (end > 0 && encoded[end - 1] === "=") {
+    end -= 1;
+  }
+
+  return encoded.slice(0, end);
 }
 
 function fromBase64Url(text: string): Uint8Array | null {

@@ -25,6 +25,8 @@ import {
   releaseMutationLease,
   startLeaseHeartbeat,
 } from "./lock.js";
+import { reportStamp } from "./mutate-args.js";
+import { selectScopedFiles } from "./mutation-diff.js";
 import {
   baseDegradeReason,
   passedWithoutRun,
@@ -32,17 +34,15 @@ import {
   ticketAfterFailure,
   verdictCodeOf,
 } from "./mutation-kick.js";
+import { unattributedFailureText } from "./mutation-log-digest.js";
 import {
+  renderRoundSummary,
   type RoundFacts,
   type RoundVerdict,
-  renderRoundSummary,
 } from "./mutation-summary.js";
-import { lagTicketFactsOf, ticketFactsOf, type TicketFacts } from "./mutation-ticket.js";
-import { reportStamp } from "./mutate-args.js";
-import { type MutationOutcome, mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
-import { selectScopedFiles } from "./mutation-diff.js";
+import { lagTicketFactsOf, type TicketFacts, ticketFactsOf } from "./mutation-ticket.js";
+import { mergedScope, type MutationOutcome, readStrykerConfigs, runMutationOutcome } from "./run.js";
 import { logOnlyTicketPorts, openTicket, type TicketPorts } from "./tickets.js";
-import { unattributedFailureText } from "./mutation-log-digest.js";
 
 /** 看护者自己的流水：`stdio: "ignore"` 之下 stdout 没人收，状态必须落到这里。 */
 const LOG_FILE = "kick.log";
@@ -527,6 +527,7 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
       line,
     );
   };
+
   // 缺注入时也只落日志：测试漏传口子不能变成真的 `paseo send` + 真的写 spec。
   const ticket = deps.ticket ?? logOnlyTicketPorts(noteLine);
 

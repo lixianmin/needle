@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
+
 import { mountResizer } from "../src/ui/resizer.js";
 
 const WIDTH_KEY = "logo.shell.sideWidth";

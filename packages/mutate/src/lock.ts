@@ -355,10 +355,36 @@ export async function startHeartbeatLoop(
 }
 
 /** 心跳线程的最小面：生产是 `new Worker(...)`，用例换成可控的替身。 */
-export interface HeartbeatWorker {
-  onerror: ((event: unknown) => void) | null;
-  postMessage(job: HeartbeatJob): void;
-  terminate(): Promise<void>;
+export class HeartbeatWorker {
+  private _onerror: ((event: unknown) => void) | null;
+  private readonly _postMessage: (job: HeartbeatJob) => void;
+  private readonly _terminate: () => Promise<void>;
+
+  public constructor(options: {
+    readonly onerror?: ((event: unknown) => void) | null;
+    readonly postMessage: (job: HeartbeatJob) => void;
+    readonly terminate: () => Promise<void>;
+  }) {
+    this._onerror = options.onerror ?? null;
+    this._postMessage = options.postMessage;
+    this._terminate = options.terminate;
+  }
+
+  public get onerror(): ((event: unknown) => void) | null {
+    return this._onerror;
+  }
+
+  public set onerror(handler: ((event: unknown) => void) | null) {
+    this._onerror = handler;
+  }
+
+  public postMessage(job: HeartbeatJob): void {
+    this._postMessage(job);
+  }
+
+  public terminate(): Promise<void> {
+    return this._terminate();
+  }
 }
 
 /**

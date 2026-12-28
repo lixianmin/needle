@@ -1,6 +1,6 @@
 import { buildRecord, sanitize } from "./record.js";
 import { hasStdout } from "./sinks/stdout.js";
-import { LEVELS, type Level, type LogRecord, type Sink } from "./types.js";
+import { type Level, LEVELS, type LogRecord, type Sink } from "./types.js";
 
 /** 默认 100ms 刷一次。服务端够用；客户端要按帧刷可设成 16~33。 */
 const DEFAULT_FLUSH_INTERVAL_MS = 100;
@@ -10,6 +10,7 @@ const DEFAULT_MAX_BUFFER = 10_000;
 
 /** V8 帧：`    at fn (/a/b/file.ts:12:34)` 或 `    at /a/b/file.ts:12:34`。 */
 // Stryker disable next-line Regex: `\s+(` 收成一个空格是等价变体——前面的 `(.*?)` 是惰性的，会把多出来的空格吃掉；正则本身由 frames.test.ts 逐个格式钉住
+// eslint-disable-next-line sonarjs/super-linear-regex -- 栈帧行来自 V8 固定格式且每行很短，具体形态由 frames.test.ts 逐个钉住
 const FRAME_PATTERN = /^\s+at\s+(?:(.*?)\s+\()?(.*?):(\d+):(\d+)\)?\s*$/;
 
 interface Frame {
@@ -116,9 +117,56 @@ export interface ChildOptions {
   sinks?: readonly Sink[];
 }
 
-export interface Logger {
+export class Logger {
+  private readonly _debug: (...args: unknown[]) => void;
+  private readonly _info: (...args: unknown[]) => void;
+  private readonly _warn: (...args: unknown[]) => void;
+  private readonly _error: (...args: unknown[]) => void;
+  private readonly _child: (
+    fields: Record<string, unknown> & { name?: string },
+    options?: ChildOptions,
+  ) => Logger;
+  private readonly _getSinks: () => readonly Sink[];
+  private readonly _addSink: (sink: Sink) => void;
+  private readonly _removeSink: (sink: Sink) => void;
+  private readonly _setLevel: (level: Level) => void;
+  private readonly _flush: () => void;
+  private readonly _dispose: () => void;
+
+  public constructor(options: {
+    readonly debug: (...args: unknown[]) => void;
+    readonly info: (...args: unknown[]) => void;
+    readonly warn: (...args: unknown[]) => void;
+    readonly error: (...args: unknown[]) => void;
+    readonly child: (
+      fields: Record<string, unknown> & { name?: string },
+      options?: ChildOptions,
+    ) => Logger;
+    readonly getSinks: () => readonly Sink[];
+    readonly addSink: (sink: Sink) => void;
+    readonly removeSink: (sink: Sink) => void;
+    readonly setLevel: (level: Level) => void;
+    readonly flush: () => void;
+    readonly dispose: () => void;
+  }) {
+    this._debug = options.debug;
+    this._info = options.info;
+    this._warn = options.warn;
+    this._error = options.error;
+    this._child = options.child;
+    this._getSinks = options.getSinks;
+    this._addSink = options.addSink;
+    this._removeSink = options.removeSink;
+    this._setLevel = options.setLevel;
+    this._flush = options.flush;
+    this._dispose = options.dispose;
+  }
+
   /** 记一条 debug。参数规则见 {@link Logger.info}。 */
-  debug(...args: unknown[]): void;
+  public debug(...args: unknown[]): void {
+    this._debug(...args);
+  }
+
   /**
    * 记一条 info。四个级别方法的参数规则一样：
    *
@@ -129,11 +177,20 @@ export interface Logger {
    * `time` / `level` / `msg` / `name` 是保留字段：业务对象里的同名键会被丢弃，
    * 信封值永远赢。`name` 只能由 `child({ name })` 设置。
    */
-  info(...args: unknown[]): void;
+  public info(...args: unknown[]): void {
+    this._info(...args);
+  }
+
   /** 记一条 warn。和 info 一样攒批，但会立即写出，并把积压一起带出去。 */
-  warn(...args: unknown[]): void;
+  public warn(...args: unknown[]): void {
+    this._warn(...args);
+  }
+
   /** 记一条 error。立即写出，并把积压一起带出去。只有它默认带调用栈。 */
-  error(...args: unknown[]): void;
+  public error(...args: unknown[]): void {
+    this._error(...args);
+  }
+
   /**
    * 派生一个 logger：`fields` 里的固定字段带进它的每条记录，`name` 单独写进
    * 记录的 name 字段。
@@ -141,21 +198,39 @@ export interface Logger {
    * 不给 `options.sinks` 时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
    * 收不到。给了就替换继承的列表：子只落这些 sink，父完全不受影响。
    */
-  child(fields: Record<string, unknown> & { name?: string }, options?: ChildOptions): Logger;
+  public child(fields: Record<string, unknown> & { name?: string }, options?: ChildOptions): Logger {
+    return this._child(fields, options);
+  }
+
   /** 本实例当前 sink 列表的副本。给 `child` 拼叠加列表用，改它不影响内部列表。 */
-  readonly sinks: readonly Sink[];
+  public get sinks(): readonly Sink[] {
+    return this._getSinks();
+  }
+
   /** 挂一个 sink。sink 一次收到一批记录，不是一条一条。 */
-  addSink(sink: Sink): void;
+  public addSink(sink: Sink): void {
+    this._addSink(sink);
+  }
+
   /** 摘掉一个 sink。 */
-  removeSink(sink: Sink): void;
+  public removeSink(sink: Sink): void {
+    this._removeSink(sink);
+  }
+
   /** 改级别。低于新级别的记录直接丢弃。 */
-  setLevel(level: Level): void;
+  public setLevel(level: Level): void {
+    this._setLevel(level);
+  }
+
   /**
    * 立刻把缓冲区写出去。
    *
    * info 默认攒批 100ms 才写——测试里断言 sink 收到的记录之前，必须先 flush 一次。
    */
-  flush(): void;
+  public flush(): void {
+    this._flush();
+  }
+
   /**
    * 冲掉缓冲 + 关掉定时器 + 调用 sink 的 close（如果有）。
    *
@@ -163,7 +238,9 @@ export interface Logger {
    * 同一个 sink 只关一次。调用之后（含子 logger，因为父子共用状态）日志静默丢弃。
    * 进程退出前调一次。
    */
-  dispose(): void;
+  public dispose(): void {
+    this._dispose();
+  }
 }
 
 /** 父子 logger 共用同一个状态：父级 dispose 之后，子级也必须停。 */
@@ -343,7 +420,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
     schedule();
   }
 
-  return {
+  return new Logger({
     debug: (...args) => emit("debug", args),
     info: (...args) => emit("info", args),
     warn: (...args) => emit("warn", args),
@@ -367,9 +444,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
     },
 
     // 副本：调用方 push / splice 改不到内部列表，增删只走 addSink / removeSink。
-    get sinks() {
-      return [...sinks];
-    },
+    getSinks: () => [...sinks],
 
     addSink(sink) {
       sinks.push(sink);
@@ -414,5 +489,5 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
         }
       }
     },
-  };
+  });
 }

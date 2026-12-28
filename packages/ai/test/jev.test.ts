@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-
 import type { ClassifierContext } from "@earendil-works/pi-ai";
+import { describe, expect, test } from "bun:test";
 
 import {
   createJevModels,

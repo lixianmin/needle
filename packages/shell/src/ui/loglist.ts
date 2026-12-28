@@ -18,16 +18,68 @@ export interface LogListOptions<T> {
   estimate?: (row: T) => number;
 }
 
-export interface LogList<T> {
-  el: HTMLElement;
-  append(rows: readonly T[]): void;
-  clear(): void;
-  isFollowing(): boolean;
-  follow(): void;
-  dropped(): number;
+export class LogList<T> {
+  private readonly _el: HTMLElement;
+  private readonly _append: (rows: readonly T[]) => void;
+  private readonly _clear: () => void;
+  private readonly _isFollowing: () => boolean;
+  private readonly _follow: () => void;
+  private readonly _dropped: () => number;
+  private readonly _flush: () => void;
+  private readonly _dispose: () => void;
+
+  public constructor(options: {
+    readonly el: HTMLElement;
+    readonly append: (rows: readonly T[]) => void;
+    readonly clear: () => void;
+    readonly isFollowing: () => boolean;
+    readonly follow: () => void;
+    readonly dropped: () => number;
+    readonly flush: () => void;
+    readonly dispose: () => void;
+  }) {
+    this._el = options.el;
+    this._append = options.append;
+    this._clear = options.clear;
+    this._isFollowing = options.isFollowing;
+    this._follow = options.follow;
+    this._dropped = options.dropped;
+    this._flush = options.flush;
+    this._dispose = options.dispose;
+  }
+
+  public get el(): HTMLElement {
+    return this._el;
+  }
+
+  public append(rows: readonly T[]): void {
+    this._append(rows);
+  }
+
+  public clear(): void {
+    this._clear();
+  }
+
+  public isFollowing(): boolean {
+    return this._isFollowing();
+  }
+
+  public follow(): void {
+    this._follow();
+  }
+
+  public dropped(): number {
+    return this._dropped();
+  }
+
   /** 立刻重绘（切 tab、容器刚可见时用；平时由 rAF 驱动）。 */
-  flush(): void;
-  dispose(): void;
+  public flush(): void {
+    this._flush();
+  }
+
+  public dispose(): void {
+    this._dispose();
+  }
 }
 
 /**
@@ -206,6 +258,7 @@ export function createLogList<T>(
     following = el.scrollHeight - el.scrollTop - el.clientHeight <= ROW_HEIGHT;
     schedule();
   };
+
   el.addEventListener("scroll", onScroll, { passive: true });
 
   // 行高跟宽度有关：窗口变窄，同一行栈会折成更多行。宽度变了就把高度全部作废重量。
@@ -228,6 +281,7 @@ export function createLogList<T>(
     rebuild();
     schedule();
   };
+
   const resizeObserver =
     view?.ResizeObserver !== undefined ? new view.ResizeObserver(onResize) : undefined;
   if (resizeObserver === undefined) {
@@ -271,7 +325,7 @@ export function createLogList<T>(
     schedule();
   }
 
-  return {
+  return new LogList<T>({
     el,
     append,
     isFollowing: () => following,
@@ -319,5 +373,5 @@ export function createLogList<T>(
       el.removeEventListener("scroll", onScroll);
       el.remove();
     },
-  };
+  });
 }

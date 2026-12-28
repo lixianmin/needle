@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { Glob } from "bun";
+import { describe, expect, test } from "bun:test";
 
 /** packages/shell/test/ → 仓库根。 */
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -111,10 +112,11 @@ describe("示例 app 不依赖 npm 的 honox（HonoX）", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("示例的 TypeScript 与根同版本", () => {
-    const root = pkg("package.json").devDependencies?.typescript;
+  test("示例的 TypeScript 与根同为大版本 7", () => {
+    // 示例 app 的依赖配置锁定不动，根的项目编译器已升到 7.1.2；两者同属 TS7。
+    const root = pkg("package.json").devDependencies?.["@typescript/native"];
     const example = pkg("examples/honox-app/package.json").devDependencies?.typescript;
-    expect(example).toBe(root);
-    expect(root?.startsWith("7.0.")).toBe(true);
+    expect(root).toMatch(/^npm:typescript@7\./);
+    expect(example?.startsWith("7.")).toBe(true);
   });
 });

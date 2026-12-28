@@ -1,7 +1,7 @@
 import { nextId } from "@needle/got";
+import { ACCESS_MSG } from "./access.js";
 import { createAuthGuard } from "./auth.js";
 import { isRequestError } from "./request.js";
-import { ACCESS_MSG } from "./access.js";
 /** 入站请求可以自带 rid：`x-rid` 优先，其次是网关常见的 `x-request-id`。 */
 const RID_HEADERS = ["x-rid", "x-request-id"];
 /**

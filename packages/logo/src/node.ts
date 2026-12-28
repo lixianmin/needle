@@ -6,8 +6,7 @@
  * 所以这里的东西只能在 Node 用。
  */
 
-export { createLogFiles } from "./log-files.js";
 export type { LogFilesOptions } from "./log-files.js";
-
-export { createFileSink } from "./sinks/file.js";
+export { createLogFiles } from "./log-files.js";
 export type { FileSink, FileSinkOptions } from "./sinks/file.js";
+export { createFileSink } from "./sinks/file.js";

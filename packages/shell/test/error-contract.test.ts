@@ -1,7 +1,8 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createServerShell, type ServerShell } from "../src/index.js";
-import { newLogger } from "@needle/logo";
+import { Command } from "../src/types.js";
 import { ResponseX } from "../src/web/responsex.js";
 import { TEST_VERSION } from "./fixtures.js";
 
@@ -21,18 +22,18 @@ function setup(): ServerShell {
       read: async (name) => (name === "info.log" ? "line\n" : null),
     },
     commands: [
-      {
+      new Command({
         name: "boom",
         note: "总是抛错",
         run() {
           throw new Error("炸了");
         },
-      },
-      {
+      }),
+      new Command({
         name: "slow",
         note: "永远不返回",
         run: () => new Promise(() => {}),
-      },
+      }),
     ],
   });
 }

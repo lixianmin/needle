@@ -1,9 +1,9 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createAuth } from "../src/auth.js";
 import { createAuthRoute } from "../src/authenticate.js";
 import { createShellSource } from "../src/source.js";
-import { newLogger } from "@needle/logo";
 
 const options = { users: { admin: "secret" }, secret: "unit-test-secret" } as const;
 
@@ -88,7 +88,7 @@ describe("/auth 请求体上限", () => {
         controller.close();
       },
     });
-    const res = await handler(new Request("http://x/auth", { method: "POST", body, duplex: "half" } as RequestInit));
+    const res = await handler(new Request("https://x/auth", { method: "POST", body, duplex: "half" } as RequestInit));
 
     expect(res.status).toBe(413);
   });
@@ -102,12 +102,12 @@ describe("/auth 请求体解析", () => {
     });
     const handler = createAuthRoute({ source });
 
-    const notJson = await handler(new Request("http://x/auth", { method: "POST", body: "not json" }));
+    const notJson = await handler(new Request("https://x/auth", { method: "POST", body: "not json" }));
     expect(notJson.status).toBe(400);
     expect(await notJson.json()).toEqual({ code: "bad_request", message: "body 必须是 JSON" });
 
     const wrongType = await handler(
-      new Request("http://x/auth", { method: "POST", body: JSON.stringify({ user: 1 }) }),
+      new Request("https://x/auth", { method: "POST", body: JSON.stringify({ user: 1 }) }),
     );
     expect(wrongType.status).toBe(400);
     expect(await wrongType.json()).toEqual({

@@ -4,8 +4,8 @@ import { SearchTrace } from "../src/agent-tools/sag/search-trace.js";
 import {
   EVIDENCE_THRESHOLDS,
   evidenceThresholdOf,
-  excerptOf,
   EXCERPT_CHARS,
+  excerptOf,
   pageOf,
   retrievalTraceOf,
 } from "../src/agent-tools/sag/trace.js";
@@ -194,19 +194,19 @@ describe("retrievalTraceOf", () => {
 
 describe("evidenceThresholdOf", () => {
   test("缺省按 client 取 0.5 / 0.16", () => {
-    expect(EVIDENCE_THRESHOLDS.siliconflow).toBe(0.5);
-    expect(EVIDENCE_THRESHOLDS.opencode).toBe(0.16);
-    expect(evidenceThresholdOf()).toBe(0.5);
-    expect(evidenceThresholdOf("opencode")).toBe(0.16);
+    expect(EVIDENCE_THRESHOLDS.siliconflow).toBeCloseTo(0.5, 10);
+    expect(EVIDENCE_THRESHOLDS.opencode).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf()).toBeCloseTo(0.5, 10);
+    expect(evidenceThresholdOf("opencode")).toBeCloseTo(0.16, 10);
   });
 
   test("显式阈值优先，写坏 / 越界回 client 缺省", () => {
-    expect(evidenceThresholdOf("opencode", 0.4)).toBe(0.4);
-    expect(evidenceThresholdOf("siliconflow", "0.2")).toBe(0.2);
-    expect(evidenceThresholdOf("opencode", "abc")).toBe(0.16);
-    expect(evidenceThresholdOf("opencode", "0")).toBe(0.16);
-    expect(evidenceThresholdOf("opencode", "-1")).toBe(0.16);
-    expect(evidenceThresholdOf("opencode", "3")).toBe(0.16);
-    expect(evidenceThresholdOf("opencode", "  ")).toBe(0.16);
+    expect(evidenceThresholdOf("opencode", 0.4)).toBeCloseTo(0.4, 10);
+    expect(evidenceThresholdOf("siliconflow", "0.2")).toBeCloseTo(0.2, 10);
+    expect(evidenceThresholdOf("opencode", "abc")).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf("opencode", "0")).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf("opencode", "-1")).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf("opencode", "3")).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf("opencode", "  ")).toBeCloseTo(0.16, 10);
   });
 });

@@ -1,5 +1,5 @@
-import { LEVELS } from "../types.js";
 import { formatTime } from "../line.js";
+import { LEVELS } from "../types.js";
 const DEFAULT_BATCH_MS = 1000;
 const DEFAULT_MAX_PER_MINUTE = 20;
 /** 飞书单条消息上限 30KB；按 UTF-8 字节算，给信封和 JSON 转义留 6KB 余量。 */

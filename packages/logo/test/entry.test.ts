@@ -1,7 +1,6 @@
-import { describe, expect, test } from "bun:test";
-
 import * as logoEntry from "@needle/logo";
 import * as nodeEntry from "@needle/logo/node";
+import { describe, expect, test } from "bun:test";
 
 /**
  * logo 的两个入口：`.` 只出日志（含 lark），`./node` 只出 Node 专属能力。

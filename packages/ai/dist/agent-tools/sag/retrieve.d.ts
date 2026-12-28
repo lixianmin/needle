@@ -1,5 +1,5 @@
-import type { Judge } from "./judge.js";
 import type { JevProviderKind } from "../../providers/index.js";
+import type { Judge } from "./judge.js";
 import { type RewriteLlm } from "./rewrite.js";
 import type { FtsStore } from "./store.js";
 import { type RetrievalTrace } from "./trace.js";

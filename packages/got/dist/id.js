@@ -75,7 +75,7 @@ function decodeBase32(id, out) {
     if (id.length !== ID_LENGTH) {
         throw new Error(`id 必须是 ${ID_LENGTH} 位 Crockford Base32：${id}`);
     }
-    let value = ALPHABET.indexOf(id[0]);
+    const value = ALPHABET.indexOf(id[0]);
     if (value < 0 || value > 7) {
         throw new Error(`id 必须是 ${ID_LENGTH} 位 Crockford Base32：${id}`);
     }

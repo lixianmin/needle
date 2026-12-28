@@ -1,8 +1,10 @@
-import { LEVELS, createLarkSink, formatTime, logo, type LarkSink, type Level, type LogFiles } from "@needle/logo";
-import { createFileSink, createLogFiles } from "@needle/logo/node";
 import { networkInterfaces } from "node:os";
-import { viper } from "./viper.js";
+
+import { createLarkSink, formatTime, type LarkSink, type Level, LEVELS, type LogFiles, logo } from "@needle/logo";
+import { createFileSink, createLogFiles } from "@needle/logo/node";
+
 import { APP_VERSION } from "./version.js";
+import { viper } from "./viper.js";
 
 /** 应用名，写进飞书标题。 */
 const APP_NAME = "honox-app";

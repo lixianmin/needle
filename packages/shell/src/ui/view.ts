@@ -1,22 +1,22 @@
-import { LEVELS } from "@needle/logo";
 import type { Level, LogRecord } from "@needle/logo";
+import { LEVELS } from "@needle/logo";
+
 import type { ShellAdapter, ShellEvent } from "./adapter.js";
 import { injectStyle } from "./dom.js";
 import { readHistory } from "./history.js";
-import { wireEnterFocus, wireForm, wireKeys } from "./input.js";
-import type { InputContext } from "./input.js";
-import { buildLayout } from "./layout.js";
+import { InputContext, wireEnterFocus, wireForm, wireKeys } from "./input.js";
 import type { ShellLayout } from "./layout.js";
+import { buildLayout } from "./layout.js";
 import { estimateLogHeight, renderLogLine, renderTopicLine } from "./lines.js";
-import { createLogList } from "./loglist.js";
 import type { LogList } from "./loglist.js";
-import { createOutputSink } from "./output.js";
+import { createLogList } from "./loglist.js";
 import type { OutputSink } from "./output.js";
+import { createOutputSink } from "./output.js";
 import { mountResizer } from "./resizer.js";
-import { createState, topicSpec } from "./state.js";
 import type { ShellUiState } from "./state.js";
-import { createTableRenderer } from "./table.js";
+import { createState, topicSpec } from "./state.js";
 import type { TableRenderer } from "./table.js";
+import { createTableRenderer } from "./table.js";
 
 export interface ShellView {
   dispose(): void;
@@ -31,7 +31,7 @@ export interface ShellView {
  * 这个函数只负责「拼 DOM + 接线」：各块行为都在同目录的小模块里
  * （layout / lines / table / output / commands / input），改一处不用读全文。
  */
-export function mountShell(root: HTMLElement, adapter:ShellAdapter):ShellView {
+export function mountShell(root: HTMLElement, adapter: ShellAdapter): ShellView {
   const doc = root.ownerDocument;
   injectStyle(doc);
 
@@ -79,14 +79,14 @@ export function mountShell(root: HTMLElement, adapter:ShellAdapter):ShellView {
 /** 输入区（表单、键盘、回车抢焦点）的接线。 */
 function wireInputArea(ctx: {
   doc: Document;
-  ui:ShellLayout;
-  adapter:ShellAdapter;
+  ui: ShellLayout;
+  adapter: ShellAdapter;
   sink: OutputSink;
   table: TableRenderer;
-  state:ShellUiState;
+  state: ShellUiState;
 }): () => void {
   const { doc, ui, adapter, sink, table, state } = ctx;
-  const input: InputContext = {
+  const input = new InputContext({
     input: ui.input,
     form: ui.form,
     adapter,
@@ -96,7 +96,7 @@ function wireInputArea(ctx: {
     applySubscriptions: () => {
       adapter.setTopics(topicSpec(state.subscriptions));
     },
-  };
+  });
   wireForm(input);
   wireKeys(input);
   return wireEnterFocus(doc, ui.input);
@@ -104,7 +104,7 @@ function wireInputArea(ctx: {
 
 /** 切换左右两个 tab：日志 / 主题。 */
 function wireTabs(
-  ui:ShellLayout,
+  ui: ShellLayout,
   logList: LogList<LogRecord>,
   topicList: LogList<{ name: string; data: unknown }>,
 ): void {
@@ -129,8 +129,8 @@ function wireTabs(
 
 /** 工具条：暂停、清空、级别过滤。 */
 function wireToolbar(
-  ui:ShellLayout,
-  state:ShellUiState,
+  ui: ShellLayout,
+  state: ShellUiState,
   logList: LogList<LogRecord>,
   updateDropped: () => void,
 ): void {
@@ -152,8 +152,8 @@ function wireToolbar(
 }
 
 interface EventContext {
-  ui:ShellLayout;
-  state:ShellUiState;
+  ui: ShellLayout;
+  state: ShellUiState;
   logList: LogList<LogRecord>;
   topicList: LogList<{ name: string; data: unknown }>;
   sink: OutputSink;
@@ -161,7 +161,7 @@ interface EventContext {
 }
 
 /** 处理服务端推来的事件。 */
-function handleEvent(event:ShellEvent, ctx: EventContext): void {
+function handleEvent(event: ShellEvent, ctx: EventContext): void {
   const { ui, state, logList, topicList, sink } = ctx;
   switch (event.type) {
     case "handshake":
@@ -207,7 +207,7 @@ function handleEvent(event:ShellEvent, ctx: EventContext): void {
 }
 
 /** 点日志文件名：取回全文，用 blob 在新窗口打开（链接里不带凭证）。 */
-async function openFile(doc: Document, adapter:ShellAdapter, sink: OutputSink, href: string): Promise<void> {
+async function openFile(doc: Document, adapter: ShellAdapter, sink: OutputSink, href: string): Promise<void> {
   let result: Awaited<ReturnType<typeof adapter.fetchFile>>;
   try {
     result = await adapter.fetchFile(href);

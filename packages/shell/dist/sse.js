@@ -18,13 +18,38 @@ export const DEFAULT_HEARTBEAT_MS = 2_000;
 const MAX_TOPIC_SPECS = 16;
 /** 单帧最多带多少条日志。一次 flush 可能上千条，切成小帧客户端才跟得上。 */
 const MAX_LOG_FRAME = 200;
+export class Broadcast {
+    _sink;
+    _attach;
+    _count;
+    _closeAll;
+    constructor(options) {
+        this._sink = options.sink;
+        this._attach = options.attach;
+        this._count = options.count;
+        this._closeAll = options.closeAll;
+    }
+    /** 作为 sink 挂在 logger 上：把日志切成小帧推给每条连接。 */
+    get sink() {
+        return this._sink;
+    }
+    attach(connection) {
+        return this._attach(connection);
+    }
+    count() {
+        return this._count();
+    }
+    closeAll() {
+        this._closeAll();
+    }
+}
 function encodeEvent(event, data) {
     // JSON 里不会有裸换行，所以一条消息正好一行 data。
     return `event: ${event}\ndata: ${safeStringify(data)}\n\n`;
 }
 export function createBroadcast() {
     const connections = new Set();
-    return {
+    return new Broadcast({
         sink(batch) {
             if (connections.size === 0) {
                 return;
@@ -65,7 +90,7 @@ export function createBroadcast() {
             }
             connections.clear();
         },
-    };
+    });
 }
 /**
  * 解析 `?topics=top:5000,mem`。

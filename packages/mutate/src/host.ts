@@ -12,19 +12,73 @@ export type KvReply<T> =
   | { readonly ok: false; readonly reason: string };
 
 /** KV 的最小面：读、写（可选 nx / ttl）、删。地址只用于回执里的排查提示。 */
-export interface KvPort {
-  /** foreman KV 的根地址；`null` = 读不到（`.pi/orch.json` 没有 `foreman.url`，也没有环境变量）。 */
-  readonly baseUrl: string | null;
-  readonly setUrl: string;
-  readonly deleteUrl: string;
-  readUrl(key: string): string;
-  read(key: string): Promise<KvReply<string | null>>;
-  set(
+export class KvPort {
+  private readonly _baseUrl: string | null;
+  private readonly _setUrl: string;
+  private readonly _deleteUrl: string;
+  private readonly _readUrl: (key: string) => string;
+  private readonly _read: (key: string) => Promise<KvReply<string | null>>;
+  private readonly _set: (
     key: string,
     value: string,
     options: { readonly nx?: boolean; readonly ttlSeconds?: number },
-  ): Promise<KvReply<boolean>>;
-  del(key: string): Promise<KvReply<boolean>>;
+  ) => Promise<KvReply<boolean>>;
+  private readonly _del: (key: string) => Promise<KvReply<boolean>>;
+
+  public constructor(options: {
+    /** foreman KV 的根地址；`null` = 读不到（`.pi/orch.json` 没有 `foreman.url`，也没有环境变量）。 */
+    readonly baseUrl: string | null;
+    readonly setUrl: string;
+    readonly deleteUrl: string;
+    readonly readUrl: (key: string) => string;
+    readonly read: (key: string) => Promise<KvReply<string | null>>;
+    readonly set: (
+      key: string,
+      value: string,
+      options: { readonly nx?: boolean; readonly ttlSeconds?: number },
+    ) => Promise<KvReply<boolean>>;
+    readonly del: (key: string) => Promise<KvReply<boolean>>;
+  }) {
+    this._baseUrl = options.baseUrl;
+    this._setUrl = options.setUrl;
+    this._deleteUrl = options.deleteUrl;
+    this._readUrl = options.readUrl;
+    this._read = options.read;
+    this._set = options.set;
+    this._del = options.del;
+  }
+
+  public get baseUrl(): string | null {
+    return this._baseUrl;
+  }
+
+  public get setUrl(): string {
+    return this._setUrl;
+  }
+
+  public get deleteUrl(): string {
+    return this._deleteUrl;
+  }
+
+  public readUrl(key: string): string {
+    return this._readUrl(key);
+  }
+
+  public read(key: string): Promise<KvReply<string | null>> {
+    return this._read(key);
+  }
+
+  public set(
+    key: string,
+    value: string,
+    options: { readonly nx?: boolean; readonly ttlSeconds?: number },
+  ): Promise<KvReply<boolean>> {
+    return this._set(key, value, options);
+  }
+
+  public del(key: string): Promise<KvReply<boolean>> {
+    return this._del(key);
+  }
 }
 
 /** git 的最小面：公共目录、HEAD、基线校验、是不是主工作树、相对基线改过的文件。 */
@@ -46,12 +100,10 @@ export interface EventLogPort {
 export type LedgerReply<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
 
 /** 台账的最小面：按去重键查、开条目、读状态、追加一轮。 */
-export interface LedgerPort {
-  /** 本仓在 foreman 上的工程 id；回执与幂等键要用。 */
-  readonly project: string;
-  /** 同一去重键已经开过条目时返回它的 id（未关闭的才算），没有返回 `null`。 */
-  findByDedupe(dedupeKey: string): Promise<LedgerReply<string | null>>;
-  addTask(input: {
+export class LedgerPort {
+  private readonly _project: string;
+  private readonly _findByDedupe: (dedupeKey: string) => Promise<LedgerReply<string | null>>;
+  private readonly _addTask: (input: {
     readonly title: string;
     readonly body: string;
     readonly priority: string;
@@ -61,9 +113,63 @@ export interface LedgerPort {
     readonly dedupeKey?: string;
     /** 幂等键：包里的 `idempotencyKeyOf` 生成，宿主原样放进 `Idempotency-Key` 头。 */
     readonly idempotencyKey?: string;
-  }): Promise<LedgerReply<string>>;
-  statusOf(id: string): Promise<LedgerReply<string | null>>;
-  appendRound(id: string, line: string): Promise<LedgerReply<void>>;
+  }) => Promise<LedgerReply<string>>;
+  private readonly _statusOf: (id: string) => Promise<LedgerReply<string | null>>;
+  private readonly _appendRound: (id: string, line: string) => Promise<LedgerReply<void>>;
+
+  public constructor(options: {
+    /** 本仓在 foreman 上的工程 id；回执与幂等键要用。 */
+    readonly project: string;
+    /** 同一去重键已经开过条目时返回它的 id（未关闭的才算），没有返回 `null`。 */
+    readonly findByDedupe: (dedupeKey: string) => Promise<LedgerReply<string | null>>;
+    readonly addTask: (input: {
+      readonly title: string;
+      readonly body: string;
+      readonly priority: string;
+      readonly tags: readonly string[];
+      readonly specRef: string | null;
+      /** 原始去重键：写进正文标记，`findByDedupe` 按它查。 */
+      readonly dedupeKey?: string;
+      /** 幂等键：包里的 `idempotencyKeyOf` 生成，宿主原样放进 `Idempotency-Key` 头。 */
+      readonly idempotencyKey?: string;
+    }) => Promise<LedgerReply<string>>;
+    readonly statusOf: (id: string) => Promise<LedgerReply<string | null>>;
+    readonly appendRound: (id: string, line: string) => Promise<LedgerReply<void>>;
+  }) {
+    this._project = options.project;
+    this._findByDedupe = options.findByDedupe;
+    this._addTask = options.addTask;
+    this._statusOf = options.statusOf;
+    this._appendRound = options.appendRound;
+  }
+
+  public get project(): string {
+    return this._project;
+  }
+
+  public findByDedupe(dedupeKey: string): Promise<LedgerReply<string | null>> {
+    return this._findByDedupe(dedupeKey);
+  }
+
+  public addTask(input: {
+    readonly title: string;
+    readonly body: string;
+    readonly priority: string;
+    readonly tags: readonly string[];
+    readonly specRef: string | null;
+    readonly dedupeKey?: string;
+    readonly idempotencyKey?: string;
+  }): Promise<LedgerReply<string>> {
+    return this._addTask(input);
+  }
+
+  public statusOf(id: string): Promise<LedgerReply<string | null>> {
+    return this._statusOf(id);
+  }
+
+  public appendRound(id: string, line: string): Promise<LedgerReply<void>> {
+    return this._appendRound(id, line);
+  }
 }
 
 /** 包要的全部宿主能力。 */

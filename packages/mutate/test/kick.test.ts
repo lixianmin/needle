@@ -8,8 +8,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,21 +18,21 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import type { Host, KvPort } from "../src/host.js";
-import { leaseOwnerNow, serializeLeaseOwner } from "../src/lock.js";
-import type { LeasePort } from "../src/mutate-lease.js";
+import { type Host, KvPort, LedgerPort } from "../src/host.js";
 import {
   defaultRoot,
   kickMain,
   note,
-  runRound,
   type RoundOptions,
   runKick,
+  runRound,
   watch,
 } from "../src/kick.js";
-import type { MutationOutcome } from "../src/run.js";
+import { leaseOwnerNow, serializeLeaseOwner } from "../src/lock.js";
+import type { LeasePort } from "../src/mutate-lease.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
 import { conclusionOf, ticketFactsOf } from "../src/mutation-ticket.js";
+import type { MutationOutcome } from "../src/run.js";
 import { logOnlyTicketPorts, type TicketPorts } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
@@ -56,7 +56,7 @@ function kvOf(input: {
   readonly read?: KvPort["read"];
   readonly set?: KvPort["set"];
 } = {}): KvPort {
-  return {
+  return new KvPort({
     baseUrl: "http://kv.test",
     setUrl: "http://kv.test/set",
     deleteUrl: "http://kv.test/del",
@@ -64,7 +64,7 @@ function kvOf(input: {
     read: input.read ?? (async () => ({ ok: true as const, value: null })),
     set: input.set ?? (async () => ({ ok: true as const, value: true })),
     del: async () => ({ ok: true, value: true }),
-  };
+  });
 }
 
 function hostOf(root: string, overrides: Partial<Host> = {}): Host {
@@ -78,13 +78,13 @@ function hostOf(root: string, overrides: Partial<Host> = {}): Host {
       isMainWorktree: () => true,
       changedFiles: () => [],
     },
-    ledger: {
+    ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
       addTask: async () => ({ ok: true, value: "t-1" }),
       statusOf: async () => ({ ok: true, value: null }),
       appendRound: async () => ({ ok: true, value: undefined }),
-    },
+    }),
     log: { emit: () => undefined },
   };
 
@@ -575,6 +575,7 @@ describe("watch", () => {
       expect(text).not.toContain("补断言");
       expect(text).not.toContain("只补测试与豁免");
     }
+
     rmSync(root, { recursive: true, force: true });
   });
 

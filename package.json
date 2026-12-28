@@ -1,6 +1,6 @@
 {
   "name": "needle",
-  "version": "0.3.137",
+  "version": "0.3.138",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -17,8 +17,9 @@
     "build": "rm -rf packages/*/dist packages/*/*/dist && bun run build:got && bun run build:logo && bun run build:ai && bun run build:ui && bun run build:shell && bun run build:honox && bun run build:mutate",
     "shell:demo": "bun run build:logo && bun examples/shell-demo.ts",
     "test": "bun test --smol",
-    "gates": "bun install && bun run example:install && bun run build && bunx tsc --noEmit && bun test --smol && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
-    "gates:fast": "bun install && bun run example:install && bun test",
+    "gates": "bun install && bun run example:install && bun run build && bun run lint && bunx tsc --noEmit && bun test --smol && bun run coverage && bun run example:typecheck && node test/smoke/node.mjs",
+    "gates:fast": "bun install && bun run example:install && bun run lint && bun test",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "size": "bun build scripts/size-log-only.ts --minify --target=browser | gzip -c | wc -c && bun build packages/shell/dist/index.js --minify --target=browser | gzip -c | wc -c",
     "version:sync": "bun scripts/sync-version.ts",
@@ -41,11 +42,17 @@
     "@needle/shell": "workspace:*",
     "@earendil-works/pi-schema": "^1.12.0",
     "@stryker-mutator/core": "^10.1.1",
+    "@eslint/js": "^10.0.1",
     "@types/bun": "^1.4.3",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "eslint": "^10.14.0",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "eslint-plugin-sonarjs": "^4.2.2",
     "fake-indexeddb": "^6.2.6",
     "happy-dom": "^21.0.4",
     "miniflare": "^4.20260730.0",
-    "typescript": "7.0.2",
-    "typescript-6": "npm:typescript@6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-6": "npm:typescript@6.0.3",
+    "typescript-eslint": "^8.77.0"
   }
 }

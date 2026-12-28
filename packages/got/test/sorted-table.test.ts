@@ -128,11 +128,13 @@ describe("SortedTable", () => {
 describe("混合类型 key", () => {
   test("数字 1 与字符串 \"1\" 不会互相覆盖", () => {
     const table = new SortedTable<number | string, string>();
-    table.set(1, "number");
-    table.set("1", "string");
+    const numericKey = 1;
+    const stringKey = String(1);
+    table.set(numericKey, "number");
+    table.set(stringKey, "string");
 
     expect(table.size).toBe(2);
-    expect(table.get(1)).toBe("number");
-    expect(table.get("1")).toBe("string");
+    expect(table.get(numericKey)).toBe("number");
+    expect(table.get(stringKey)).toBe("string");
   });
 });

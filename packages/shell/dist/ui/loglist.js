@@ -4,6 +4,51 @@ export const ROW_HEIGHT = 18;
 const DEFAULT_CAPACITY = 100_000;
 /** 可见窗口上下各多渲染几行，快速滚动时不留白。 */
 const OVERSCAN = 20;
+export class LogList {
+    _el;
+    _append;
+    _clear;
+    _isFollowing;
+    _follow;
+    _dropped;
+    _flush;
+    _dispose;
+    constructor(options) {
+        this._el = options.el;
+        this._append = options.append;
+        this._clear = options.clear;
+        this._isFollowing = options.isFollowing;
+        this._follow = options.follow;
+        this._dropped = options.dropped;
+        this._flush = options.flush;
+        this._dispose = options.dispose;
+    }
+    get el() {
+        return this._el;
+    }
+    append(rows) {
+        this._append(rows);
+    }
+    clear() {
+        this._clear();
+    }
+    isFollowing() {
+        return this._isFollowing();
+    }
+    follow() {
+        this._follow();
+    }
+    dropped() {
+        return this._dropped();
+    }
+    /** 立刻重绘（切 tab、容器刚可见时用；平时由 rAF 驱动）。 */
+    flush() {
+        this._flush();
+    }
+    dispose() {
+        this._dispose();
+    }
+}
 /**
  * 变高虚拟列表。
  *
@@ -205,7 +250,7 @@ export function createLogList(doc, render, options = {}) {
         }
         schedule();
     }
-    return {
+    return new LogList({
         el,
         append,
         isFollowing: () => following,
@@ -251,5 +296,5 @@ export function createLogList(doc, render, options = {}) {
             el.removeEventListener("scroll", onScroll);
             el.remove();
         },
-    };
+    });
 }

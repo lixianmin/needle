@@ -1,8 +1,9 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createServerShell } from "../../src/index.js";
-import { newLogger } from "@needle/logo";
 import { serve } from "../../src/node.js";
+import { Topic } from "../../src/types.js";
 import { TEST_VERSION } from "../fixtures.js";
 
 /**
@@ -114,7 +115,7 @@ describe("SSE 断开", () => {
       logger,
       auth: { users: { admin: "secret" }, secret: "e2e-secret" },
       topics: [
-        {
+        new Topic({
           name: "tick",
           note: "",
           intervalMs: 20,
@@ -122,7 +123,7 @@ describe("SSE 断开", () => {
             reads += 1;
             return {};
           },
-        },
+        }),
       ],
     });
     const server = await serve(shell.handler, { port: 0 });

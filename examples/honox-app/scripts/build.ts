@@ -32,7 +32,9 @@ function readVersion(): string {
 
     stdout = result.stdout.toString();
   } catch (error) {
-    throw new Error(`拿不到 git 版本（${GIT_DESCRIBE.join(" ")}）：${String(error)}。${hint}`);
+    throw new Error(`拿不到 git 版本（${GIT_DESCRIBE.join(" ")}）：${String(error)}。${hint}`, {
+      cause: error,
+    });
   }
 
   const value = stdout.trim();

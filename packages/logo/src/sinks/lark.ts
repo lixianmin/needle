@@ -1,5 +1,5 @@
-import { LEVELS, type Level, type LogRecord, type Sink } from "../types.js";
 import { formatTime } from "../line.js";
+import { type Level, LEVELS, type LogRecord, type Sink } from "../types.js";
 
 const DEFAULT_BATCH_MS = 1000;
 const DEFAULT_MAX_PER_MINUTE = 20;
@@ -264,6 +264,7 @@ export function createLarkSink(options: LarkSinkOptions): LarkSink {
       // 启动通知发不出去不该拦住进程启动。
     }
   };
+
   // dispose() 只调用带 close 的 sink。没有它，队列里最后一条 error 会随进程消失。
   sink.close = () => {
     if (closed) {

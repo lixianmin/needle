@@ -1,7 +1,7 @@
-import type { Metrics } from "./metrics.js";
-import type { Auth } from "./auth.js";
 import type { LogFiles } from "@needle/logo";
-import type { Command } from "./types.js";
+import type { Auth } from "./auth.js";
+import type { Metrics } from "./metrics.js";
+import { Command } from "./types.js";
 export interface BuiltinDeps {
     metrics: Metrics;
     auth: Auth;

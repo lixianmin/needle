@@ -18,7 +18,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cli, mutateCacheDir, ticketPorts, type Host, type TicketPorts } from "@needle/mutate";
+import { cli, type Host, mutateCacheDir, type TicketPorts, ticketPorts } from "@needle/mutate";
 
 import { makeHost } from "./mutate-host.js";
 
@@ -32,10 +32,32 @@ const SELF = fileURLToPath(import.meta.url);
 const KICK_LOG = "kick.log";
 
 /** 副本的窄面：只取 `pid` / `once("error")` / `unref` 三件，用例可注假实现。 */
-export interface KickChild {
-  readonly pid?: number;
-  once(event: "error", listener: (error: Error) => void): unknown;
-  unref(): void;
+export class KickChild {
+  private readonly _pid: number | undefined;
+  private readonly _once: (event: "error", listener: (error: Error) => void) => unknown;
+  private readonly _unref: () => void;
+
+  public constructor(options: {
+    readonly pid?: number;
+    readonly once: (event: "error", listener: (error: Error) => void) => unknown;
+    readonly unref: () => void;
+  }) {
+    this._pid = options.pid;
+    this._once = options.once;
+    this._unref = options.unref;
+  }
+
+  public get pid(): number | undefined {
+    return this._pid;
+  }
+
+  public once(event: "error", listener: (error: Error) => void): unknown {
+    return this._once(event, listener);
+  }
+
+  public unref(): void {
+    this._unref();
+  }
 }
 
 /** 起副本的窄面：只取 `detached` / `stdio` / `env` 三件，用例可注假实现。 */
@@ -186,13 +208,26 @@ export async function startShell(input: ShellInput): Promise<number> {
   return 0;
 }
 
-// eslint-disable-next-line no-restricted-syntax -- CLI 入口判据，与 packages/mutate/src/guard.ts 同一条：本文件只跑在 bun 下
+function defaultSpawner(): KickSpawner {
+  return (command, args, options) => {
+    const child = spawn(command, args, options);
+
+    return new KickChild({
+      pid: child.pid,
+      once: (event, listener) => child.once(event, listener),
+      unref: () => {
+        child.unref();
+      },
+    });
+  };
+}
+
 if (import.meta.main) {
   // 单测不跑这一行：真跑就真起一个脱离当前会话的副本（或直跑一轮看护），单测用注入的 spawner / run 钉同一段。
   process.exit(
     await startShell({
       env: process.env,
-      spawner: spawn,
+      spawner: defaultSpawner(),
       execPath: process.execPath,
       selfPath: SELF,
       report: reportStartFailure,

@@ -21,9 +21,19 @@ export interface Connection {
     sendText?(text: string): void;
     close(): void;
 }
-export interface Broadcast {
+export declare class Broadcast {
+    private readonly _sink;
+    private readonly _attach;
+    private readonly _count;
+    private readonly _closeAll;
+    constructor(options: {
+        readonly sink: Sink;
+        readonly attach: (connection: Connection) => () => void;
+        readonly count: () => number;
+        readonly closeAll: () => void;
+    });
     /** 作为 sink 挂在 logger 上：把日志切成小帧推给每条连接。 */
-    sink: Sink;
+    get sink(): Sink;
     attach(connection: Connection): () => void;
     count(): number;
     closeAll(): void;

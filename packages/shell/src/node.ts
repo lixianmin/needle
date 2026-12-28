@@ -17,9 +17,22 @@ export interface ShellLike {
   handler(req: Request): Promise<Response>;
 }
 
-export interface RunningServer {
-  port: number;
-  close(): Promise<void>;
+export class RunningServer {
+  private readonly _port: number;
+  private readonly _close: () => Promise<void>;
+
+  public constructor(options: { readonly port: number; readonly close: () => Promise<void> }) {
+    this._port = options.port;
+    this._close = options.close;
+  }
+
+  public get port(): number {
+    return this._port;
+  }
+
+  public close(): Promise<void> {
+    return this._close();
+  }
 }
 
 function toHeaders(req: IncomingMessage): Headers {
@@ -56,6 +69,7 @@ async function writeResponse(response: Response, res: ServerResponse): Promise<v
   const onClose = (): void => {
     void reader.cancel().catch(() => {});
   };
+
   res.once("close", onClose);
 
   try {
@@ -79,6 +93,7 @@ async function writeResponse(response: Response, res: ServerResponse): Promise<v
             res.off("error", finish);
             resolve();
           };
+
           // 断开的连接不会再有 drain，只等它就会把这条请求永久挂住。
           res.once("drain", finish);
           res.once("close", finish);
@@ -167,7 +182,7 @@ export async function serve(
   const address = server.address();
   const port = typeof address === "object" && address !== null ? address.port : options.port;
 
-  return {
+  return new RunningServer({
     port,
     close: () =>
       new Promise<void>((resolve, reject) => {
@@ -181,7 +196,7 @@ export async function serve(
         }, 250);
         (timer as unknown as { unref?: () => void }).unref?.();
       }),
-  };
+  });
 }
 
 function normalizeBasePath(value: string | undefined): string {
@@ -189,7 +204,12 @@ function normalizeBasePath(value: string | undefined): string {
     return "";
   }
 
-  const trimmed = value.replace(/\/+$/, "");
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  const trimmed = value.slice(0, end);
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
@@ -212,7 +232,7 @@ function matchesBasePath(pathname: string, base: string): boolean {
  * 它们的 body 解析、鉴权中间件影响）。这正是 Shell 要的：它自己的 /exec 和 /events
  * 有独立的鉴权。
  */
-export function attach(server: Server, target:ShellLike, options: AttachOptions = {}): void {
+export function attach(server: Server, target: ShellLike, options: AttachOptions = {}): void {
   const base = normalizeBasePath(options.basePath);
   const previous = server.listeners("request") as Array<
     (this: Server, req: IncomingMessage, res: ServerResponse) => void

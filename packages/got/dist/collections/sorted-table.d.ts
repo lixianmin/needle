@@ -13,9 +13,9 @@ export type Comparer<K> = (left: K, right: K) => number;
 /** 默认比较：数字按大小、字符串按字典序，其余转成字符串再比。 */
 export declare function defaultComparer<K>(left: K, right: K): number;
 export declare class SortedTable<K, V> implements Iterable<[K, V]> {
-    private keys;
-    private values;
-    private readonly comparer;
+    private _keys;
+    private _values;
+    private readonly _comparer;
     constructor(comparer?: Comparer<K>);
     /** 条目数。 */
     get size(): number;
@@ -25,7 +25,7 @@ export declare class SortedTable<K, V> implements Iterable<[K, V]> {
      * 找到返回下标；没找到返回 `~插入点`（等于 `-插入点 - 1`）——这是 C# 原版
      * 的做法，调用方据此知道该插到哪儿，不用再搜一遍。
      */
-    private search;
+    private _search;
     /** 按下标取 key，越界返回 undefined。 */
     keyAt(index: number): K | undefined;
     /** 按下标取值，越界返回 undefined。 */

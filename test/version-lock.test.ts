@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+
+import { describe, expect, test } from "bun:test";
+
 import { workspacePackageDirs } from "../scripts/workspaces.js";
 
 const ROOT = join(import.meta.dir, "..");

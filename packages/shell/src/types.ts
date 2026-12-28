@@ -52,20 +52,82 @@ export interface CommandContext {
   log: Logger;
 }
 
-export interface Command {
-  name: string;
-  note: string;
-  /** 由库提供（help 里单独分组）；宿主注册的命令不带这个标记。 */
-  builtin?: boolean;
-  /** 帮助里显示的参数说明，如 "[n]"。 */
-  args?: string;
-  run(ctx: CommandContext): Promise<CommandOutput> | CommandOutput;
+export class Command {
+  private readonly _name: string;
+  private readonly _note: string;
+  private readonly _builtin: boolean | undefined;
+  private readonly _args: string | undefined;
+  private readonly _run: (ctx: CommandContext) => Promise<CommandOutput> | CommandOutput;
+
+  public constructor(options: {
+    readonly name: string;
+    readonly note: string;
+    /** 由库提供（help 里单独分组）；宿主注册的命令不带这个标记。 */
+    readonly builtin?: boolean;
+    /** 帮助里显示的参数说明，如 "[n]"。 */
+    readonly args?: string;
+    readonly run: (ctx: CommandContext) => Promise<CommandOutput> | CommandOutput;
+  }) {
+    this._name = options.name;
+    this._note = options.note;
+    this._builtin = options.builtin;
+    this._args = options.args;
+    this._run = options.run;
+  }
+
+  public get name(): string {
+    return this._name;
+  }
+
+  public get note(): string {
+    return this._note;
+  }
+
+  public get builtin(): boolean | undefined {
+    return this._builtin;
+  }
+
+  public get args(): string | undefined {
+    return this._args;
+  }
+
+  public run(ctx: CommandContext): Promise<CommandOutput> | CommandOutput {
+    return this._run(ctx);
+  }
 }
 
 /** 服务端周期性推送的数据源。 */
-export interface Topic {
-  name: string;
-  note: string;
-  intervalMs: number;
-  read(): Record<string, unknown> | Promise<Record<string, unknown>>;
+export class Topic {
+  private readonly _name: string;
+  private readonly _note: string;
+  private readonly _intervalMs: number;
+  private readonly _read: () => Record<string, unknown> | Promise<Record<string, unknown>>;
+
+  public constructor(options: {
+    readonly name: string;
+    readonly note: string;
+    readonly intervalMs: number;
+    readonly read: () => Record<string, unknown> | Promise<Record<string, unknown>>;
+  }) {
+    this._name = options.name;
+    this._note = options.note;
+    this._intervalMs = options.intervalMs;
+    this._read = options.read;
+  }
+
+  public get name(): string {
+    return this._name;
+  }
+
+  public get note(): string {
+    return this._note;
+  }
+
+  public get intervalMs(): number {
+    return this._intervalMs;
+  }
+
+  public read(): Record<string, unknown> | Promise<Record<string, unknown>> {
+    return this._read();
+  }
 }

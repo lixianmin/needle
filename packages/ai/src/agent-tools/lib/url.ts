@@ -1,4 +1,4 @@
-import { type Failure, fail } from "./result.js";
+import { fail, type Failure } from "./result.js";
 
 type UrlCheck = { readonly ok: true; readonly url: string } | Failure;
 

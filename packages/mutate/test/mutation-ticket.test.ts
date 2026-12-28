@@ -2,9 +2,10 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { MAX_TITLE_CHARS } from "../src/ledger-limits.js";
 import { changeIdOf, markedIdOf } from "../src/change-id.js";
+import { MAX_TITLE_CHARS } from "../src/ledger-limits.js";
 import type { RoundFacts } from "../src/mutation-summary.js";
+import type { TicketFacts } from "../src/mutation-ticket.js";
 import {
   abnormalTicketFacts,
   conclusionOf,
@@ -15,8 +16,8 @@ import {
   roundLineOf,
   specTextOf,
   survivorLabelOf,
-  TICKET_TASK_REF,
   tasksTextOf,
+  TICKET_TASK_REF,
   ticketBodyOf,
   ticketFactsOf,
   ticketPriorityOf,
@@ -24,7 +25,6 @@ import {
   ticketTagsOf,
   ticketTitleOf,
 } from "../src/mutation-ticket.js";
-import type { TicketFacts } from "../src/mutation-ticket.js";
 
 /** 东八区 2026-11-24 11:30。 */
 const NOW = Date.UTC(2026, 10, 24, 3, 30, 0);

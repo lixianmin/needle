@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
-import { ROW_HEIGHT, createLogList } from "../src/ui/loglist.js";
+import { createLogList, ROW_HEIGHT } from "../src/ui/loglist.js";
 
 function setup(
   capacity = 20_000,

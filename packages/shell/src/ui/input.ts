@@ -1,20 +1,66 @@
 import type { ShellAdapter } from "./adapter.js";
-import { complete, runLocal } from "./commands.js";
+import { complete, LocalCommandContext, runLocal } from "./commands.js";
 import { writeHistory } from "./history.js";
-import { renderOutput } from "./output.js";
 import type { OutputSink } from "./output.js";
+import { renderOutput } from "./output.js";
 import type { ShellUiState } from "./state.js";
 import type { TableRenderer } from "./table.js";
 
 /** 输入区（表单 + 键盘）需要的东西。 */
-export interface InputContext {
-  input: HTMLInputElement;
-  form: HTMLFormElement;
-  adapter:ShellAdapter;
-  sink: OutputSink;
-  table: TableRenderer;
-  state:ShellUiState;
-  applySubscriptions(): void;
+export class InputContext {
+  private readonly _input: HTMLInputElement;
+  private readonly _form: HTMLFormElement;
+  private readonly _adapter: ShellAdapter;
+  private readonly _sink: OutputSink;
+  private readonly _table: TableRenderer;
+  private readonly _state: ShellUiState;
+  private readonly _applySubscriptions: () => void;
+
+  public constructor(options: {
+    readonly input: HTMLInputElement;
+    readonly form: HTMLFormElement;
+    readonly adapter: ShellAdapter;
+    readonly sink: OutputSink;
+    readonly table: TableRenderer;
+    readonly state: ShellUiState;
+    readonly applySubscriptions: () => void;
+  }) {
+    this._input = options.input;
+    this._form = options.form;
+    this._adapter = options.adapter;
+    this._sink = options.sink;
+    this._table = options.table;
+    this._state = options.state;
+    this._applySubscriptions = options.applySubscriptions;
+  }
+
+  public get input(): HTMLInputElement {
+    return this._input;
+  }
+
+  public get form(): HTMLFormElement {
+    return this._form;
+  }
+
+  public get adapter(): ShellAdapter {
+    return this._adapter;
+  }
+
+  public get sink(): OutputSink {
+    return this._sink;
+  }
+
+  public get table(): TableRenderer {
+    return this._table;
+  }
+
+  public get state(): ShellUiState {
+    return this._state;
+  }
+
+  public applySubscriptions(): void {
+    this._applySubscriptions();
+  }
 }
 
 export function enterPasswordMode(ctx: InputContext, user: string): void {
@@ -72,14 +118,18 @@ function submitCommand(ctx: InputContext): void {
   ctx.sink.pushText(`$ ${line}`, "echo");
   remember(ctx, line);
 
-  const handled = runLocal(name, args, {
-    state: ctx.state,
-    pushText: ctx.sink.pushText,
-    applySubscriptions: ctx.applySubscriptions,
-    enterPasswordMode: (user) => {
-      enterPasswordMode(ctx, user);
-    },
-  });
+  const handled = runLocal(
+    name,
+    args,
+    new LocalCommandContext({
+      state: ctx.state,
+      pushText: (text, className) => ctx.sink.pushText(text, className),
+      applySubscriptions: () => ctx.applySubscriptions(),
+      enterPasswordMode: (user) => {
+        enterPasswordMode(ctx, user);
+      },
+    }),
+  );
   if (handled) {
     return;
   }
@@ -188,7 +238,8 @@ export function wireEnterFocus(doc: Document, input: HTMLInputElement): () => vo
     }
 
     // Enter 是按钮/链接的默认激活方式，抢走它键盘就没法操作 Shell 自己的控件。
-    if (doc.activeElement?.closest?.("button, a, [role='button']") != null) {
+    const activeControl = doc.activeElement?.closest?.("button, a, [role='button']");
+    if (activeControl !== null && activeControl !== undefined) {
       return;
     }
 

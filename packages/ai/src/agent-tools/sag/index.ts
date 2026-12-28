@@ -4,12 +4,6 @@
  * 本目录不依赖 pi-durable / pi-schema，工具壳与内核分开。
  */
 export {
-  LLM_LOG_KEEP_DAYS,
-  LLM_LOG_ROOT,
-  LlmLogStore,
-  type StoredFile,
-} from "./llm-log.js";
-export {
   chunkOf,
   type ChunkOfInput,
   DEFAULT_CHUNK_CHARS,
@@ -34,14 +28,20 @@ export {
   TRUE_CRITERION,
 } from "./judge.js";
 export {
+  LLM_LOG_KEEP_DAYS,
+  LLM_LOG_ROOT,
+  LlmLogStore,
+  type StoredFile,
+} from "./llm-log.js";
+export {
   DEFAULT_TOP_K,
   type ParentTextResolver,
+  retrieve,
   type RetrieveOptions,
   type RetrieveResult,
+  retrieveShallow2,
   type RetrieveShallow2Options,
   type SagScorer,
-  retrieve,
-  retrieveShallow2,
 } from "./retrieve.js";
 export {
   parseRewriteQuery,
@@ -87,8 +87,8 @@ export { Tokenizer } from "./tokenizer.js";
 export {
   EVIDENCE_THRESHOLDS,
   evidenceThresholdOf,
-  excerptOf,
   EXCERPT_CHARS,
+  excerptOf,
   pageOf,
   type RetrievalCandidateTrace,
   type RetrievalRoundFailure,

@@ -5,9 +5,9 @@ import { metadata } from "./index.js";
  * 按 `|` 拆；sheet 名默认取类名。
  */
 export class BotTemplate {
-  id = 0;
-  name = "";
-  prompt = "";
+  public id = 0;
+  public name = "";
+  public prompt = "";
 }
 
 const templates = metadata.template(BotTemplate);

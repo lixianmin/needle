@@ -5,10 +5,10 @@
  * 直接驱动的默认入口：`createSagSearch` / `searchSag` / `createSagSearchTool`。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { arr, lit, obj, opt, str, union, type Static } from "@earendil-works/pi-schema";
+import { arr, lit, obj, opt, type Static, str, union } from "@earendil-works/pi-schema";
 
-import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import type { JevProviderKind } from "../providers/index.js";
+import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import { SearchUnavailableError } from "./sag/errors.js";
 import {
   EvidenceJudge,
@@ -16,13 +16,13 @@ import {
   type Judge,
   type LlmLogStore,
   type ParentTextResolver,
+  retrieve,
   type RetrieveResult,
   type SagScorer,
-  retrieve,
 } from "./sag/index.js";
 import { pageOf } from "./sag/trace.js";
 
-export { SAG_SEARCH_TOOL_NAME, SearchUnavailableError, pageOf };
+export { pageOf, SAG_SEARCH_TOOL_NAME, SearchUnavailableError };
 
 /** 8 条：一次调用覆盖 5–8 个方向已经够；再多候选预算会被摊薄，评判也拖长。 */
 export const MAX_QUERIES = 8;

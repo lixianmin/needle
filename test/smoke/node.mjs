@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-
 import { readFileSync } from "node:fs";
 
 import { newLogger } from "../../packages/logo/dist/index.js";

@@ -1,7 +1,8 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { newLogger } from "@needle/logo";
 import { sign } from "hono/jwt";
+
 import { createAuthGuard, matchesPublic } from "../src/auth.js";
 import type { HonoxEnv, PublicEntry } from "../src/types.js";
 

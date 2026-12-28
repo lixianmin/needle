@@ -10,14 +10,14 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { healInplace, healNotices } from "./inplace-heal.js";
 import { acquireMutationLease, heartbeatUrlsOf, leaseBusyLine, leaseLogPath, leaseOwnerNow, leaseRemedyLine, mutateCacheDir, mutationLeaseUrl, releaseMutationLease, startLeaseHeartbeat, } from "./lock.js";
+import { reportStamp } from "./mutate-args.js";
+import { selectScopedFiles } from "./mutation-diff.js";
 import { baseDegradeReason, passedWithoutRun, scopeDegradeReason, ticketAfterFailure, verdictCodeOf, } from "./mutation-kick.js";
+import { unattributedFailureText } from "./mutation-log-digest.js";
 import { renderRoundSummary, } from "./mutation-summary.js";
 import { lagTicketFactsOf, ticketFactsOf } from "./mutation-ticket.js";
-import { reportStamp } from "./mutate-args.js";
 import { mergedScope, readStrykerConfigs, runMutationOutcome } from "./run.js";
-import { selectScopedFiles } from "./mutation-diff.js";
 import { logOnlyTicketPorts, openTicket } from "./tickets.js";
-import { unattributedFailureText } from "./mutation-log-digest.js";
 /** 看护者自己的流水：`stdio: "ignore"` 之下 stdout 没人收，状态必须落到这里。 */
 const LOG_FILE = "kick.log";
 /** KV 里存基线的键名前缀。完整键带工程 id：一个 foreman 服务上多个仓共用同一份 KV。 */

@@ -47,20 +47,42 @@ export interface CommandContext {
     user: string | null;
     log: Logger;
 }
-export interface Command {
-    name: string;
-    note: string;
-    /** 由库提供（help 里单独分组）；宿主注册的命令不带这个标记。 */
-    builtin?: boolean;
-    /** 帮助里显示的参数说明，如 "[n]"。 */
-    args?: string;
+export declare class Command {
+    private readonly _name;
+    private readonly _note;
+    private readonly _builtin;
+    private readonly _args;
+    private readonly _run;
+    constructor(options: {
+        readonly name: string;
+        readonly note: string;
+        /** 由库提供（help 里单独分组）；宿主注册的命令不带这个标记。 */
+        readonly builtin?: boolean;
+        /** 帮助里显示的参数说明，如 "[n]"。 */
+        readonly args?: string;
+        readonly run: (ctx: CommandContext) => Promise<CommandOutput> | CommandOutput;
+    });
+    get name(): string;
+    get note(): string;
+    get builtin(): boolean | undefined;
+    get args(): string | undefined;
     run(ctx: CommandContext): Promise<CommandOutput> | CommandOutput;
 }
 /** 服务端周期性推送的数据源。 */
-export interface Topic {
-    name: string;
-    note: string;
-    intervalMs: number;
+export declare class Topic {
+    private readonly _name;
+    private readonly _note;
+    private readonly _intervalMs;
+    private readonly _read;
+    constructor(options: {
+        readonly name: string;
+        readonly note: string;
+        readonly intervalMs: number;
+        readonly read: () => Record<string, unknown> | Promise<Record<string, unknown>>;
+    });
+    get name(): string;
+    get note(): string;
+    get intervalMs(): number;
     read(): Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 //# sourceMappingURL=types.d.ts.map

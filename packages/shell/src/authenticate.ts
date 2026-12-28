@@ -1,11 +1,11 @@
+import type { ShellSource } from "./source.js";
 import { readTextLimited } from "./web/body.js";
 import { ResponseX } from "./web/responsex.js";
-import type { ShellSource } from "./source.js";
 
 const DEFAULT_MAX_BODY_BYTES = 512;
 
 export interface AuthRouteOptions {
-  source:ShellSource;
+  source: ShellSource;
   maxBodyBytes?: number;
 }
 

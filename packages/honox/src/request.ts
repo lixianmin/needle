@@ -5,12 +5,12 @@
  * `new RequestError(status, code, message)` 给需要 409 / 422 这类状态的调用方。
  */
 export class RequestError extends Error {
-  readonly status: number;
-  readonly code: string;
+  public readonly status: number;
+  public readonly code: string;
 
-  constructor(message: string);
-  constructor(status: number, code: string, message: string);
-  constructor(first: string | number, code?: string, message?: string) {
+  public constructor(message: string);
+  public constructor(status: number, code: string, message: string);
+  public constructor(first: string | number, code?: string, message?: string) {
     if (typeof first === "string") {
       super(first);
       this.status = 400;

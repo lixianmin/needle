@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+
+import { describe, expect, test } from "bun:test";
 
 import * as root from "../src/index.js";
 

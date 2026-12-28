@@ -2,7 +2,7 @@
  * `web_search` 工具：key 检查、参数夹取、日志与 DeepSeek 搜索实现都在本文件。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import { webx } from "@needle/got";
 import { logo } from "@needle/logo";
 
@@ -17,7 +17,7 @@ import {
   MISSING_KEY_REASON,
 } from "./lib/limits.js";
 import type { FetchImpl } from "./lib/page.js";
-import { type Failure, fail } from "./lib/result.js";
+import { fail, type Failure } from "./lib/result.js";
 import { truncate } from "./lib/text.js";
 import { redactUrl } from "./lib/url.js";
 import { WEB_SEARCH_TOOL_NAME } from "./names.js";

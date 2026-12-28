@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createRegistry } from "@earendil-works/pi-durable";
+import { describe, expect, test } from "bun:test";
 
 import { envDeps, registerWebTools } from "../src/index.js";
 import { depsOf } from "./test-doubles.js";

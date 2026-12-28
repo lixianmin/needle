@@ -1,20 +1,21 @@
-import { beforeEach, describe, expect, test } from "bun:test";
 import { arr, num, obj, opt } from "@earendil-works/pi-schema";
-import { newLogger, type LogRecord } from "@needle/logo";
-import { Hono, type Handler } from "hono";
-import { clearModels, registerModel } from "../src/model.js";
+import { type LogRecord, newLogger } from "@needle/logo";
 import { ResponseX } from "@needle/shell";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { type Handler, Hono } from "hono";
+
+import { clearModels, registerModel } from "../src/model.js";
 import { isRequestError } from "../src/request.js";
 import { createApi } from "../src/route.js";
 import { traceOf } from "../src/trace.js";
 import type { HonoxEnv } from "../src/types.js";
 
 class BotsQuery {
-  id?: number;
+  public id?: number;
 }
 
 class BotsBody {
-  ids: number[] = [];
+  public ids: number[] = [];
 }
 
 /** 最小宿主：只装一条 onError 把 RequestError 映射成 400，其余 500 带 message。 */
@@ -157,7 +158,7 @@ describe("createApi", () => {
 
   test("模型未注册：500 且带修复提示", async () => {
     class Orphan {
-      a: number = 0;
+      public a: number = 0;
     }
     const app = host();
     const api = createApi("x.ts");
@@ -195,6 +196,7 @@ describe("createApi", () => {
       trace.push("mw");
       await next();
     };
+
     api.get("/many", mw, mw, (ctx) => ctx.json({ ok: true }));
     app.route("/", api);
 
@@ -237,6 +239,7 @@ describe("createApi", () => {
     const mw: Handler<HonoxEnv> = async (_ctx, next) => {
       await next();
     };
+
     api.use("/u", mw).get("/u", (ctx) => {
       traceOf(ctx).info({ hit: 1 });
       return ctx.json({ ok: true });

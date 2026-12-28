@@ -9,6 +9,7 @@ function collector() {
   const sink = (batch: readonly LogRecord[]) => {
     calls.push(batch);
   };
+
   return { calls, sink };
 }
 
@@ -485,6 +486,7 @@ async function withConsoleError<T>(
     seen.push(args[0]);
     messages.push(args[1]);
   };
+
   try {
     return await run(seen, messages);
   } finally {
@@ -853,6 +855,7 @@ describe("缓冲与定时器的边界（用假的 setTimeout 观测有没有装�
     await withConsoleError((seen) => {
       const closed: string[] = [];
       const plain = () => {};
+
       const closable = Object.assign(() => {}, {
         close() {
           closed.push("closed");

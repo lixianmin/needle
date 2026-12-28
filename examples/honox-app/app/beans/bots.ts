@@ -9,10 +9,10 @@ import "./bots.generated.js";
  * 字段必须有类型标注；class 里不要写方法（它不是 DTO 的实例，只是模型形状）。
  */
 export class BotsBody {
-  id?: number;
+  public id?: number;
 }
 
 /** `POST /bots/get_bot_name` 的 body：只查一个 id。 */
 export class BotNameBody {
-  id: number = 0;
+  public id: number = 0;
 }

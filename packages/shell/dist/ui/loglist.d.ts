@@ -10,8 +10,26 @@ export interface LogListOptions<T> {
      */
     estimate?: (row: T) => number;
 }
-export interface LogList<T> {
-    el: HTMLElement;
+export declare class LogList<T> {
+    private readonly _el;
+    private readonly _append;
+    private readonly _clear;
+    private readonly _isFollowing;
+    private readonly _follow;
+    private readonly _dropped;
+    private readonly _flush;
+    private readonly _dispose;
+    constructor(options: {
+        readonly el: HTMLElement;
+        readonly append: (rows: readonly T[]) => void;
+        readonly clear: () => void;
+        readonly isFollowing: () => boolean;
+        readonly follow: () => void;
+        readonly dropped: () => number;
+        readonly flush: () => void;
+        readonly dispose: () => void;
+    });
+    get el(): HTMLElement;
     append(rows: readonly T[]): void;
     clear(): void;
     isFollowing(): boolean;

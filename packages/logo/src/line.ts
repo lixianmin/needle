@@ -70,6 +70,7 @@ export const LEVEL_HINTS: Record<string, string> = {
  * 控制台面板按行渲染时用它（时间单独一个 span），落盘用 `formatLine`。
  */
 export function formatPayload(record: LogRecord): string {
+  // eslint-disable-next-line sonarjs/no-unused-vars -- time 仅用于从 rest 中剔除
   const { time: _time, level, site, module, fn: fnName, ...rest } = record;
   const hint = LEVEL_HINTS[level] ?? "[?]";
   const label = site ?? module;

@@ -1,10 +1,43 @@
 import { logo } from "@needle/logo";
-import { ResponseX, createServerShell } from "@needle/shell";
+import { createServerShell, ResponseX } from "@needle/shell";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { ACCESS_MSG } from "./access.js";
 import { installMiddleware } from "./middleware.js";
 import { isRequestError } from "./request.js";
-import { ACCESS_MSG } from "./access.js";
+/**
+ * `createHonox` 的返回值：Hono 实例 + 白名单声明入口。
+ *
+ * 继承 Hono，`app.route()` / `app.get()` 的 Hono 类型照旧可用。
+ */
+export class HonoxApp extends Hono {
+    _shell;
+    _publicEntries;
+    constructor(shell, publicEntries) {
+        super();
+        this._shell = shell;
+        this._publicEntries = publicEntries;
+    }
+    /**
+     * 声明这些路径不收 JWT 门禁（见 spec 8.3）。多次调用累加，返回实例本身可链式。
+     *
+     * 在挂载接口的地方调（示例是 `app/api/index.ts`），别塞回 `createHonox`：
+     * 那是装配文件，把安全策略写进去等于加一个公开接口要动两个文件。
+     */
+    allowAnonymous(entries) {
+        this._publicEntries.push(...entries);
+        return this;
+    }
+    /**
+     * 挂上去的 Shell 句柄；没配 `shell` 时是 `null`。
+     *
+     * 带出来是为了有人能 `dispose()` 它：`createServerShell` 内部可能起定时器 / 订阅，
+     * 不释放就是只增不减的泄漏（测试里反复建 app 尤其明显）。
+     */
+    get shell() {
+        return this._shell;
+    }
+}
 /** HTTPException 的状态码 → 错误 code。表里没有的用 `http_error`，别现编。 */
 const STATUS_CODES = {
     400: "bad_request",
@@ -23,7 +56,11 @@ function codeForStatus(status) {
     return STATUS_CODES[status] ?? "http_error";
 }
 function normalizeBasePath(basePath) {
-    const trimmed = basePath.replace(/\/+$/, "");
+    let end = basePath.length;
+    while (end > 0 && basePath[end - 1] === "/") {
+        end -= 1;
+    }
+    const trimmed = basePath.slice(0, end);
     // Stryker disable next-line ConditionalExpression,StringLiteral: trimmed 为空时两侧同值（只有全是斜杠的输入会到这里），换任何写法都测不出差别
     return trimmed === "" ? "" : trimmed;
 }
@@ -34,7 +71,6 @@ function normalizeBasePath(basePath) {
  */
 export function createHonox(options) {
     const logger = options.logger ?? logo;
-    const app = new Hono();
     const shellBasePath = options.shell === undefined ? null : normalizeBasePath(options.shell.basePath ?? "/shell");
     if (shellBasePath === "") {
         // 挂到根路径等于把整站写进白名单——这种配置错误必须在启动时炸，不能默默放行。
@@ -48,6 +84,7 @@ export function createHonox(options) {
     const publicEntries = 
     // Stryker disable next-line ArrayDeclaration: 没配 shell 时白名单本来就该为空，多塞一条不可达路径看不出差别（除非真去请求那个字符串）
     shellBasePath === null ? [] : [shellBasePath, `${shellBasePath}/*`];
+    const app = new HonoxApp(shell, publicEntries);
     // 中间件链（rid → 兜底日志 → JWT → 门禁）全在 middleware.ts，顺序由库固定。
     installMiddleware(app, {
         logger,
@@ -98,17 +135,11 @@ export function createHonox(options) {
         app.all(shellBasePath, handle);
         app.all(`${shellBasePath}/*`, handle);
     }
-    // 门禁持有的是 publicEntries 这个数组的引用，所以这里 append 的条目对
+    // 门禁持有的是 publicEntries 这个数组的引用，所以 allowAnonymous append 的条目对
     // 下一个请求就生效，不用重装中间件。
-    // 句柄随实例一起带出去：调用方（含测试收尾）要能 `dispose()`，否则 shell 的定时器 / 订阅只增不减。
-    const honox = Object.assign(app, { shell });
-    honox.allowAnonymous = (entries) => {
-        publicEntries.push(...entries);
-        return honox;
-    };
-    return honox;
+    return app;
 }
-export { apiRoute, createApi } from "./route.js";
-export { RequestError, isRequestError } from "./request.js";
-export { traceOf } from "./trace.js";
 export { modelSchema, registerModel } from "./model.js";
+export { isRequestError, RequestError } from "./request.js";
+export { apiRoute, createApi } from "./route.js";
+export { traceOf } from "./trace.js";

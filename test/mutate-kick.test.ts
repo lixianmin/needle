@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { makeHost } from "../scripts/mutate-host.js";
 import {
   CHILD_MARKER,
-  type KickChild,
+  KickChild,
   type KickSpawner,
   runKickChild,
   shouldSpawnChild,
@@ -20,7 +20,7 @@ function fakeChild(options: { readonly pid?: number } = { pid: 1234 }): {
 } {
   const listeners: ((error: Error) => void)[] = [];
   const state = {
-    child: {
+    child: new KickChild({
       pid: options.pid,
       once: (_event: "error", listener: (error: Error) => void) => {
         listeners.push(listener);
@@ -30,7 +30,7 @@ function fakeChild(options: { readonly pid?: number } = { pid: 1234 }): {
       unref: () => {
         state.unrefs += 1;
       },
-    } as KickChild,
+    }),
     listeners,
     unrefs: 0,
   };

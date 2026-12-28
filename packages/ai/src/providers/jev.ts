@@ -2,11 +2,11 @@
  * jev 分类模型的 pi-ai 薄集成：只装配 provider 与模型，不承载 SAG 业务逻辑。
  */
 import {
+  type ClassifierApi,
+  type ClassifierModel,
   createModels,
   createProvider,
   envApiKeyAuth,
-  type ClassifierApi,
-  type ClassifierModel,
   type Models,
   type MutableModels,
   type Provider,

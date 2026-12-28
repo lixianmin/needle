@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 import {
   chunkOf,
   createSagSearch,
@@ -8,8 +10,6 @@ import {
   type JudgeResult,
   searchSag,
 } from "../src/node.js";
-import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
-import type { Candidate } from "../src/agent-tools/sag/types.js";
 import { runnerOf } from "./test-doubles.js";
 
 const PROGRESS: IndexProgress = {

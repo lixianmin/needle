@@ -278,6 +278,7 @@ function failedScopesOf(scopes: readonly ScopeScore[]): string {
 
   return `${String(failed.length)} 份未过（${named}${more}）`;
 }
+
 /** 一句话结论：标题、spec 一级标题、通知的首句都用它，三处不会漂。 */
 export function conclusionOf(facts: TicketFacts): string {
   if (facts.lag !== undefined) {

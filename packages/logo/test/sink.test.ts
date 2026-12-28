@@ -24,7 +24,7 @@ describe("stdoutSink", () => {
     expect(writes).toHaveLength(1);
     // 前缀是东八区时间 + 级别，JSON 里不再重复 time/level
     expect(writes[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} \[I\] \{"msg":"a"\}\n/);
-    expect(writes[0]).toContain(' \[I\] {"msg":"b"}\n');
+    expect(writes[0]).toContain(' [I] {"msg":"b"}\n');
   });
 
   test("没有 stdout 时逐条 console.log", () => {

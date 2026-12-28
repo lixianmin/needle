@@ -1,8 +1,9 @@
+import type { LogRecord } from "@needle/logo";
+import { formatDuration, toHuman } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { formatDuration, toHuman } from "@needle/logo";
+
 import { formatMetric, renderLogLine } from "../src/ui/lines.js";
-import type { LogRecord } from "@needle/logo";
 
 function newDoc(): Document {
   return new Window().document as unknown as Document;

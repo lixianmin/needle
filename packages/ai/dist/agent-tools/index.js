@@ -5,8 +5,8 @@
  */
 export { envDeps } from "./deps.js";
 export { contentKind, shapeFetch } from "./lib/html.js";
-export { clampMaxChars } from "./lib/page.js";
 export { DEEPSEEK_KEY_ENV, DEEPSEEK_SEARCH_URL, DEFAULT_MAX_CHARS, DEFAULT_SEARCH_COUNT, FETCH_TIMEOUT_MS, MAX_MAX_CHARS, MAX_RESPONSE_BYTES, MAX_SEARCH_COUNT, } from "./lib/limits.js";
+export { clampMaxChars } from "./lib/page.js";
 export { truncate } from "./lib/text.js";
 export { redactUrl, sourceMark, urlCheck } from "./lib/url.js";
 export { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "./names.js";

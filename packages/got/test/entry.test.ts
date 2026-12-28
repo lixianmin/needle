@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-
 import * as gotEntry from "@needle/got";
+import { describe, expect, test } from "bun:test";
 
 /**
  * got 包只有 `.` 一个入口：通用工具，不转手导出任何别的包。

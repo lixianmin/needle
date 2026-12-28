@@ -1,7 +1,16 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { formatLine } from "../src/line.js";
 import { createFileSink } from "../src/sinks/file.js";
@@ -65,7 +74,6 @@ describe("createFileSink", () => {
   test("过期归档会被清理", () => {
     const dir = tempDir();
     const day = 24 * 60 * 60 * 1000;
-    const { writeFileSync, utimesSync } = require("node:fs") as typeof import("node:fs");
     const old = join(dir, "info-2020-01-01T00-00-00-000Z.log");
     writeFileSync(old, "{}\n");
     utimesSync(old, new Date(0), new Date(0));
@@ -91,7 +99,6 @@ describe("createFileSink", () => {
 describe("重启与清理", () => {
   test("已有文件时按磁盘大小继续算 maxBytes", () => {
     const dir = tempDir();
-    const { writeFileSync } = require("node:fs") as typeof import("node:fs");
     writeFileSync(join(dir, "error.log"), "x".repeat(50));
 
     const sink = createFileSink({ dir, maxBytes: 60 });
@@ -105,7 +112,6 @@ describe("重启与清理", () => {
   test("没有轮转也会清理过期归档", () => {
     const dir = tempDir();
     const day = 24 * 60 * 60 * 1000;
-    const { writeFileSync, utimesSync } = require("node:fs") as typeof import("node:fs");
     const old = join(dir, "warn-2020-01-01T00-00-00-000Z.log");
     writeFileSync(old, "{}\n");
     utimesSync(old, new Date(0), new Date(0));
@@ -173,7 +179,6 @@ describe("归档与清理的边界", () => {
 
   /** 造一个占位归档，mtime 指到指定时刻。 */
   function seedArchive(dir: string, name: string, mtimeMs: number): string {
-    const { writeFileSync, utimesSync } = require("node:fs") as typeof import("node:fs");
     const path = join(dir, name);
     writeFileSync(path, "{}\n");
     utimesSync(path, new Date(mtimeMs), new Date(mtimeMs));
@@ -275,14 +280,13 @@ describe("归档与清理的边界", () => {
 
   test("文件被外部删掉后再轮转不会抛，且记账回到 0（不会凭空多轮转一次）", () => {
     const dir = tempDir();
-    const { rmSync: remove } = require("node:fs") as typeof import("node:fs");
     const sizeOf = (msg: string): number =>
       Buffer.byteLength(formatLine({ time: 1, level: "error", msg }) + "\n", "utf8");
     const big = "x".repeat(40);
     const sink = createFileSink({ dir, maxBytes: sizeOf(big) * 2 - 1 });
 
     sink([record("error", big)]);
-    remove(join(dir, "error.log"));
+    rmSync(join(dir, "error.log"));
 
     expect(() => sink([record("error", big)])).not.toThrow();
     expect(read(dir, "error.log").length).toBe(1);
@@ -294,7 +298,6 @@ describe("归档与清理的边界", () => {
 
   test("外部追加不算进记账：轮转仍按 sink 自己写过的字节数判断", () => {
     const dir = tempDir();
-    const { appendFileSync } = require("node:fs") as typeof import("node:fs");
     const sink = createFileSink({ dir, maxBytes: 100 });
 
     sink([record("error", "x".repeat(10))]);

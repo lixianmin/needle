@@ -1,11 +1,11 @@
+import type { ShellSource } from "./source.js";
 import { readTextLimited } from "./web/body.js";
 import { ResponseX } from "./web/responsex.js";
-import type { ShellSource } from "./source.js";
 
 const DEFAULT_MAX_BODY_BYTES = 4096;
 
 export interface ExecHttpOptions {
-  source:ShellSource;
+  source: ShellSource;
   maxBodyBytes?: number;
 }
 
@@ -14,7 +14,7 @@ function bearerToken(header: string | null): string | null {
     return null;
   }
 
-  const match = /^bearer\s+(.+)$/i.exec(header.trim());
+  const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
   return match?.[1] ?? null;
 }
 

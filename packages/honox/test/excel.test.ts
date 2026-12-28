@@ -1,8 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { afterAll, describe, expect, test } from "bun:test";
 import { writeXlsx } from "hucre/xlsx";
+
 import { createMetadata } from "../src/excel.js";
 
 type Cell = string | number | null;
@@ -169,9 +171,9 @@ describe("Template：按 sheet 名 + id 两级取数", () => {
 
 describe("类即 schema：数组字段自动拆列", () => {
   class ApcTemplate {
-    id = 0;
-    equips: string[] = [];
-    name = "";
+    public id = 0;
+    public equips: string[] = [];
+    public name = "";
   }
 
   test("默认值写 [] 的字段按 | 拆成 string[]", async () => {
@@ -219,10 +221,10 @@ describe("类即 schema：数组字段自动拆列", () => {
 
   test("static separators 逐列换分隔符", async () => {
     class BotTemplate {
-      static separators = { tags: "," };
-      id = 0;
-      tags: string[] = [];
-      prompt = "";
+      public static readonly separators = { tags: "," };
+      public id = 0;
+      public tags: string[] = [];
+      public prompt = "";
     }
     const dir = await oneFile("BotTemplate", [
       ["id", "tags", "prompt"],
@@ -249,8 +251,8 @@ describe("类即 schema：数组字段自动拆列", () => {
 
   test("Config 类同样按 [] 拆", async () => {
     class SelectApcConfig {
-      select_apc1: string[] = [];
-      select_apc2: string[] = [];
+      public select_apc1: string[] = [];
+      public select_apc2: string[] = [];
     }
     const dir = await oneFile("SelectApcConfig", [
       ["select_apc1", "select_apc2"],
@@ -461,7 +463,7 @@ describe("id 校验与报错文案", () => {
 describe("selector 与文案", () => {
   test("类名取不到时要显式传 sheet 名，否则报错指路", async () => {
     const anonymized = class {
-      id = 0;
+      public id = 0;
     };
     Object.defineProperty(anonymized, "name", { value: "" });
 

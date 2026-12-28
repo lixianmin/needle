@@ -4,8 +4,7 @@
  * Node/Bun 专属的 SAG 检索在 `src/node.ts` 导出。
  */
 export { envDeps, type WebToolDeps } from "./deps.js";
-export { contentKind, shapeFetch, type ContentKind } from "./lib/html.js";
-export { clampMaxChars, type FetchImpl, type FetchReceipt } from "./lib/page.js";
+export { type ContentKind, contentKind, shapeFetch } from "./lib/html.js";
 export {
   DEEPSEEK_KEY_ENV,
   DEEPSEEK_SEARCH_URL,
@@ -16,6 +15,7 @@ export {
   MAX_RESPONSE_BYTES,
   MAX_SEARCH_COUNT,
 } from "./lib/limits.js";
+export { clampMaxChars, type FetchImpl, type FetchReceipt } from "./lib/page.js";
 export { truncate } from "./lib/text.js";
 export { redactUrl, sourceMark, urlCheck } from "./lib/url.js";
 export { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "./names.js";

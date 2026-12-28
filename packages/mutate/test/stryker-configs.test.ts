@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { describe, expect, test } from "bun:test";
 
 import {
   configTargetsOf,
@@ -126,7 +127,7 @@ describe("strykerConfigFiles 与 readStrykerConfigs", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("同一个 incrementalFile 写成不同字面（.\/reports/ vs reports/）：也算撞车", () => {
+  test("同一个 incrementalFile 写成不同字面（./reports/ vs reports/）：也算撞车", () => {
     const dir = tempRoot();
     writeConfig(dir, "stryker.conf.json", {
       mutate: ["core/**/*.ts"],

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { RewriteLlm, RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
-import type { Candidate } from "../src/agent-tools/sag/types.js";
+import { RewriteLlm, type RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
 import {
   parseRewriteQuery,
   REWRITE_EVIDENCE_LIMIT,
@@ -14,6 +13,7 @@ import {
   rewriteUserMessageOf,
   weightedTokenCount,
 } from "../src/agent-tools/sag/rewrite.js";
+import type { Candidate } from "../src/agent-tools/sag/types.js";
 
 function candidate(overrides: Partial<Candidate> = {}): Candidate {
   return {
@@ -42,7 +42,7 @@ function llmOf(
   const requests: RewriteLlmRequest[] = [];
   return {
     requests,
-    llm: {
+    llm: new RewriteLlm({
       model: "deepseek-flash",
       complete(request) {
         requests.push(request);
@@ -52,7 +52,7 @@ function llmOf(
 
         return Promise.resolve(result as Awaited<ReturnType<RewriteLlm["complete"]>>);
       },
-    },
+    }),
   };
 }
 
@@ -215,9 +215,9 @@ describe("rewriteQueryFromLlm", () => {
   });
 
   test("超时：回退原问题，不阻塞", async () => {
-    const llm: RewriteLlm = {
+    const llm = new RewriteLlm({
       complete: () => new Promise(() => undefined),
-    };
+    });
 
     const outcome = await rewriteQueryFromLlm(llm, "原始问题", [candidate()], { timeoutMs: 5 });
 

@@ -10,8 +10,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
-import { drainTimeoutText, guardEventLine, guardExit, KILL_ROUND_PAUSE_MS, KILL_ROUNDS, killTargets, parseGuardArgs, parsePsTable, rssKillText, sampleTree, shouldKill, stallExpired, stallMsOf, stallText, timeoutText, WATCHDOG_SAMPLE_INTERVAL_MS, } from "./watchdog.js";
 import { WATCHDOG_LOG_DIR, WATCHDOG_LOG_FILE } from "./guard-const.js";
+import { drainTimeoutText, guardEventLine, guardExit, KILL_ROUND_PAUSE_MS, KILL_ROUNDS, killTargets, parseGuardArgs, parsePsTable, rssKillText, sampleTree, shouldKill, stallExpired, stallMsOf, stallText, timeoutText, WATCHDOG_SAMPLE_INTERVAL_MS, } from "./watchdog.js";
 /** 外部 `timeout` 的 `TERM` → `KILL` 宽限（秒）：**5**——够正常 runner 落完输出，又短到前台不会觉得挂了。 */
 const KILL_AFTER_SECONDS = 5;
 /** 先礼后兵的宽限（毫秒）：给每层看护收自己那一组的时间；外层 `KILL_GRACE_MS` 是 2 秒。 */

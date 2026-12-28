@@ -1,10 +1,11 @@
+import type { LogFiles } from "@needle/logo";
 import { formatDuration, formatTime, toHuman } from "@needle/logo";
+
+import type { Auth } from "./auth.js";
 import { CommandError } from "./commands.js";
 import type { Metrics } from "./metrics.js";
-import type { Auth } from "./auth.js";
-import type { LogFiles } from "@needle/logo";
-import type { Command, CommandContext, CommandOutput, LinkedCell } from "./types.js";
 import { table } from "./table.js";
+import { Command, type CommandContext, type CommandOutput, type LinkedCell } from "./types.js";
 
 export interface BuiltinDeps {
   metrics: Metrics;
@@ -45,7 +46,7 @@ function formatMetric(name: string, value: unknown): string | number {
 
 /** help 由调用方在合并自定义命令之后再插入——它要看到全量，而不是只有内置的。 */
 export function createHelpCommand(list: () => readonly Command[]): Command {
-  return {
+  return new Command({
     name: "help",
     note: "列出所有命令",
     // 由库提供，归到内置组。调用方自定义的 help 不会有这个标记。
@@ -79,7 +80,7 @@ export function createHelpCommand(list: () => readonly Command[]): Command {
 
       return { kind: "text", text: blocks.join("\n") };
     },
-  };
+  });
 }
 
 function createLogListCommand(deps: { logFiles?: LogFiles; basePath: string }): Command {
@@ -89,7 +90,7 @@ function createLogListCommand(deps: { logFiles?: LogFiles; basePath: string }): 
     modified: {},
   });
 
-  return {
+  return new Command({
     name: "log.list",
     note: "列出日志文件（点文件名看全文）",
     async run(): Promise<CommandOutput> {
@@ -114,13 +115,13 @@ function createLogListCommand(deps: { logFiles?: LogFiles; basePath: string }): 
         })),
       );
     },
-  };
+  });
 }
 
 function createTopCommand(metrics: Metrics): Command {
   const topTable = table<{ metric: string; value: string | number }>({ metric: {}, value: {} });
 
-  return {
+  return new Command({
     name: "top",
     note: "看一眼进程指标（要持续刷就 sub top）",
     async run(): Promise<CommandOutput> {
@@ -129,11 +130,11 @@ function createTopCommand(metrics: Metrics): Command {
         Object.entries(snapshot).map(([key, value]) => ({ metric: key, value: formatMetric(key, value) })),
       );
     },
-  };
+  });
 }
 
 function createAuthCommand(): Command {
-  return {
+  return new Command({
     name: "auth",
     note: "登录：输入用户名后，下一步会提示输入密码",
     args: "<user>",
@@ -147,7 +148,7 @@ function createAuthCommand(): Command {
       // 命令行里——那会被历史记录、输出区和访问日志原样留下。
       throw new CommandError("密码不能走命令行：Shell 里输入 `auth <user>` 后会切换成密码输入框");
     },
-  };
+  });
 }
 
 /**
@@ -157,7 +158,7 @@ function createAuthCommand(): Command {
  * 真正的实现在 Shell UI 里：改订阅集合、重建流。
  */
 function createSubCommand(name: "sub" | "unsub"): Command {
-  return {
+  return new Command({
     name,
     note:
       name === "sub"
@@ -167,7 +168,7 @@ function createSubCommand(name: "sub" | "unsub"): Command {
     run(): CommandOutput {
       throw new CommandError(`${name} 在 Shell 里用：订阅属于浏览器那条流，/exec 拿不到它`);
     },
-  };
+  });
 }
 
 /**

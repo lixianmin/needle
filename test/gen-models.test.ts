@@ -1,6 +1,7 @@
-import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { afterAll, describe, expect, test } from "bun:test";
 
 const ROOT = join(import.meta.dir, "..");
 const TMP = join(import.meta.dir, ".tmp-gen");
@@ -100,9 +101,9 @@ export class BotsBody {
     regenerate();
     expect(tsc()).toBe(0);
 
-    // 加字段但没重新生成
+    // 加字段但没重新生成（TS 7.1 类型错误退出码是 2）
     writeFileSync(file, 'export class BotsBody {\n  ids: number[] = [];\n  extra: string = "";\n}\n');
-    expect(tsc()).toBe(1);
+    expect(tsc()).toBe(2);
 
     // 重新生成后恢复
     regenerate();
@@ -110,7 +111,7 @@ export class BotsBody {
 
     // 删字段但没重新生成：反方向也要拦住
     writeFileSync(file, "export class BotsBody {\n}\n");
-    expect(tsc()).toBe(1);
+    expect(tsc()).toBe(2);
   });
 
   test("循环引用 / 方法 / 缺类型标注 / 未知类型 / 重名 都硬报错", () => {
