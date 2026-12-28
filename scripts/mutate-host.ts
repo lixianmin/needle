@@ -576,28 +576,59 @@ export function eventLog(root: string): EventLogPort {
 
 /* --------------------------------------------------------------- 装配 --- */
 
+/** 一次 `bun install` 的窄面（用例换成假实现）。 */
+export type BunInstallRunner = (
+  cwd: string,
+  args: readonly string[],
+) => { readonly status: number | null; readonly stderr: string };
+
+/** 生产实现：`spawnSync` 调 bun，失败把退出码与 stderr 原样交回。 */
+function runBunInstall(cwd: string, args: readonly string[]): {
+  readonly status: number | null;
+  readonly stderr: string;
+} {
+  const spawned = spawnSync("bun", args, { cwd, encoding: "utf8" });
+
+  return { status: spawned.status, stderr: spawned.stderr ?? "" };
+}
+
 /**
  * 跑变异前的准备：在传入的树路径上把示例 app 的依赖装进它的 `node_modules`（spec C2）。
  *
  * 已经装过就什么都不做；装不上就抛——跳过只会让 `stryker.example.conf.json` 的
  * `cd examples/honox-app && bun test` 整轮丢报告，读者还得从 `stryker.log` 里倒推真因。
  */
-export function prepareExampleDeps(root: string): void {
+export function prepareExampleDeps(root: string, run: BunInstallRunner = runBunInstall): void {
   const dir = join(root, EXAMPLE_DIR);
   if (!existsSync(join(dir, EXAMPLE_LOCKFILE)) || existsSync(join(dir, "node_modules"))) {
     return;
   }
 
-  const spawned = spawnSync("bun", ["install", "--frozen-lockfile"], {
-    cwd: dir,
-    encoding: "utf8",
-  });
+  const spawned = run(dir, ["install", "--frozen-lockfile"]);
   if (spawned.status !== 0) {
     throw new Error(
       `示例 app 依赖装不进去（bun install --frozen-lockfile @ ${EXAMPLE_DIR}）：` +
-        `${(spawned.stderr ?? "").trim()}`,
+        `${spawned.stderr.trim()}`,
     );
   }
+}
+
+/**
+ * 跑变异前的准备：先装工作区根的依赖（detached worktree 没有 `node_modules`），再装示例 app 的。
+ *
+ * 根目录已有 `node_modules` 就不重复跑；装不上就抛并带上 stderr 片段。
+ */
+export function prepareTree(root: string, run: BunInstallRunner = runBunInstall): void {
+  if (!existsSync(join(root, "node_modules"))) {
+    const spawned = run(root, ["install", "--frozen-lockfile"]);
+    if (spawned.status !== 0) {
+      throw new Error(
+        `工作区依赖装不进去（bun install --frozen-lockfile @ ${root}）：${spawned.stderr.trim()}`,
+      );
+    }
+  }
+
+  prepareExampleDeps(root, run);
 }
 
 /**
@@ -627,7 +658,7 @@ export function makeHost(root: string = REPO_ROOT, env: NodeJS.ProcessEnv = proc
     worktree: worktreePort(),
     ledger: ledgerPort(baseUrl, projectOf(root)),
     log: eventLog(root),
-    prepareTree: prepareExampleDeps,
+    prepareTree,
     guardPlan: guardPlanOf(env),
   };
 }
