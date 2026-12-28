@@ -18,7 +18,10 @@ import {
   makeHost,
   prepareExampleDeps,
   projectOf,
+  worktreePort,
 } from "../scripts/mutate-host.js";
+
+const HEAD = "a".repeat(40);
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "needle-host-"));
@@ -148,10 +151,116 @@ describe("gitPort", () => {
     expect(gitPort(fakeGit({ "rev-parse": "<fail>" })).head("/repo")).toBe("");
   });
 
+  test("isAncestor：merge-base --is-ancestor 退出 0 才是祖先，失败为 false", () => {
+    const calls: string[][] = [];
+    const run: GitRunner = (_root, args) => {
+      calls.push([...args]);
+
+      return args.includes("no-such") ? { ok: false, output: "fatal" } : { ok: true, output: "" };
+    };
+
+    const port = gitPort(run);
+
+    expect(port.isAncestor("/repo", "main", "HEAD")).toBe(true);
+    expect(calls[0]).toStrictEqual(["merge-base", "--is-ancestor", "main", "HEAD"]);
+    expect(port.isAncestor("/repo", "no-such", "HEAD")).toBe(false);
+  });
+
   test("改动清单读不出来：抛（静默当没改动会把拒绝念成通过）", () => {
     const port = gitPort(fakeGit({ diff: "<fail>" }));
 
     expect(() => port.changedFiles("/repo", "main")).toThrow(/列不出 main\.\.\.HEAD/u);
+  });
+});
+
+describe("worktreePort", () => {
+  test("add：在 common-dir/needle-mutation 下建 detached 树并回路径", () => {
+    const dir = tempRoot();
+    const calls: string[][] = [];
+    const run: GitRunner = (root, args) => {
+      calls.push([...args]);
+      if (args.includes("--git-common-dir")) {
+        return { ok: true, output: join(root, ".git") };
+      }
+
+      if (args[0] === "worktree" && args[1] === "add") {
+        mkdirSync(args[3] ?? "", { recursive: true });
+      }
+
+      return { ok: true, output: "" };
+    };
+
+    const port = worktreePort(run);
+    const added = port.add(dir, HEAD);
+
+    expect(added.ok).toBe(true);
+    if (!added.ok) {
+      throw new Error("应该建树成功");
+    }
+
+    expect(added.value).toStartWith(join(dir, ".git", "needle-mutation", HEAD.slice(0, 12)));
+    expect(added.value).not.toBe(dir);
+    const addCall = calls.find((args) => args[1] === "add") ?? [];
+    expect(addCall[0]).toBe("worktree");
+    expect(addCall[2]).toBe("--detach");
+    expect(addCall.slice(3)).toStrictEqual([added.value, HEAD]);
+
+    const removed = port.remove(dir, added.value);
+    expect(removed).toStrictEqual({ ok: true, value: undefined });
+    const removeCall = calls.find((args) => args[1] === "remove") ?? [];
+    expect(removeCall).toStrictEqual(["worktree", "remove", "--force", added.value]);
+    expect(calls.some((args) => args.join(" ") === "worktree prune")).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("add：读不到 common-dir / worktree add 失败都落 reason，不抛", () => {
+    const noCommon = worktreePort(() => ({ ok: false, output: "fatal" }));
+    expect(noCommon.add("/repo", HEAD)).toStrictEqual({
+      ok: false,
+      reason: "读不到 git-common-dir",
+    });
+
+    const dir = tempRoot();
+    const failed = worktreePort((root, args) => {
+      if (args.includes("--git-common-dir")) {
+        return { ok: true, output: join(root, ".git") };
+      }
+
+      return { ok: false, output: "fatal: bad revision" };
+    });
+    expect(failed.add(dir, HEAD)).toStrictEqual({
+      ok: false,
+      reason: "fatal: bad revision",
+    });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("remove：树已不在也算成功（只 prune）；删除 / prune 失败落 reason", () => {
+    const dir = tempRoot();
+    const absentCalls: string[][] = [];
+    const absent = worktreePort((_root, args) => {
+      absentCalls.push([...args]);
+
+      return { ok: true, output: "" };
+    });
+    expect(absent.remove(dir, join(dir, "gone"))).toStrictEqual({ ok: true, value: undefined });
+    expect(absentCalls.map((args) => args.join(" "))).toStrictEqual(["worktree prune"]);
+
+    const tree = join(dir, "tree");
+    mkdirSync(tree, { recursive: true });
+    const removeFail = worktreePort((_root, args) =>
+      args.includes("remove") ? { ok: false, output: "fatal: 删不掉" } : { ok: true, output: "" },
+    );
+    expect(removeFail.remove(dir, tree)).toStrictEqual({ ok: false, reason: "fatal: 删不掉" });
+
+    const pruneFail = worktreePort((_root, args) =>
+      args.includes("prune") ? { ok: false, output: "fatal: prune 失败" } : { ok: true, output: "" },
+    );
+    expect(pruneFail.remove(dir, join(dir, "gone"))).toStrictEqual({
+      ok: false,
+      reason: "fatal: prune 失败",
+    });
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
@@ -452,13 +561,15 @@ describe("eventLog 与 makeHost", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("makeHost：四个口子都绑在给的根上", () => {
+  test("makeHost：五个口子都绑在给的根上", () => {
     const dir = tempRoot();
     const host = makeHost(dir, { FOREMAN_URL: "http://f.test" });
 
     expect(host.root).toBe(dir);
     expect(host.kv.baseUrl).toBe("http://f.test");
     expect(host.ledger.project).toBe("");
+    expect(typeof host.worktree.add).toBe("function");
+    expect(typeof host.worktree.remove).toBe("function");
     // 环境变量没设：门限覆盖是空对象，走包里的 8192 MB / 1200000 ms。
     expect(host.guardPlan).toStrictEqual({});
     expect(host.prepareTree).toBe(prepareExampleDeps);

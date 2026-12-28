@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { type Host, KvPort, LedgerPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort, WorktreePort } from "../src/host.js";
 import {
   acquireMutationLease,
   heartbeatLeasePort,
@@ -78,7 +78,12 @@ function hostOf(kv: KvPort = kvOf()): Host {
       revParse: () => HEAD,
       isMainWorktree: () => true,
       changedFiles: () => [],
+      isAncestor: () => false,
     },
+    worktree: new WorktreePort({
+      add: () => ({ ok: false, reason: "测试不用变异树" }),
+      remove: () => ({ ok: true, value: undefined }),
+    }),
     ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),

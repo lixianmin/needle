@@ -20,7 +20,7 @@ import { describe, expect, test } from "bun:test";
 
 import { cli, hostPathOf, kickDepsOf, loadHost, main } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
-import { type Host, KvPort, LedgerPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort, WorktreePort } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
@@ -64,7 +64,12 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
       revParse: () => "0123456789abcdef",
       isMainWorktree: () => true,
       changedFiles: () => [],
+      isAncestor: () => false,
     },
+    worktree: new WorktreePort({
+      add: (_root, sha) => ({ ok: true, value: `/tmp/fake-tree-${sha.slice(0, 12)}` }),
+      remove: () => ({ ok: true, value: undefined }),
+    }),
     ledger: ledgerPort(),
     log: { emit: () => undefined },
   };

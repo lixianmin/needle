@@ -16,6 +16,7 @@ export { unattributedFailures, unattributedFailureText } from "./mutation-log-di
 export { mutationScore, tallyMutants } from "./mutation-report.js";
 export { renderRoundSummary } from "./mutation-summary.js";
 export { abnormalTicketFacts, dedupeKeyOf, notifyPromptOf, roundLineOf, specTextOf, tasksTextOf, TICKET_TASK_REF, ticketBodyOf, ticketFactsOf, ticketPriorityOf, ticketSlugOf, ticketTagsOf, ticketTitleOf, } from "./mutation-ticket.js";
+export { PENDING_KEY, PENDING_MAX, pendingKeyOf } from "./pending.js";
 export { mutateMain, readStrykerConfig, runMutation, runMutationOutcome, } from "./run.js";
 export { idempotencyKeyOf, openTicket, ticketPorts, } from "./tickets.js";
 // watchdog.js 全量转出：foreman 的 orch/host/{gates,guard-main}.ts 要用到这里的

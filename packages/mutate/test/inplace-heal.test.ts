@@ -4,8 +4,10 @@
  * 断言的是「判定 + 覆盖」这两层；真实 stryker 产物结构在模块注释里核过，用例按同构造。
  */
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
@@ -16,7 +18,7 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { type Host, KvPort, LedgerPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort, WorktreePort } from "../src/host.js";
 import {
   healInplace,
   healNotices,
@@ -257,7 +259,26 @@ function hostOf(root: string): Host {
       revParse: () => HEAD,
       isMainWorktree: () => true,
       changedFiles: () => [],
+      isAncestor: () => false,
     },
+    worktree: new WorktreePort({
+      add: (_root, sha) => {
+        const tree = join(root, `.tree-${sha.slice(0, 12)}-${String(Date.now())}`);
+        mkdirSync(tree, { recursive: true });
+        for (const name of readdirSync(root)) {
+          if (/^stryker.*\.conf\.json$/u.test(name)) {
+            copyFileSync(join(root, name), join(tree, name));
+          }
+        }
+
+        return { ok: true, value: tree };
+      },
+      remove: (_root, path) => {
+        rmSync(path, { recursive: true, force: true });
+
+        return { ok: true, value: undefined };
+      },
+    }),
     ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
@@ -292,7 +313,7 @@ describe("kickMain 接线", () => {
     put(root, "core/a.ts", POLLUTED);
     put(root, ".stryker-tmp/backup-aaa/core/a.ts", CLEAN);
     const lines: string[] = [];
-    let seen = "";
+    let tree = "";
 
     const code = await kickMain(hostOf(root), {
       now: 0,
@@ -302,15 +323,16 @@ describe("kickMain 接线", () => {
       ticket: logOnlyTicketPorts(() => undefined),
       env: {},
       emit: (_root, line) => lines.push(line),
-      mutate: () => {
-        seen = readFileSync(join(root, "core/a.ts"), "utf8");
+      mutate: (run) => {
+        tree = run.root;
 
         return outcomeOf();
       },
     });
 
     expect(code).toBe(0);
-    expect(seen).toBe(CLEAN);
+    expect(tree).not.toBe(root);
+    expect(readFileSync(join(root, "core/a.ts"), "utf8")).toBe(CLEAN);
     expect(lines.some((line) => line === "已还原 1 个文件（core/a.ts）")).toBe(true);
     expect(readFileSync(join(root, ".git", "mutate-cache", "kick.log"), "utf8")).toContain(
       "已还原 1 个文件（core/a.ts）",

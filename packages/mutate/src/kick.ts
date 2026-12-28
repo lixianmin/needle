@@ -1,12 +1,13 @@
 /**
- * 看护者（kick）：合并之后在后台跑一轮变异，红了开一张单，通过就推进基线。
+ * 看护者（kick）：合并之后在后台按固定 sha 的独立 detached worktree 跑一轮变异，
+ * 红了开一张单，通过就推进基线；锁忙时把主树 HEAD 记进待跑队列，锁释放后按 FIFO 补跑。
  *
  * 流程：先自守「只在主 worktree 踢」→ 抢单槽锁（KV 租约）→ 读基线 → 取 `<base>...HEAD` 的改动
- * → 在临时 worktree 里跑 stryker → 写摘要 → 通过则推进基线，失败则开单。
+ * → 在按固定 sha 新建的变异树里跑 stryker → 写摘要 → 通过则推进基线，失败则开单。
  *
  * 没跑成（stryker 没产出报告 / 建树失败）不是「未过」：只留根因，不开「分数低」那种单。
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { Host } from "./host.js";
@@ -40,8 +41,20 @@ import {
   type RoundFacts,
   type RoundVerdict,
 } from "./mutation-summary.js";
-import { lagTicketFactsOf, type TicketFacts, ticketFactsOf } from "./mutation-ticket.js";
-import { mergedScope, type MutationOutcome, readStrykerConfigs, runMutationOutcome } from "./run.js";
+import { ticketFactsOf } from "./mutation-ticket.js";
+import {
+  dequeuePending,
+  enqueuePending,
+  PENDING_MAX,
+  readPending,
+} from "./pending.js";
+import {
+  mergedScope,
+  type MutationOutcome,
+  readStrykerConfigs,
+  REPORTS_DIR,
+  runMutationOutcome,
+} from "./run.js";
 import { logOnlyTicketPorts, openTicket, type TicketPorts } from "./tickets.js";
 
 /** 看护者自己的流水：`stdio: "ignore"` 之下 stdout 没人收，状态必须落到这里。 */
@@ -60,9 +73,6 @@ export const BASE_KEY = "mutation.base";
 export function baseKeyOf(project: string): string {
   return `${BASE_KEY}.${project}`;
 }
-
-/** 一轮最多跑几次：main 在本轮期间前进就续跑，连续 3 轮仍落后交人。 */
-export const MAX_ROUNDS = 3;
 
 /** 摘要里 sha 显示前 12 位：全 sha 读不动，12 位足够定位。 */
 const SHA_HEAD = 12;
@@ -160,11 +170,14 @@ export interface RoundOutcome {
 /** 一轮的全部依赖（用例逐项注入；生产在 `kickMain` 里装配）。 */
 export interface RoundOptions {
   readonly host: Host;
+  /** 本轮固定 sha；缺省读主树 HEAD。 */
+  readonly sha?: string;
   readonly startAt: number;
   readonly cacheDir: string;
   readonly logPath: string;
-  readonly patterns: readonly string[];
-  readonly breaking: number | null;
+  /** 不注入时从本轮变异树的 stryker 配置读。 */
+  readonly patterns?: readonly string[];
+  readonly breaking?: number | null;
   readonly mutate: MutationPort;
   readonly note: (line: string) => void;
   readonly clock?: () => number;
@@ -232,10 +245,53 @@ function breakingOf(fallback: number | null, outcome: MutationOutcome | null): n
   return only === undefined ? fallback : only.breaking;
 }
 
-/** 跑一轮；基底推进只发生在通过时（红了 / 没跑成一律不动）。 */
+/** 本轮要用的配置范围：注入优先（用例），否则从本轮变异树读。 */
+function roundScope(
+  options: RoundOptions,
+  tree: string,
+): { readonly break: number | null; readonly mutate: readonly string[] } {
+  if (options.patterns !== undefined) {
+    return { break: options.breaking ?? null, mutate: options.patterns };
+  }
+
+  return mergedScope(readStrykerConfigs(tree));
+}
+
+/**
+ * 把变异树里的 `reports` 链到主仓 `root/reports`：报告落主仓、增量缓存
+ * `reports/stryker-incremental.*.json` 跨轮复用，树删掉后产物还在。
+ */
+function linkReports(tree: string, root: string): void {
+  const mainRoot = resolve(root);
+  if (resolve(tree) === mainRoot) {
+    return;
+  }
+
+  const mainReports = join(mainRoot, REPORTS_DIR);
+  mkdirSync(mainReports, { recursive: true });
+
+  const treeReports = join(tree, REPORTS_DIR);
+  rmSync(treeReports, { recursive: true, force: true });
+  symlinkSync(mainReports, treeReports, "dir");
+}
+
+/** 删树前先摘掉 reports 符号链接，不让宿主删树时碰到主仓目录。 */
+function unlinkTreeReports(tree: string): void {
+  try {
+    unlinkSync(join(tree, REPORTS_DIR));
+  } catch {
+    // 树里没有 reports（没跑 / 宿主已经删掉）就不处理。
+  }
+}
+
+/** 跑一轮：按固定 sha 建 detached 树，所有读取与 stryker 都落在这棵树里，finally 删树。 */
 export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
-  const head = options.host.git.head(options.host.root);
+  const { host } = options;
+  const head = options.sha ?? host.git.head(host.root);
   if (head === "") {
+    const reason = "读不到 HEAD（git rev-parse 失败）";
+    options.note(reason);
+
     return finish(
       options,
       {
@@ -243,10 +299,10 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
         head: "",
         candidates: [],
         fullLane: false,
-        reason: "读不到 HEAD（git rev-parse 失败）",
-        error: "读不到 HEAD（git rev-parse 失败）",
+        reason,
+        error: reason,
         score: null,
-        breaking: options.breaking,
+        breaking: options.breaking ?? null,
         tally: null,
         survivedFiles: [],
         survivedLocations: {},
@@ -259,7 +315,85 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
     );
   }
 
-  const baseRead = await readBase(options.host);
+  const added = host.worktree.add(host.root, head);
+  if (!added.ok) {
+    const error = `建树失败：${added.reason}`;
+    options.note(error);
+
+    return finish(
+      options,
+      {
+        base: null,
+        head,
+        candidates: [],
+        fullLane: false,
+        reason: error,
+        error,
+        score: null,
+        breaking: options.breaking ?? null,
+        tally: null,
+        survivedFiles: [],
+        survivedLocations: {},
+        survivedCounts: {},
+        noCoverageFiles: [],
+        verdict: "error",
+      },
+      "（未产生）",
+      NO_PUSH,
+    );
+  }
+
+  const tree = added.value;
+  try {
+    return await runRoundInTree(options, tree, head);
+  } finally {
+    unlinkTreeReports(tree);
+    const removed = host.worktree.remove(host.root, tree);
+    if (!removed.ok) {
+      options.note(`删不掉变异树（${tree}）：${removed.reason}`);
+    }
+  }
+}
+
+/** 已经建好变异树的一轮：配置、改动集、stryker 与报告都按这棵树算。 */
+async function runRoundInTree(
+  options: RoundOptions,
+  tree: string,
+  head: string,
+): Promise<RoundOutcome> {
+  const { host } = options;
+  let scope: { readonly break: number | null; readonly mutate: readonly string[] };
+  try {
+    scope = roundScope(options, tree);
+  } catch (error) {
+    const reason = messageOf(error);
+    options.note(`本轮没跑成：${reason}`);
+
+    return finish(
+      options,
+      {
+        base: null,
+        head,
+        candidates: [],
+        fullLane: false,
+        reason,
+        error: reason,
+        score: null,
+        breaking: options.breaking ?? null,
+        tally: null,
+        survivedFiles: [],
+        survivedLocations: {},
+        survivedCounts: {},
+        noCoverageFiles: [],
+        verdict: "error",
+      },
+      "（未产生）",
+      NO_PUSH,
+    );
+  }
+
+  const breaking = scope.break;
+  const baseRead = await readBase(host);
   const base: string | null = baseRead.value;
   let fullLane = false;
   let reason: string | null = null;
@@ -271,10 +405,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
     options.note(reason);
   } else {
     try {
-      candidates = selectScopedFiles(
-        options.host.git.changedFiles(options.host.root, base),
-        options.patterns,
-      );
+      candidates = selectScopedFiles(host.git.changedFiles(tree, base), scope.mutate);
       options.note(`候选：${String(candidates.length)} 个文件（base ${shortSha(base)}）`);
     } catch (error) {
       fullLane = true;
@@ -291,7 +422,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
     candidates,
     fullLane,
     reason,
-    breaking: options.breaking,
+    breaking,
   };
 
   if (passedWithoutRun({ fullLane, candidates })) {
@@ -320,11 +451,12 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
   let error: string | null = null;
 
   try {
-    options.host.prepareTree?.(options.host.root);
+    options.host.prepareTree?.(tree);
+    linkReports(tree, host.root);
     // 收窄轮就是 diff 车道：只是标记，不再拼 `--ignoreStatic`（与 command runner 冲突）。
     outcome = options.mutate({
-      root: options.host.root,
-      reportDir: join(options.host.root, "reports", stamp),
+      root: tree,
+      reportDir: join(host.root, REPORTS_DIR, stamp),
       ...(fullLane ? {} : { only: candidates.join(","), lane: "diff" as const }),
     });
   } catch (caught) {
@@ -362,7 +494,7 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
       ...(unattributed === undefined ? {} : { unattributedFailures: unattributed }),
       score: outcome?.score ?? null,
       ...(outcome === null ? {} : { scopes: outcome.scopes }),
-      breaking: breakingOf(options.breaking, outcome),
+      breaking: breakingOf(breaking, outcome),
       tally: outcome?.tally ?? null,
       survivedFiles: outcome?.survivedFiles ?? [],
       survivedLocations: outcome?.survivedLocations ?? {},
@@ -375,115 +507,12 @@ export async function runRound(options: RoundOptions): Promise<RoundOutcome> {
   );
 }
 
-/** 摘要追加一行（续跑掐断的那种「交人」事实）：md 与 kick.log 都要有。 */
+/** 摘要追加一行（开单没完成的收口事实）：md 与 kick.log 都要有。 */
 export function appendSummaryLine(cacheDir: string, logPath: string, line: string): void {
   mkdirSync(cacheDir, { recursive: true });
   appendFileSync(join(cacheDir, "last-round.md"), `${line}\n`);
   mkdirSync(dirname(logPath), { recursive: true });
   appendFileSync(logPath, `${line}\n`);
-}
-
-/** 续跑与三态处置的注入面。 */
-export interface WatchDeps {
-  readonly round: (startAt: number) => Promise<RoundOutcome>;
-  readonly headNow: () => string;
-  readonly clock: () => number;
-  readonly note: (line: string) => void;
-  readonly cacheDir: string;
-  readonly logPath: string;
-  readonly ticket: TicketPorts;
-  readonly agentId: string | null;
-  readonly maxRounds?: number;
-}
-
-export interface WatchResult {
-  readonly code: number;
-  readonly rounds: number;
-  readonly last: RoundOutcome;
-}
-
-/**
- * 跑一轮 → 看 main 有没有前进 → 没前进就处置（红了开单 + 通知）。
- *
- * 每轮跑完立刻落结论：`verdict !== "passed"` 就开单（同一去重键命中则在既有单上追加一行）；
- * 开单成功会通知编排者，**续跑轮也一样**——中间轮没过的结论不能因为后面还有一轮就不落。
- *
- * 前进过就续跑一轮（上限 {@link MAX_ROUNDS}）；超了停手：摘要写「交人」，
- * 同时另开一张「落后」单（独立去重键 `lag:`），不让这个状态只躺在 `kick.log` 里。
- * 通过轮本身静默（不建单、不通知）；落后这一支是例外：通过轮也会为它开单。
- */
-export async function watch(deps: WatchDeps): Promise<WatchResult> {
-  const maxRounds = deps.maxRounds ?? MAX_ROUNDS;
-  let rounds = 1;
-  let last = await deps.round(deps.clock());
-  await conclude(deps, last);
-
-  let behind: string | null = null;
-
-  for (;;) {
-    const now = deps.headNow();
-    // 空串 = 读不到 HEAD，不是「main 前进」：照它续跑只会覆盖上一轮真实的结论。
-    if (now === "" || now === last.head) {
-      break;
-    }
-
-    if (rounds >= maxRounds) {
-      behind = now;
-      break;
-    }
-
-    deps.note(`本轮跑的是 ${shortSha(last.head)}，main 已到 ${shortSha(now)}：续跑下一轮`);
-    rounds += 1;
-    last = await deps.round(deps.clock());
-    await conclude(deps, last);
-  }
-
-  if (behind !== null) {
-    const line = `- 续跑：连续 ${String(maxRounds)} 轮仍落后（main 已到 ${shortSha(behind)}），交人`;
-    appendSummaryLine(deps.cacheDir, deps.logPath, line);
-    await openLagTicket(deps, last, { rounds, mainHead: behind });
-  }
-
-  return { code: last.code, rounds, last };
-}
-
-/** 一轮跑完就落结论：通过静默；没过 / 没跑成就开单（同键走追加）。 */
-async function conclude(deps: WatchDeps, outcome: RoundOutcome): Promise<void> {
-  const facts = ticketFactsOf(outcome.facts);
-  if (facts !== null) {
-    await openOrAppend(deps, facts);
-  }
-}
-
-/** 续跑追不上 main：开（或追加）一张落后单，正文带根因行。 */
-async function openLagTicket(
-  deps: WatchDeps,
-  last: RoundOutcome,
-  lag: { readonly rounds: number; readonly mainHead: string },
-): Promise<void> {
-  const facts = lagTicketFactsOf({ facts: last.facts, ...lag });
-  if (facts !== null) {
-    await openOrAppend(deps, facts);
-  }
-}
-
-/** 开单；卡住时把卡在哪一步写进摘要（同一条失败路径不重复写第二套）。 */
-async function openOrAppend(deps: WatchDeps, facts: TicketFacts): Promise<void> {
-  const result = await openTicket({
-    facts,
-    now: deps.clock(),
-    agentId: deps.agentId,
-    ports: deps.ticket,
-    note: deps.note,
-  });
-
-  if (result.step !== null) {
-    appendSummaryLine(
-      deps.cacheDir,
-      deps.logPath,
-      `- 开单未完成（${result.step}）：${result.reason ?? "原因未知"}`,
-    );
-  }
 }
 
 /** `PASEO_AGENT_ID`：空串与缺省都是「拿不到」，绝不编一个 id。 */
@@ -509,10 +538,44 @@ export interface KickDeps {
   readonly emit?: (root: string, line: string) => void;
 }
 
+/** 锁忙时把主树 HEAD 记进待跑队列：非空、不是基线、且不在队列里才追加。 */
+async function enqueueOnBusy(host: Host, noteLine: (line: string) => void): Promise<void> {
+  const head = host.git.head(host.root);
+  if (head === "") {
+    noteLine("锁忙：读不到 HEAD，不入待跑队列");
+
+    return;
+  }
+
+  const base = await readBase(host);
+  if (base.value === head) {
+    noteLine(`锁忙：main ${shortSha(head)} 已是基线，不入待跑队列`);
+
+    return;
+  }
+
+  const result = await enqueuePending(host, head);
+  if (result.failure !== null) {
+    noteLine(`待跑队列没写进去：${result.failure}`);
+
+    return;
+  }
+
+  if (!result.added) {
+    noteLine(`锁忙：main ${shortSha(head)} 已在待跑队列，不重复入队`);
+
+    return;
+  }
+
+  for (const dropped of result.dropped) {
+    noteLine(`待跑队列已满（上限 ${String(PENDING_MAX)}）：丢弃最旧的 ${shortSha(dropped)}`);
+  }
+
+  noteLine(`锁忙：main ${shortSha(head)} 入待跑队列（${String(result.shas.length)} 条）`);
+}
+
 /**
- * 看护者入口：主 worktree 自守 → 单槽锁 → 读配置 / 开单口 → `runKick`。
- *
- * 自守不能省：worker worktree 与评审临时树跑的是各自分支的旧代码，抢同一把全局锁只会变异错的树。
+ * 看护者入口：主 worktree 自守 → 单槽锁 → 锁忙入队 / 拿到锁按待跑队列补跑并跑当前 HEAD。
  */
 export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number> {
   const root = host.root;
@@ -522,10 +585,10 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   const logPath = join(cacheDir, LOG_FILE);
   const noteLine = (line: string): void => {
     note(logPath, line, clock());
-    (deps.emit ?? ((_root, text) => host.log.emit("kick", { lane: "info", kind: "kick", data: { line: text } })))(
-      root,
-      line,
-    );
+    (
+      deps.emit ??
+      ((_root, text) => host.log.emit("kick", { lane: "info", kind: "kick", data: { line: text } }))
+    )(root, line);
   };
 
   // 缺注入时也只落日志：测试漏传口子不能变成真的 `paseo send` + 真的写 spec。
@@ -541,6 +604,7 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   const lock = await acquireMutationLease(host, owner, { port: deps.leasePort });
   if (lock.kind === "busy") {
     noteLine(`${leaseBusyLine(lock.owner, leaseRemedyLine(host))}：本次不启动，立刻退出`);
+    await enqueueOnBusy(host, noteLine);
 
     return 0;
   }
@@ -564,15 +628,10 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
 
   try {
     healBeforeRound(root, noteLine);
-    stage = "读 stryker.conf.json";
-    // 多配置：候选范围取所有配置的并集；门槛不合并（合并分与单份门槛不可比，摘要逐份印）。
-    const config = mergedScope(readStrykerConfigs(root));
     stage = "跑轮 / 写摘要";
 
     return await runKick(host, {
-      startAt: now,
       clock,
-      config,
       ticket,
       agentId,
       cacheDir,
@@ -607,48 +666,158 @@ export async function kickMain(host: Host, deps: KickDeps = {}): Promise<number>
   }
 }
 
-/** 装配后的一轮看护：配置 → 一轮 → 续跑 → 开单。锁与主 worktree 的判据留在 `kickMain`。 */
+/** 装配后的一轮看护：当前 HEAD 与待跑队列合并 → 按序补跑 → 出队 → 开单。 */
 interface KickOptions {
-  readonly startAt: number;
   readonly clock: () => number;
-  readonly config: { readonly break: number | null; readonly mutate: readonly string[] };
   readonly ticket: TicketPorts;
   readonly agentId: string | null;
   readonly cacheDir: string;
   readonly logPath: string;
   readonly note: (line: string) => void;
   readonly mutate?: MutationPort;
-  readonly maxRounds?: number;
 }
 
-export async function runKick(host: Host, options: KickOptions): Promise<number> {
-  const outcome = await watch({
-    round: (startAt) =>
-      runRound({
-        host,
-        startAt,
-        cacheDir: options.cacheDir,
-        logPath: options.logPath,
-        patterns: options.config.mutate,
-        breaking: options.config.break,
-        mutate:
-          options.mutate ??
-          ((run) =>
-            runMutationOutcome({ ...run, root: run.root }, host.guardScript, host.guardPlan)),
-        note: options.note,
-        clock: options.clock,
-      }),
-    headNow: () => host.git.head(host.root),
-    clock: options.clock,
-    note: options.note,
-    cacheDir: options.cacheDir,
-    logPath: options.logPath,
-    ticket: options.ticket,
+/** 待跑条目是否已经过期：sha 不存在，或已被基线覆盖（base 是它的后代）。 */
+async function stalePendingReason(host: Host, sha: string): Promise<string | null> {
+  if (host.git.revParse(host.root, sha) === "") {
+    return "revParse 读不出来";
+  }
+
+  const base = (await readBase(host)).value;
+  if (base !== null && host.git.isAncestor(host.root, sha, base)) {
+    return `已被基线 ${shortSha(base)} 覆盖`;
+  }
+
+  return null;
+}
+
+async function dropPending(
+  host: Host,
+  sha: string,
+  noteLine: (line: string) => void,
+): Promise<void> {
+  const removed = await dequeuePending(host, sha);
+  if (removed.failure !== null) {
+    noteLine(`待跑队列出队没写成（${shortSha(sha)}）：${removed.failure}`);
+  }
+}
+
+/** 一轮跑完就落结论：通过静默；没过 / 没跑成就开单（同键走追加）。 */
+async function recordOutcome(options: KickOptions, outcome: RoundOutcome): Promise<void> {
+  const facts = ticketFactsOf(outcome.facts);
+  if (facts === null) {
+    return;
+  }
+
+  const result = await openTicket({
+    facts,
+    now: options.clock(),
     agentId: options.agentId,
-    ...(options.maxRounds === undefined ? {} : { maxRounds: options.maxRounds }),
+    ports: options.ticket,
+    note: options.note,
   });
 
-  return outcome.code;
+  if (result.step !== null) {
+    appendSummaryLine(
+      options.cacheDir,
+      options.logPath,
+      `- 开单未完成（${result.step}）：${result.reason ?? "原因未知"}`,
+    );
+  }
+}
+
+interface WorkItem {
+  readonly sha: string;
+  readonly fromQueue: boolean;
+}
+
+/**
+ * 拿到锁后的调度：FIFO 跑完待跑队列再跑当前 HEAD（当前 HEAD 已在队列则只跑队列）；
+ * 每跑完 / 丢弃一个就出队，队列清空后返回最后一轮退出码。
+ */
+export async function runKick(host: Host, options: KickOptions): Promise<number> {
+  const initial = await readPending(host);
+  if (!initial.ok) {
+    options.note(`待跑队列读不出来：${initial.reason}（只跑当前 HEAD）`);
+  }
+
+  const queued = initial.ok ? initial.shas : [];
+  const head = host.git.head(host.root);
+  const work: WorkItem[] = queued.map((sha) => ({ sha, fromQueue: true }));
+  if (head !== "" && !queued.includes(head)) {
+    work.push({ sha: head, fromQueue: false });
+  }
+
+  if (work.length === 0) {
+    work.push({ sha: "", fromQueue: false });
+  }
+
+  const processed = new Set<string>();
+  let code = 0;
+
+  for (;;) {
+    const item = work.shift();
+    if (item === undefined) {
+      const more = await readPending(host);
+      if (!more.ok) {
+        options.note(`待跑队列读不出来：${more.reason}`);
+        break;
+      }
+
+      for (const sha of more.shas.filter((entry) => processed.has(entry))) {
+        await dropPending(host, sha, options.note);
+      }
+
+      const fresh = more.shas.filter((entry) => !processed.has(entry));
+      if (fresh.length === 0) {
+        break;
+      }
+
+      for (const sha of fresh) {
+        work.push({ sha, fromQueue: true });
+      }
+
+      continue;
+    }
+
+    if (processed.has(item.sha)) {
+      if (item.fromQueue) {
+        await dropPending(host, item.sha, options.note);
+      }
+
+      continue;
+    }
+
+    if (item.fromQueue) {
+      const stale = await stalePendingReason(host, item.sha);
+      if (stale !== null) {
+        options.note(`丢弃待跑条目 ${shortSha(item.sha)}：${stale}`);
+        await dropPending(host, item.sha, options.note);
+        processed.add(item.sha);
+        continue;
+      }
+    }
+
+    const outcome = await runRound({
+      host,
+      sha: item.sha,
+      startAt: options.clock(),
+      cacheDir: options.cacheDir,
+      logPath: options.logPath,
+      mutate:
+        options.mutate ??
+        ((run) =>
+          runMutationOutcome({ ...run, root: run.root }, host.guardScript, host.guardPlan)),
+      note: options.note,
+      clock: options.clock,
+    });
+    code = outcome.code;
+    await recordOutcome(options, outcome);
+    processed.add(item.sha);
+    await dropPending(host, item.sha, options.note);
+  }
+
+  return code;
 }
 
 /** `kick` 的默认仓库根：调用方的 cwd。 */

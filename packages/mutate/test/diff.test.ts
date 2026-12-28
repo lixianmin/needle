@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { runScoped } from "../src/diff.js";
-import { type Host, KvPort, LedgerPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort, WorktreePort } from "../src/host.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 
 const HEAD = "a".repeat(40);
@@ -27,7 +27,12 @@ function hostOf(overrides: Partial<Host> = {}): Host {
       revParse: () => HEAD,
       isMainWorktree: () => true,
       changedFiles: () => ["core/a.ts", "docs/x.md"],
+      isAncestor: () => false,
     },
+    worktree: new WorktreePort({
+      add: () => ({ ok: false, reason: "测试不用变异树" }),
+      remove: () => ({ ok: true, value: undefined }),
+    }),
     ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
