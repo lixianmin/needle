@@ -35,7 +35,6 @@ describe("@needle/ai 根入口的浏览器可用性", () => {
   test("根入口包含 web 工具与 providers，不含 SAG 导出", () => {
     expect(typeof root.webSearchTool).toBe("function");
     expect(typeof root.webFetchTool).toBe("function");
-    expect(typeof root.registerWebTools).toBe("function");
     expect(typeof root.envDeps).toBe("function");
     expect(typeof root.createJevModels).toBe("function");
     expect(typeof root.createSiliconflowJevProvider).toBe("function");

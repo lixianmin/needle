@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, test } from "bun:test";
 
-import { envDeps, registerWebTools } from "../src/index.js";
-import { depsOf } from "./test-doubles.js";
+import { envDeps } from "../src/index.js";
 
 /** 包根：test/ 的上一级就是 packages/ai。 */
 const PKG = join(import.meta.dir, "..");
@@ -33,7 +31,6 @@ describe("@needle/ai 的导出映射", () => {
 
     expect(typeof agentTools.webFetchTool).toBe("function");
     expect(typeof agentTools.webSearchTool).toBe("function");
-    expect(typeof agentTools.registerWebTools).toBe("function");
     expect(typeof agentTools.createJevModels).toBe("function");
     expect(typeof agentTools.createSiliconflowJevProvider).toBe("function");
     expect(typeof agentTools.jevModelOf).toBe("function");
@@ -78,22 +75,7 @@ describe("@needle/ai 的导出映射", () => {
     expect(typeof agentTools.retrieveShallow2).toBe("function");
     expect(typeof agentTools.SearchUnavailableError).toBe("function");
     expect(agentTools.SAG_SEARCH_TOOL_NAME).toBe("sag_search");
-    expect(typeof agentTools.registerWebTools).toBe("function");
     expect(typeof agentTools.createJevModels).toBe("function");
-  });
-});
-
-describe("registerWebTools", () => {
-  test("注册 web_search 与 web_fetch，顺序同 teacher", () => {
-    const registry = createRegistry();
-
-    registerWebTools(registry, depsOf(() => new Response("x")).deps);
-
-    const names = registry
-      .snapshot()
-      .tools()
-      .map(({ tool }) => tool.name);
-    expect(names).toStrictEqual(["web_search", "web_fetch"]);
   });
 });
 
