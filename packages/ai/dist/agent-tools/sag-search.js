@@ -6,6 +6,7 @@
  */
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, int, lit, num, obj, opt, str, union, } from "@earendil-works/pi-schema";
+import { describeOutput } from "./lib/describe-output.js";
 import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import { SearchUnavailableError } from "./sag/errors.js";
 import { EvidenceJudge, retrieve, } from "./sag/index.js";
@@ -189,7 +190,7 @@ const DESCRIPTION = [
 export function createSagTool(options) {
     return defineTool({
         name: SAG_SEARCH_TOOL_NAME,
-        description: DESCRIPTION,
+        description: `${DESCRIPTION}出参：${describeOutput(SAG_STRUCTURED_OUTPUT_SCHEMA)}`,
         parameters: PARAMETERS,
         structuredOutputSchema: SAG_STRUCTURED_OUTPUT_SCHEMA,
         async execute(params) {

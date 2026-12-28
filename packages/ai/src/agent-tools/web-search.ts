@@ -16,6 +16,7 @@ import {
   MAX_SEARCH_COUNT,
   MISSING_KEY_REASON,
 } from "./lib/limits.js";
+import { describeOutput } from "./lib/describe-output.js";
 import type { FetchImpl } from "./lib/page.js";
 import { fail, type Failure } from "./lib/result.js";
 import { truncate } from "./lib/text.js";
@@ -318,8 +319,7 @@ export function webSearchTool(
 ): ToolRegistration<typeof SEARCH_PARAMS> {
   return defineTool({
     name: WEB_SEARCH_TOOL_NAME,
-    description:
-      "搜索网页获取相关结果：每条含标题、URL、摘要（正文）、发布时间（有则给出）；入参 query 是搜索词，count 是返回条数（默认 5，上限 10），结果整体会截断以控制长度。无结果时明确返回「无结果」，失败时返回可读的错误原因。",
+    description: `搜索网页获取相关结果：入参 query 是搜索词，count 是返回条数（默认 5，上限 10），结果整体会截断以控制长度。无结果时明确返回「无结果」，失败时返回可读的错误原因。出参：${describeOutput(WEB_SEARCH_STRUCTURED_OUTPUT_SCHEMA)}`,
     parameters: SEARCH_PARAMS,
     structuredOutputSchema: WEB_SEARCH_STRUCTURED_OUTPUT_SCHEMA,
     async execute(params: Static<typeof SEARCH_PARAMS>, _api, context) {
