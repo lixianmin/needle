@@ -15,3 +15,7 @@
 
 - [ ] `bun run build:mutate` 通过
 - [ ] `bun run gates` 全绿
+
+## 尾巴
+
+- （defer，自动结转）1. in-spec / IMPL: `docs/01.memory.md` — spec 范围与 `tasks.md` 2.2 要求补一条「kick 改用独立 detached worktree + 待跑队列」的决策记录，本单未写入；`worklog-12-28T12-31-mutate-detached-worktree--1.md` 已说明原因（edit 被受保护路径闸拒绝，并给出建议文案）。修法：编排者合并后按 worklog 文案补记该条，接手：12-28T12-31-mutate-detached-worktree（编排者合并收尾）。（出处 HEAD 9022d77）
