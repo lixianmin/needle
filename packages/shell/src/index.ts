@@ -84,6 +84,7 @@ function bearer(header: string | null): string | null {
     return null;
   }
 
+  // Stryker disable next-line MethodExpression: HTTP Headers 已按规范裁掉首尾 OWS，header.trim() 在此入口不可观测（等价）
   const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
   return match?.[1] ?? null;
 }
@@ -132,6 +133,7 @@ export function createServerShell(options: ServerShellOptions): ServerShell {
       return ResponseX.unauthorized("未登录或 token 无效");
     }
 
+    // Stryker disable next-line StringLiteral: 路由 `:name` 段必为非空字符串，`?? ""` 兜底不可达（等价）
     const body = await source.logFiles?.read(params.name ?? "");
     if (body === null || body === undefined) {
       return ResponseX.notFound("日志文件不存在");

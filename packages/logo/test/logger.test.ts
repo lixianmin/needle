@@ -45,6 +45,18 @@ describe("newLogger", () => {
     expect(calls[0]?.[999]?.msg).toBe("n 999");
   });
 
+  test("flush 之后缓冲清空，可以继续下一批", () => {
+    const { calls, sink } = collector();
+    const logger = newLogger({ ...base, sinks: [sink] });
+
+    logger.info("a");
+    logger.flush();
+    logger.info("b");
+    logger.flush();
+
+    expect(calls.map((batch) => batch.map((record) => record.msg))).toEqual([["a"], ["b"]]);
+  });
+
   test("warn 立即刷：积压和当前这条一次写出", () => {
     const { calls, sink } = collector();
     const logger = newLogger({ ...base, sinks: [sink] });

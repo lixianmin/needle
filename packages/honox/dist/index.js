@@ -57,6 +57,7 @@ function codeForStatus(status) {
 }
 function normalizeBasePath(basePath) {
     let end = basePath.length;
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: end 到 0 时 basePath[-1] 是 undefined 不再等于 "/"，循环自然停止，判断等价
     while (end > 0 && basePath[end - 1] === "/") {
         end -= 1;
     }

@@ -81,6 +81,25 @@ describe("loadConfig：文件与环境", () => {
   test("YAML 语法错误原样抛出，不被当成「文件缺失」吞掉", () => {
     const dir = configDir({ "app_dev.yml": "a: [1, 2\n" });
     expect(() => loadConfig({ dir, env: "dev" })).toThrow();
+
+    const badCommon = configDir({ "common.yml": "a: [1, 2\n", "app_dev.yml": "b: 1\n" });
+    expect(() => loadConfig({ dir: badCommon, env: "dev" })).toThrow();
+  });
+
+  test("环境配置缺失时带 cause；顶层标量也报错", () => {
+    const dir = configDir({});
+    let caught: unknown;
+    try {
+      loadConfig({ dir, env: "dev" });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error & { cause?: NodeJS.ErrnoException }).cause?.code).toBe("ENOENT");
+
+    const scalar = configDir({ "app_dev.yml": "42\n" });
+    expect(() => loadConfig({ dir: scalar, env: "dev" })).toThrow(/顶层必须是对象/);
   });
 
   test("dir 默认是 <cwd>/config", () => {
@@ -252,6 +271,12 @@ describe("配置工具函数（被 loadConfig 间接用到，也单独钉住）"
     expect(applied).toEqual({ auth: { secret: "b" }, list: [{ x: 1 }] });
     expect(base).toEqual({ auth: { secret: "a" }, list: [{ x: 1 }] });
     expect(applied.auth).not.toBe(base.auth);
+    const appliedList = applied.list as unknown[];
+    expect(appliedList).not.toBe(base.list);
+    expect(appliedList[0]).not.toBe(base.list[0]);
+
+    const nested = applyEnv({ a: { b: 1 } }, { APP_A__C: "2" }, "APP_");
+    expect(nested).toEqual({ a: { b: 1, c: 2 } });
   });
 
   test("readPath：深路径、缺失、穿过数组/非对象", () => {
@@ -319,7 +344,15 @@ describe("取值与合并的边界", () => {
     expect(readPath({ a: [1, 2] }, "a.0")).toBeUndefined();
     expect(readPath({ a: null }, "a.b")).toBeUndefined();
     expect(readPath({ a: 1 }, "a.b")).toBeUndefined();
+    expect(readPath({ a: "abc" }, "a.length")).toBeUndefined();
     expect(readPath({ a: { b: 0 } }, "a.b")).toBe(0);
+  });
+
+  test("assertRequired：键存在但值为 undefined 也算缺失；错误文案用 、 拼接", () => {
+    expect(() => assertRequired({ a: undefined }, ["a"])).toThrow(/a/);
+    expect(() => assertRequired({ a: undefined, b: "" }, ["a", "b"])).toThrow(
+      "配置缺少必填项：a、b（来源：config 目录 + 环境变量覆盖）",
+    );
   });
 
   test("isDev / isFat / isPro 只在对应环境为真", () => {

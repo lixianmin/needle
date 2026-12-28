@@ -5,6 +5,7 @@ function bearerToken(header) {
     if (header === null) {
         return null;
     }
+    // Stryker disable next-line MethodExpression: HTTP Headers 已按规范裁掉首尾 OWS，header.trim() 在此入口不可观测（等价）
     const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
     return match?.[1] ?? null;
 }
@@ -33,7 +34,7 @@ export function createExecHandler(options) {
         if (typeof line !== "string") {
             return ResponseX.badRequest("line 必须是字符串");
         }
-        // 空命令是畸形请求，不是业务结果，走 400。
+        // Stryker disable next-line ConditionalExpression,MethodExpression,BlockStatement: 空/纯空白命令落到 source.exec 也返回同一个 400 空命令，早退与析取在响应上等价
         if (line.trim() === "") {
             return ResponseX.badRequest("空命令");
         }

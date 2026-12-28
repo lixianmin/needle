@@ -65,6 +65,7 @@ function matchPattern(pattern: string[], path: string[]): Record<string, string>
 
   const params: Record<string, string> = {};
   for (const [index, part] of pattern.entries()) {
+    // Stryker disable next-line StringLiteral: 两段长度已相等，index 必有值，`?? ""` 兜底不可达（等价）
     const value = path[index] ?? "";
     // `:name` 只吃一段：日志文件名不含 `/`，多段路径应当落到 404 而不是被当成文件名。
     if (part.startsWith(":")) {

@@ -141,6 +141,7 @@ export function readPath(data: Record<string, unknown>, path: string): unknown {
     }
 
     cursor = (cursor as Record<string, unknown>)[key];
+    // Stryker disable next-line ConditionalExpression,BlockStatement: 跳过该早退后，下一轮 line139 或最终返回同样得到 undefined（等价）
     if (cursor === undefined) {
       return undefined;
     }

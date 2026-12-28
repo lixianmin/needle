@@ -82,6 +82,7 @@ export function createBroadcast(): Broadcast {
 
   return new Broadcast({
     sink(batch) {
+      // Stryker disable next-line ConditionalExpression,BlockStatement: 无连接时跳过编码只是优化，空集合循环无副作用（等价）
       if (connections.size === 0) {
         return;
       }
@@ -195,6 +196,7 @@ export function createSseResponse(init: SseInit): Response {
 
   let closed = false;
   let detach: (() => void) | undefined;
+  // Stryker disable next-line ArrayDeclaration: 初始占位元素会被 teardown 清掉或 unref 空操作，不可观测（等价）
   const timers: ReturnType<typeof setInterval>[] = [];
 
   /** 唯一的清理出口：定时器不清，连接关了也还在每秒读主题。 */
@@ -219,6 +221,7 @@ export function createSseResponse(init: SseInit): Response {
         } catch {
           // 唯一还绕开 teardown 的出口：不清定时器的话连接关了还在每秒读主题。
           teardown();
+          // Stryker disable next-line OptionalChaining: detach 在 start 内同步赋值，出错时必已定义（等价）
           detach?.();
           detach = undefined;
         }
@@ -311,6 +314,7 @@ export function createSseResponse(init: SseInit): Response {
 
     cancel() {
       teardown();
+      // Stryker disable next-line OptionalChaining: detach 在 start 内同步赋值，cancel 时必已定义（等价）
       detach?.();
       detach = undefined;
     },

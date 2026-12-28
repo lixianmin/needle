@@ -63,6 +63,28 @@ describe("createBroadcast", () => {
     expect(broadcast.count()).toBe(0);
   });
 
+  test("没有连接时 sink 是空操作", () => {
+    const broadcast = createBroadcast();
+    expect(() => broadcast.sink([record("nobody")])).not.toThrow();
+    expect(broadcast.count()).toBe(0);
+  });
+
+  test("发送失败的连接被摘掉，其他连接照常收到", () => {
+    const broadcast = createBroadcast();
+    const received: unknown[] = [];
+    broadcast.attach({
+      send: () => {
+        throw new Error("broken");
+      },
+      close: () => {},
+    });
+    broadcast.attach({ send: (_event, data) => received.push(data), close: () => {} });
+
+    broadcast.sink([record("live")]);
+    expect(broadcast.count()).toBe(1);
+    expect(received).toHaveLength(1);
+  });
+
   test("closeAll 关闭所有连接", () => {
     const broadcast = createBroadcast();
     const closed: number[] = [];
@@ -84,14 +106,21 @@ describe("parseTopicSpecs", () => {
     expect(specs[1]?.intervalMs).toBe(1000);
   });
 
-  test("不带间隔时用默认值", () => {
+  test("不带间隔时用默认值；名字两端空白被 trim", () => {
     expect(parseTopicSpecs("mem", topics)[0]?.intervalMs).toBe(5000);
+    expect(parseTopicSpecs(" top : 2000 ", topics)).toEqual([
+      { topic: topics[0]!, intervalMs: 2000 },
+    ]);
+    expect(parseTopicSpecs("mem:", topics)[0]?.intervalMs).toBe(1000);
   });
 
-  test("未知名字被忽略，空串返回空数组", () => {
+  test("未知名字、空串、纯空白、非数字间隔都按规则处理", () => {
     expect(parseTopicSpecs("nope", topics)).toEqual([]);
     expect(parseTopicSpecs("", topics)).toEqual([]);
+    expect(parseTopicSpecs("   ", topics)).toEqual([]);
     expect(parseTopicSpecs(null, topics)).toEqual([]);
+    expect(parseTopicSpecs(":1000,top", topics).map((spec) => spec.topic.name)).toEqual(["top"]);
+    expect(parseTopicSpecs("top:abc", topics)[0]?.intervalMs).toBe(1000);
   });
 });
 
@@ -107,12 +136,43 @@ describe("createSseResponse", () => {
       heartbeatMs: 60_000,
     });
 
-    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
+    expect(response.headers.get("connection")).toBe("keep-alive");
 
     const text = await readFor(response, 100);
     expect(text.startsWith("event: handshake")).toBe(true);
-    expect(text).toContain('"user":"admin"');
-    expect(text).toContain('"name":"help"');
+    const data = text.split("\n").find((line) => line.startsWith("data: "))?.slice(6);
+    expect(JSON.parse(data ?? "{}")).toStrictEqual({
+      title: "node",
+      version: TEST_VERSION,
+      user: "admin",
+      commands: [{ name: "help", note: "列出命令", args: null }],
+      topics: [
+        { name: "top", note: "cpu", intervalMs: 1000 },
+        { name: "mem", note: "内存", intervalMs: 5000 },
+      ],
+    });
+  });
+
+  test("命令带 args 时握手原样带出", async () => {
+    const withArgs = [
+      new Command({ name: "auth", note: "登录", args: "<user>", run: () => ({ kind: "text", text: "" }) }),
+    ];
+    const response = createSseResponse({
+      user: "admin",
+      title: "node",
+      version: TEST_VERSION,
+      commands: withArgs,
+      topics: [],
+      broadcast: createBroadcast(),
+      heartbeatMs: 60_000,
+    });
+    const text = await readFor(response, 100);
+    const data = text.split("\n").find((line) => line.startsWith("data: "))?.slice(6);
+    expect((JSON.parse(data ?? "{}") as { commands: unknown[] }).commands).toStrictEqual([
+      { name: "auth", note: "登录", args: "<user>" },
+    ]);
   });
 
   test("日志帧按批推到流里", async () => {
@@ -150,6 +210,197 @@ describe("createSseResponse", () => {
     const text = await readFor(response, 1200);
     expect(text).toContain("event: topic");
     expect(text).toContain('"name":"top"');
+    expect(text).toContain('"data":{"cpu":1}');
+  });
+
+  test("主题读失败推错误帧而不是断流；快主题不重叠执行", async () => {
+    const originalSet = globalThis.setInterval;
+    const originalClear = globalThis.clearInterval;
+    const callbacks: Array<() => void> = [];
+    globalThis.setInterval = ((fn: () => void) => {
+      callbacks.push(fn);
+      return { fakeTimer: true };
+    }) as unknown as typeof setInterval;
+    globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval;
+    try {
+      const bad = new Topic({
+        name: "bad",
+        note: "失败主题",
+        intervalMs: 1000,
+        read: async () => {
+          throw new Error("boom");
+        },
+      });
+      const badResponse = createSseResponse({
+        user: "admin",
+        title: "node",
+        version: TEST_VERSION,
+        commands: [],
+        topics: [bad],
+        topicSpec: "bad",
+        broadcast: createBroadcast(),
+        heartbeatMs: 60_000,
+      });
+      const badReader = badResponse.body?.getReader();
+      await badReader?.read();
+      callbacks[0]?.();
+      await delay(10);
+      const next = await badReader?.read();
+      const badText = new TextDecoder().decode(next?.value);
+      expect(badText).toContain("event: topic");
+      expect(badText).toContain("boom");
+      await badReader?.cancel();
+
+      callbacks.length = 0;
+      let calls = 0;
+      const releases: Array<() => void> = [];
+      const slow = new Topic({
+        name: "slow",
+        note: "慢主题",
+        intervalMs: 1000,
+        read: async () => {
+          calls += 1;
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return {};
+        },
+      });
+      const slowResponse = createSseResponse({
+        user: "admin",
+        title: "node",
+        version: TEST_VERSION,
+        commands: [],
+        topics: [slow],
+        topicSpec: "slow",
+        broadcast: createBroadcast(),
+        heartbeatMs: 60_000,
+      });
+      const slowReader = slowResponse.body?.getReader();
+      await slowReader?.read();
+      const tick = callbacks[0];
+      tick?.();
+      await delay(5);
+      expect(calls).toBe(1);
+      tick?.();
+      await delay(5);
+      expect(calls).toBe(1);
+      for (const release of releases) {
+        release();
+      }
+
+      await delay(5);
+      tick?.();
+      await delay(5);
+      expect(calls).toBe(2);
+      await slowReader?.cancel();
+    } finally {
+      globalThis.setInterval = originalSet;
+      globalThis.clearInterval = originalClear;
+    }
+  });
+
+  test("默认心跳 2s：短时间内不会发 ping", async () => {
+    const response = createSseResponse({
+      user: "admin",
+      title: "node",
+      version: TEST_VERSION,
+      commands: [],
+      topics: [],
+      broadcast: createBroadcast(),
+    });
+    const text = await readFor(response, 40);
+    expect(text).not.toContain(": ping");
+  });
+
+  test("定时器没有 unref 方法时也不炸", async () => {
+    const originalSet = globalThis.setInterval;
+    const originalClear = globalThis.clearInterval;
+    globalThis.setInterval = ((_fn: () => void) => ({ fakeTimer: true })) as unknown as typeof setInterval;
+    globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval;
+    try {
+      const response = createSseResponse({
+        user: "admin",
+        title: "node",
+        version: TEST_VERSION,
+        commands: [],
+        topics: [],
+        broadcast: createBroadcast(),
+        heartbeatMs: 10,
+      });
+      expect(response.status).toBe(200);
+      await response.body?.cancel();
+    } finally {
+      globalThis.setInterval = originalSet;
+      globalThis.clearInterval = originalClear;
+    }
+  });
+
+  test("取消读端会清掉全部定时器，且之后定时器回调不再读主题", async () => {
+    const originalSet = globalThis.setInterval;
+    const originalClear = globalThis.clearInterval;
+    const handles: Array<{ id: number }> = [];
+    const cleared: unknown[] = [];
+    const callbacks: Array<() => void> = [];
+    globalThis.setInterval = ((fn: () => void) => {
+      callbacks.push(fn);
+      const handle = { id: handles.length };
+      handles.push(handle);
+      return handle;
+    }) as unknown as typeof setInterval;
+    globalThis.clearInterval = ((handle: unknown) => {
+      cleared.push(handle);
+    }) as unknown as typeof clearInterval;
+    try {
+      let reads = 0;
+      const fast = new Topic({
+        name: "fast",
+        note: "",
+        intervalMs: 1000,
+        read: async () => {
+          reads += 1;
+          return {};
+        },
+      });
+      const response = createSseResponse({
+        user: "admin",
+        title: "node",
+        version: TEST_VERSION,
+        commands: [],
+        topics: [fast],
+        topicSpec: "fast",
+        broadcast: createBroadcast(),
+        heartbeatMs: 60_000,
+      });
+      const reader = response.body?.getReader();
+      await reader?.read();
+      expect(handles).toHaveLength(2);
+      await reader?.cancel();
+      expect(cleared).toStrictEqual(handles);
+      callbacks[0]?.();
+      await delay(5);
+      expect(reads).toBe(0);
+    } finally {
+      globalThis.setInterval = originalSet;
+      globalThis.clearInterval = originalClear;
+    }
+  });
+
+  test("broadcast.closeAll 关闭 SSE 流", async () => {
+    const broadcast = createBroadcast();
+    const response = createSseResponse({
+      user: "admin",
+      title: "node",
+      version: TEST_VERSION,
+      commands: [],
+      topics: [],
+      broadcast,
+      heartbeatMs: 60_000,
+    });
+    const reader = response.body?.getReader();
+    await reader?.read();
+    broadcast.closeAll();
+    expect(broadcast.count()).toBe(0);
+    const done = await reader?.read();
+    expect(done?.done).toBe(true);
   });
 
   test("取消读端后连接从 broadcast 摘除", async () => {

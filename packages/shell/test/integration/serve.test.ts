@@ -1,3 +1,6 @@
+import { request as httpRequest } from "node:http";
+import { connect, Socket } from "node:net";
+
 import { describe, expect, test } from "bun:test";
 
 import { serve } from "../../src/node.js";
@@ -46,6 +49,157 @@ describe("serve", () => {
       expect(await res.text()).toBe("aabb");
     } finally {
       await server.close();
+    }
+  });
+
+  test("转发 method / url / 自定义响应头 / 无 body 响应", async () => {
+    const server = await serve(
+      async (req) => {
+        if (new URL(req.url).pathname === "/empty") {
+          return new Response(null, { status: 204, headers: { "x-test": "yes" } });
+        }
+
+        return Response.json({
+          method: req.method,
+          url: req.url,
+          cookie: req.headers.get("set-cookie"),
+        });
+      },
+      { port: 0 },
+    );
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      const empty = await fetch(`${base}/empty`);
+      expect(empty.status).toBe(204);
+      expect(empty.headers.get("x-test")).toBe("yes");
+      expect(await empty.text()).toBe("");
+
+      const body = (await (
+        await fetch(`${base}/probe?x=1`, { method: "POST", body: "hi" })
+      ).json()) as { method: string; url: string };
+      expect(body.method).toBe("POST");
+      expect(body.url).toBe(`${base}/probe?x=1`);
+
+      const arrayHeader = await new Promise<string>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            host: "127.0.0.1",
+            port: server.port,
+            path: "/probe",
+            headers: { "set-cookie": ["a=1", "b=2"] },
+          },
+          (res) => {
+            let text = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk: string) => {
+              text += chunk;
+            });
+            res.on("end", () => resolve(text));
+          },
+        );
+        req.on("error", reject);
+        req.end();
+      });
+      expect(JSON.parse(arrayHeader)).toMatchObject({ cookie: expect.stringContaining("a=1") });
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("缺少 Host 头的 HTTP/1.0 请求也能构出 URL", async () => {
+    const server = await serve(async (req) => new Response(req.url), { port: 0 });
+    try {
+      const text = await new Promise<string>((resolve, reject) => {
+        const socket = connect(server.port, "127.0.0.1", () => {
+          socket.write("GET / HTTP/1.0\r\n\r\n");
+        });
+        let data = "";
+        socket.setEncoding("utf8");
+        socket.on("data", (chunk: string) => {
+          data += chunk;
+        });
+        socket.on("end", () => resolve(data));
+        socket.on("error", reject);
+      });
+      expect(text.endsWith("http://localhost/")).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("大流式响应完整送达（覆盖背压路径）", async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(97);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 32) {
+          controller.close();
+          return;
+        }
+
+        sent += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const server = await serve(async () => new Response(stream), { port: 0 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.port}/`);
+      const text = await res.text();
+      expect(text.length).toBe(32 * 64 * 1024);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("端口占用时 serve reject；close 不依赖 timer.unref", async () => {
+    const first = await serve(async () => new Response("ok"), { port: 0 });
+    try {
+      await expect(serve(async () => new Response("x"), { port: first.port })).rejects.toBeDefined();
+
+      const originalSet = globalThis.setTimeout;
+      globalThis.setTimeout = (() => ({ fakeTimer: true })) as unknown as typeof setTimeout;
+      try {
+        await expect(first.close()).resolves.toBeUndefined();
+      } finally {
+        globalThis.setTimeout = originalSet;
+      }
+    } finally {
+      await first.close().catch(() => {});
+    }
+  });
+
+  test("连接关闭后从内部集合摘除：close 定时器不再 destroy 已关闭 socket", async () => {
+    const server = await serve(async () => new Response("ok"), { port: 0 });
+    const oneShot = (): Promise<void> =>
+      new Promise((resolve, reject) => {
+        const socket = connect(server.port, "127.0.0.1", () => {
+          socket.write("GET / HTTP/1.0\r\nHost: x\r\n\r\n");
+        });
+        socket.on("data", () => {});
+        socket.once("end", () => resolve());
+        socket.once("error", reject);
+      });
+
+    await oneShot();
+    await oneShot();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const originalDestroy = Socket.prototype.destroy;
+    let extraDestroy = 0;
+    Socket.prototype.destroy = function patchedDestroy(this: Socket) {
+      if (this.destroyed) {
+        extraDestroy += 1;
+      }
+
+      return originalDestroy.call(this);
+    };
+
+    try {
+      await server.close();
+      await new Promise((resolve) => setTimeout(resolve, 320));
+      expect(extraDestroy).toBe(0);
+    } finally {
+      Socket.prototype.destroy = originalDestroy;
     }
   });
 

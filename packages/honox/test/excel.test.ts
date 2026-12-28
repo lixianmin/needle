@@ -1,11 +1,27 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { writeXlsx } from "hucre/xlsx";
 
-import { createMetadata } from "../src/excel.js";
+const require = createRequire(import.meta.url);
+const realFs = require("node:fs") as typeof import("node:fs");
+let readdirSyncOverride: { dir: string; names: string[] } | undefined;
+
+mock.module("node:fs", () => ({
+  ...realFs,
+  readdirSync: ((path: unknown, options?: unknown) => {
+    if (readdirSyncOverride !== undefined && String(path) === readdirSyncOverride.dir) {
+      return readdirSyncOverride.names;
+    }
+
+    return (realFs.readdirSync as unknown as (p: unknown, o?: unknown) => unknown)(path, options);
+  }) as typeof realFs.readdirSync,
+}));
+
+const { createMetadata } = await import("../src/excel.js");
 
 type Cell = string | number | null;
 
@@ -349,6 +365,22 @@ describe("目录扫描与后缀分派", () => {
     await expect(metadata.load(dir)).rejects.toThrow(/sheet 名重复：BotTemplate/);
   });
 
+  test("同名 sheet 报错按文件名排序，不受 readdirSync 返回顺序影响", async () => {
+    const dir = await metadataDir([
+      { file: "B.xlsx", sheets: [{ name: "BotTemplate", rows: [["id"], [2]] }] },
+      { file: "A.xlsx", sheets: [{ name: "BotTemplate", rows: [["id"], [1]] }] },
+    ]);
+
+    readdirSyncOverride = { dir, names: ["B.xlsx", "A.xlsx"] };
+    try {
+      await expect(createMetadata().load(dir)).rejects.toThrow(
+        /sheet 名重复：BotTemplate（A\.xlsx 与 B\.xlsx）/,
+      );
+    } finally {
+      readdirSyncOverride = undefined;
+    }
+  });
+
   test("目录不存在抛错带路径", async () => {
     const missing = join(tmpdir(), "honox-md-does-not-exist");
     const metadata = createMetadata();
@@ -442,6 +474,157 @@ describe("表头与行归一（变异测试压出来的）", () => {
 
     expect(metadata.template("BotTemplate").all()).toEqual([]);
     expect(metadata.template("BotTemplate").get(1)).toBeUndefined();
+  });
+});
+
+describe("句柄 name 与视图缓存", () => {
+  class CacheTemplate {
+    public id = 0;
+    public tags: string[] = [];
+  }
+
+  class CacheConfig {
+    public id = 0;
+    public tags: string[] = [];
+  }
+
+  test("Template / Config 的 name 就是 sheet 名", async () => {
+    const dir = await oneFile("BotTemplate", [["id"], [1]]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+    expect(metadata.template("BotTemplate").name).toBe("BotTemplate");
+    expect(metadata.template(CacheTemplate, "BotTemplate").name).toBe("BotTemplate");
+    expect(metadata.config(CacheConfig, "BotTemplate").name).toBe("BotTemplate");
+  });
+
+  test("无 schema 时两个句柄共享同一行对象；有 schema 时视图按版本缓存", async () => {
+    const dir = await oneFile("BotTemplate", [
+      ["id", "tags"],
+      [1, "a|b"],
+    ]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+
+    const a = metadata.template("BotTemplate");
+    const b = metadata.template("BotTemplate");
+    expect(a.get(1)).toBe(b.get(1));
+
+    const shaped = metadata.template(CacheTemplate, "BotTemplate");
+    const first = shaped.all();
+    expect(shaped.all()).toBe(first);
+    expect(first[0]).toStrictEqual({ id: 1, tags: ["a", "b"] });
+  });
+
+  test("Config 拆列视图也按版本缓存", async () => {
+    const dir = await oneFile("TagsConfig", [["id", "tags"], [1, "a|b"]]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+
+    const cfg = metadata.config(CacheConfig, "TagsConfig");
+    const first = cfg.get();
+    expect(cfg.get()).toBe(first);
+    expect(first).toStrictEqual({ id: 1, tags: ["a", "b"] });
+  });
+
+  test("找不到表时多个已加载名字用 、 分隔", async () => {
+    const dir = await metadataDir([
+      {
+        file: "Both.xlsx",
+        sheets: [
+          { name: "BotTemplate", rows: [["id"], [1]] },
+          { name: "ApcTemplate", rows: [["id"], [7]] },
+        ],
+      },
+    ]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+    expect(() => metadata.template("Missing").get(1)).toThrow(
+      /已加载：BotTemplate、ApcTemplate/,
+    );
+  });
+});
+
+describe("表头与拆列的边界", () => {
+  test("null 表头列被丢掉", async () => {
+    const dir = await oneFile("BotTemplate", [
+      ["id", null, "name"],
+      [1, null, "x"],
+    ]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+    expect(metadata.template("BotTemplate").get(1)).toStrictEqual({ id: 1, name: "x" });
+  });
+
+  test("整行都是空串时当空行跳过", async () => {
+    const dir = await oneFile("BotTemplate", [
+      ["id", "name"],
+      ["", ""],
+      [1, "x"],
+    ]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+    expect(metadata.template("BotTemplate").all()).toStrictEqual([{ id: 1, name: "x" }]);
+  });
+
+  test("separators 键按列名大小写回退；空串分隔符回退默认 |", async () => {
+    class UpperSep {
+      public static readonly separators = { Tags: ",", tags: ";" };
+      public id = 0;
+      public Tags: string[] = [];
+    }
+    const upperDir = await oneFile("UpperSepTemplate", [
+      ["id", "tags"],
+      [1, "a,b"],
+    ]);
+    const upper = createMetadata();
+    await upper.load(upperDir);
+    expect(upper.template(UpperSep, "UpperSepTemplate").get(1) as unknown).toStrictEqual({
+      id: 1,
+      tags: ["a", "b"],
+    });
+
+    class LowerSep {
+      public static readonly separators = { tags: "," };
+      public id = 0;
+      public Tags: string[] = [];
+    }
+    const lowerDir = await oneFile("LowerSepTemplate", [
+      ["id", "tags"],
+      [1, "a,b"],
+    ]);
+    const lower = createMetadata();
+    await lower.load(lowerDir);
+    expect(lower.template(LowerSep, "LowerSepTemplate").get(1) as unknown).toStrictEqual({
+      id: 1,
+      tags: ["a", "b"],
+    });
+
+    class EmptySep {
+      public static readonly separators = { tags: "" };
+      public id = 0;
+      public tags: string[] = [];
+    }
+    const emptyDir = await oneFile("EmptySepTemplate", [
+      ["id", "tags"],
+      [1, "a|b"],
+    ]);
+    const empty = createMetadata();
+    await empty.load(emptyDir);
+    expect(empty.template(EmptySep, "EmptySepTemplate").get(1)).toStrictEqual({
+      id: 1,
+      tags: ["a", "b"],
+    });
+  });
+
+  test("表里没有的数组列不造幽灵字段", async () => {
+    class GhostTemplate {
+      public id = 0;
+      public tags: string[] = [];
+    }
+    const dir = await oneFile("GhostTemplate", [["id"], [1]]);
+    const metadata = createMetadata();
+    await metadata.load(dir);
+    expect(metadata.template(GhostTemplate, "GhostTemplate").get(1) as unknown).toStrictEqual({ id: 1 });
   });
 });
 

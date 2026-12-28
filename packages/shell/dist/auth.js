@@ -10,6 +10,7 @@ function equalBytes(a, b) {
         return false;
     }
     let diff = 0;
+    // Stryker disable next-line EqualityOperator: 多跑一次 undefined ^ undefined = 0，结果不变（等价）
     for (let i = 0; i < a.length; i += 1) {
         diff |= a[i] ^ b[i];
     }
@@ -32,6 +33,7 @@ function fromBase64Url(text) {
         const padded = text.replace(/-/g, "+").replace(/_/g, "/");
         const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, "="));
         const bytes = new Uint8Array(binary.length);
+        // Stryker disable next-line EqualityOperator: Uint8Array 越界写入被忽略，多跑一次循环不改变结果（等价）
         for (let i = 0; i < binary.length; i += 1) {
             bytes[i] = binary.charCodeAt(i);
         }
@@ -42,7 +44,9 @@ function fromBase64Url(text) {
     }
 }
 async function sign(secret, payload) {
-    const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, 
+    // Stryker disable next-line BooleanLiteral: 密钥只在内部用于 sign，永不导出，extractable 不可观测（等价）
+    false, ["sign"]);
     return new Uint8Array(await crypto.subtle.sign("HMAC", key, payload));
 }
 export function createAuth(options) {
@@ -100,7 +104,11 @@ export function createAuth(options) {
             const [payloadText, signatureText] = parts;
             const payloadBytes = fromBase64Url(payloadText);
             const signatureBytes = fromBase64Url(signatureText);
-            if (payloadBytes === null || signatureBytes === null) {
+            // Stryker disable next-line ConditionalExpression,BlockStatement: payloadBytes 为 null 时后续验证路径最终都在 try 内失败并被捕获，仍返回 null（等价）
+            if (payloadBytes === null) {
+                return null;
+            }
+            if (signatureBytes === null) {
                 return null;
             }
             const expected = await sign(keyBytes, encoder.encode(payloadText));
@@ -109,6 +117,7 @@ export function createAuth(options) {
             }
             try {
                 const decoded = JSON.parse(new TextDecoder().decode(payloadBytes));
+                // Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: 非对象/null 载荷后续解构或字段校验同样返回 null（等价）
                 if (typeof decoded !== "object" || decoded === null) {
                     return null;
                 }
