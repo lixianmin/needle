@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-schema";
 
 import type { JevProviderKind } from "../providers/index.js";
+import { describeOutput } from "./lib/describe-output.js";
 import { SAG_SEARCH_TOOL_NAME } from "./names.js";
 import { SearchUnavailableError } from "./sag/errors.js";
 import {
@@ -336,7 +337,7 @@ const DESCRIPTION = [
 export function createSagTool(options: SagToolOptions): ToolRegistration<typeof PARAMETERS> {
   return defineTool({
     name: SAG_SEARCH_TOOL_NAME,
-    description: DESCRIPTION,
+    description: `${DESCRIPTION}出参：${describeOutput(SAG_STRUCTURED_OUTPUT_SCHEMA)}`,
     parameters: PARAMETERS,
     structuredOutputSchema: SAG_STRUCTURED_OUTPUT_SCHEMA,
     async execute(params: Static<typeof PARAMETERS>) {

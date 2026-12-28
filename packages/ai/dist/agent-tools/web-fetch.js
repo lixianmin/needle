@@ -5,6 +5,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { logo } from "@needle/logo";
 import { envDeps } from "./deps.js";
+import { describeOutput } from "./lib/describe-output.js";
 import { clampMaxChars, fetchPage } from "./lib/page.js";
 import { redactUrl } from "./lib/url.js";
 import { WEB_FETCH_TOOL_NAME } from "./names.js";
@@ -28,7 +29,7 @@ export async function fetchOf(deps, params, signal) {
 export function webFetchTool(deps = envDeps()) {
     return defineTool({
         name: WEB_FETCH_TOOL_NAME,
-        description: "抓一个网页并转成纯文本（只发 GET、不带 cookie / 自定义头、只放 http/https）。返回首行元信息（最终 URL / 状态码 / content-type / 字节数）加正文；本机 / 内网地址不拒绝，但回执首行会标明来源。重定向由 fetch 自动跟跳（首跳校验 http/https 与凭据）；响应体流式读取最多 5 MiB，到上限停止并保留已读内容；图片 / PDF 等非文本类型直接报不支持；非 2xx 直接报失败。正文默认保留 20000 字符（maxChars 可调，上限 100000）。",
+        description: `抓一个网页并转成纯文本（只发 GET、不带 cookie / 自定义头、只放 http/https）。返回首行元信息（最终 URL / 状态码 / content-type / 字节数）加正文；本机 / 内网地址不拒绝，但回执首行会标明来源。重定向由 fetch 自动跟跳（首跳校验 http/https 与凭据）；响应体流式读取最多 5 MiB，到上限停止并保留已读内容；图片 / PDF 等非文本类型直接报不支持；非 2xx 直接报失败。正文默认保留 20000 字符（maxChars 可调，上限 100000）。出参：${describeOutput(FETCH_STRUCTURED_OUTPUT_SCHEMA)}`,
         parameters: FETCH_PARAMS,
         structuredOutputSchema: FETCH_STRUCTURED_OUTPUT_SCHEMA,
         async execute(params, _api, context) {

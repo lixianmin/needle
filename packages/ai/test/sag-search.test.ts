@@ -1,7 +1,7 @@
 /**
  * `sag_search` 的纯逻辑：文本格式、校验、总时限、检索不可用与工具壳。
  */
-import { compile } from "@earendil-works/pi-schema";
+import { compile, type Schema } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -20,6 +20,7 @@ import {
   type SagSearchResult,
   SearchUnavailableError,
 } from "../src/agent-tools/sag-search.js";
+import { describeOutput } from "../src/agent-tools/lib/describe-output.js";
 import { runnerOf } from "./test-doubles.js";
 
 const TRACE = { scorer: "systemone", degraded: false, rounds: [], durationMs: 12 };
@@ -306,7 +307,11 @@ describe("createSagTool", () => {
     expect(tool.description).not.toContain("本书");
     expect(tool.description).not.toContain("书内");
     expect(tool.description).not.toContain("书里");
-    expect(tool.description).not.toContain("页码");
+    expect(tool.description).toContain(describeOutput(tool.structuredOutputSchema as Schema));
+    expect(tool.description).toContain("ok（boolean，必选）：检索是否成功");
+    expect(tool.description).toContain("queries（string[]，必选）：一条检索查询");
+    expect(tool.description).toContain("hits[].unitId（string，必选）：命中单元标识");
+    expect(tool.description).toContain("evidenceIds（string[]，必选）：证据单元标识");
   });
 
   test("参数 schema：queries 必填、rounds 可选 1/2，且保持开放", () => {

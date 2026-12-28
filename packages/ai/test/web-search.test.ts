@@ -3,10 +3,16 @@
  *
  * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
-import { compile } from "@earendil-works/pi-schema";
+import { compile, type Schema } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
-import { MISSING_KEY_REASON, WEB_SEARCH_TOOL_NAME, webSearchTool, webTraceOf } from "../src/index.js";
+import {
+  describeOutput,
+  MISSING_KEY_REASON,
+  WEB_SEARCH_TOOL_NAME,
+  webSearchTool,
+  webTraceOf,
+} from "../src/index.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 /** 一条搜得到的结果：字段与 DeepSeek 官方响应同形。 */
@@ -39,10 +45,14 @@ describe("web_search", () => {
     const tool = webSearchTool(depsOf(() => new Response("{}")).deps);
 
     expect(tool.description).toContain("搜索网页");
-    expect(tool.description).toContain("标题");
-    expect(tool.description).toContain("URL");
-    expect(tool.description).toContain("摘要");
-    expect(tool.description).toContain("发布时间");
+    expect(tool.description).toContain(describeOutput(tool.structuredOutputSchema as Schema));
+    expect(tool.description).toContain("count（integer，必选）：接口返回的总条数");
+    expect(tool.description).toContain("results[].title（string，必选）：结果标题");
+    expect(tool.description).toContain("results[].url（string，必选）：结果链接");
+    expect(tool.description).toContain("results[].snippet（string，必选）：结果摘要");
+    expect(tool.description).toContain(
+      "results[].publishedAt（string，可选）：发布时间（有则给出）",
+    );
     expect(tool.description).toContain("query");
     expect(tool.description).toContain("count");
     expect(tool.description).toContain("默认 5");

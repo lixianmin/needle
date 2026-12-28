@@ -3,11 +3,11 @@
  *
  * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
-import { compile } from "@earendil-works/pi-schema";
+import { compile, type Schema } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
 import { MAX_MAX_CHARS } from "../src/agent-tools/lib/limits.js";
-import { webFetchTool } from "../src/index.js";
+import { describeOutput, webFetchTool } from "../src/index.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 describe("web_fetch", () => {
@@ -84,6 +84,10 @@ describe("web_fetch", () => {
     expect(tool.description).not.toContain("每跳复验");
     expect(tool.description).not.toContain("最多 5 跳");
     expect(tool.description).not.toContain("2 MiB");
+    expect(tool.description).toContain(describeOutput(tool.structuredOutputSchema as Schema));
+    expect(tool.description).toContain("url（string，必选）：最终 URL");
+    expect(tool.description).toContain("status（integer，必选）：HTTP 状态码");
+    expect(tool.description).toContain("local（boolean，必选）：是否本机 / 内网地址");
   });
 
   test("structuredOutput：schema 存在，返回值通过校验，字段形状与反例", async () => {
