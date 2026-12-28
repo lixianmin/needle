@@ -279,6 +279,7 @@ interface BufferedRecord {
 }
 
 export function newLogger(options: LoggerOptions = {}): Logger {
+  // Stryker disable next-line ArrayDeclaration: 初始占位元素只会在 dispose 遍历时被当作无 close 的 sink 跳过，不可观测（等价）
   return buildLogger(options, { disposed: false, buffer: [], timer: undefined, sinkLists: [] });
 }
 
@@ -320,6 +321,7 @@ function buildLogger(options: LoggerOptions, state: LoggerState): Logger {
 
   function flush(): void {
     clearTimer();
+    // Stryker disable next-line ConditionalExpression,BlockStatement: 空 buffer 继续往下只会遍历空数组，对 sink 无调用（等价）
     if (state.buffer.length === 0) {
       return;
     }

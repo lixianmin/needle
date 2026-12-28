@@ -48,11 +48,11 @@ describe("createRouter", () => {
 
   test(":name 解出一个路径段并解码", async () => {
     const router = createRouter({ routes: routes() });
-    expect(await hit(router, "/log/info.log")).toMatchObject({
-      body: "info.log",
-      params: { name: "info.log" },
-    });
-    expect(await hit(router, "/log/a%20b.log")).toMatchObject({ params: { name: "a b.log" } });
+    const hitInfo = await hit(router, "/log/info.log");
+    expect(hitInfo).toMatchObject({ body: "info.log", params: { name: "info.log" } });
+    expect(hitInfo?.params).toStrictEqual({ name: "info.log" });
+    const hitEncoded = await hit(router, "/log/a%20b.log");
+    expect(hitEncoded?.params).toStrictEqual({ name: "a b.log" });
   });
 
   test("参数只吃一段：多段或空段都不匹配", async () => {
@@ -86,9 +86,11 @@ describe("normalizeBasePath", () => {
   test("补前导斜杠、去尾随斜杠，根路径归一成空串", () => {
     expect(normalizeBasePath("")).toBe("");
     expect(normalizeBasePath("/")).toBe("");
+    expect(normalizeBasePath("///")).toBe("");
     expect(normalizeBasePath("shell")).toBe("/shell");
     expect(normalizeBasePath("/shell/")).toBe("/shell");
     expect(normalizeBasePath("/shell//")).toBe("/shell");
+    expect(normalizeBasePath("//shell//")).toBe("/shell");
   });
 });
 

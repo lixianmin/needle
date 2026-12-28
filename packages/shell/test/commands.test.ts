@@ -37,6 +37,7 @@ describe("CommandError", () => {
   test("保留 message 且是 Error 子类", () => {
     const error = new CommandError("boom");
     expect(error.message).toBe("boom");
+    expect(error.name).toBe("CommandError");
     expect(error instanceof Error).toBe(true);
     expect(error instanceof CommandError).toBe(true);
   });

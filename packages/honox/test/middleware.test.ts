@@ -260,6 +260,72 @@ describe("兜底日志", () => {
     expect(records).toHaveLength(0);
   });
 
+  test("慢请求阈值边界：durationMs 恰好等于 slowMs 也记", async () => {
+    const { app, records } = setup({ slowMs: 5 });
+    app.allowAnonymous(["/edge"]);
+    app.get("/edge", (ctx) => ctx.json({ ok: true }));
+
+    const original = performance.now;
+    let call = 0;
+    Object.defineProperty(performance, "now", {
+      configurable: true,
+      value: () => {
+        call += 1;
+        return call === 1 ? 100 : 105;
+      },
+    });
+    try {
+      await app.request("/edge");
+    } finally {
+      Object.defineProperty(performance, "now", { configurable: true, value: original });
+    }
+
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ path: "/edge", status: 200, level: "warn", durationMs: 5 });
+  });
+
+  test("慢请求不补记 401 / 404（它们各自已有日志行）", async () => {
+    const original = performance.now;
+    let call = 0;
+    const fakeNow = () => {
+      call += 1;
+      return call === 1 ? 10 : 100;
+    };
+
+    Object.defineProperty(performance, "now", { configurable: true, value: fakeNow });
+    try {
+      const denied = setup({ slowMs: 5 });
+      denied.app.get("/denied", (ctx) => ctx.text("ok"));
+      await denied.app.request("/denied");
+      expect(denied.records).toHaveLength(1);
+      expect(denied.records[0]).toMatchObject({ status: 401 });
+
+      call = 0;
+      const missing = setup({ slowMs: 5 });
+      missing.app.allowAnonymous(["/gone"]);
+      await missing.app.request("/gone");
+      expect(missing.records).toHaveLength(1);
+      expect(missing.records[0]).toMatchObject({ status: 404 });
+    } finally {
+      Object.defineProperty(performance, "now", { configurable: true, value: original });
+    }
+  });
+
+  test("非 Error 抛出时日志仍带已解出的 uid", async () => {
+    const { app, records } = setup();
+    app.allowAnonymous(["/weird"]);
+    app.get("/weird", () => {
+      throw "字符串";
+    });
+    const token = await sign({ sub: "u1" }, SECRET, "HS256");
+
+    await expect(
+      app.request("/weird", { headers: { authorization: `Bearer ${token}` } }),
+    ).rejects.toBe("字符串");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ path: "/weird", status: 500, uid: "u1" });
+  });
+
   test("业务自装 onError：500 仍有日志", async () => {
     const { app, records } = setup();
     app.allowAnonymous(["/own"]);

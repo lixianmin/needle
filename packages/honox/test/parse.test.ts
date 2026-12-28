@@ -126,6 +126,16 @@ describe("parseBody", () => {
     const { error } = await parseBodyOf(strict, { a: 1, b: 2 });
     expect(messageOf(error)).toBe("body /b unknown field");
   });
+
+  test("裸 schema 没有 items / properties 时补默认值不改动原值", async () => {
+    const rawArray = { type: "array" } as unknown as Schema;
+    const arrResult = await parseBodyOf(rawArray, [{}]);
+    expect(arrResult.error).toBeUndefined();
+
+    const rawObject = { type: "object" } as unknown as Schema;
+    const objResult = await parseBodyOf(rawObject, { a: 1 });
+    expect(objResult.error).toBeUndefined();
+  });
 });
 
 describe("parseQuery", () => {

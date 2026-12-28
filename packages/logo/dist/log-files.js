@@ -11,6 +11,7 @@ const TAIL_WINDOW_BYTES = 4 * 1024;
 /** 窗口上限：单行超大（几 MB 的 JSON）时放弃凑满 5 行，sample 是展示不是全文。 */
 const TAIL_WINDOW_MAX_BYTES = 1024 * 1024;
 function clipSampleLine(line) {
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: 短于/等于 200 的行 slice(0,200) 与原文相同，条件两侧等价
     return line.length > SAMPLE_LINE_MAX_CHARS ? line.slice(0, SAMPLE_LINE_MAX_CHARS) : line;
 }
 /**
@@ -35,7 +36,9 @@ async function readTailSample(path, size) {
             if (start > 0) {
                 lines = lines.slice(1);
             }
+            // Stryker disable next-line ConditionalExpression,ArithmeticOperator,BlockStatement: 条件判空与 pop 只会删空串，下一行 filter(line !== "") 同样删除全部空串（等价）
             if (lines[lines.length - 1] === "") {
+                // Stryker disable next-line CallExpression: pop 只删掉空尾行，下一行 filter 同样删除所有空串（等价）
                 lines.pop();
             }
             lines = lines.filter((line) => line !== "");
@@ -100,6 +103,7 @@ export function createLogFiles(options) {
                 return null;
             }
             const full = resolve(dir, name);
+            // Stryker disable next-line ConditionalExpression,BlockStatement: isLogFile 已拒绝分隔符，resolve(dir,name) 等于 join 且落在 dir 下，该检查在当前入口约束下不可达
             if (full !== join(dir, name) || !full.startsWith(dir + sep)) {
                 return null;
             }

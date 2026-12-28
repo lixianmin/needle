@@ -4,10 +4,17 @@ import { MongoClient } from "mongodb";
 import { createMongo } from "../src/mongo.js";
 
 function fakeClient() {
-  const calls = { dbNames: [] as (string | undefined)[], closed: 0, sessions: 0 };
+  const calls = {
+    dbNames: [] as (string | undefined)[],
+    dbArgCounts: [] as number[],
+    closed: 0,
+    sessions: 0,
+  };
   const client = {
-    db(name?: string) {
+    db(...args: [string?]) {
+      const name = args[0];
       calls.dbNames.push(name);
+      calls.dbArgCounts.push(args.length);
       return { databaseName: name ?? "from-uri" };
     },
     withSession: async (fn: (session: unknown) => Promise<unknown>) => {
@@ -34,6 +41,13 @@ describe("createMongo", () => {
     const mongo = createMongo({ uri: "mongodb://x/y", client });
     expect((mongo.db() as unknown as { databaseName: string }).databaseName).toBe("from-uri");
     expect(calls.dbNames).toEqual([undefined]);
+    expect(calls.dbArgCounts).toEqual([0]);
+  });
+
+  test("client getter 返回注入的连接", () => {
+    const { client } = fakeClient();
+    const mongo = createMongo({ uri: "mongodb://x/y", client });
+    expect(mongo.client).toBe(client);
   });
 
   test("withTransaction 把 session 交给回调", async () => {

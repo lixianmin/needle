@@ -120,7 +120,49 @@ describe("/exec 适配器", () => {
 
   test("非 JSON body 返回 400", async () => {
     const { handler } = await setup();
-    expect((await handler(post("not json"))).status).toBe(400);
+    const res = await handler(post("not json"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ code: "bad_request", message: "body 必须是 JSON" });
+  });
+
+  test("body 是 null 或 line 非字符串时给出明确 message", async () => {
+    const { handler } = await setup();
+    const nullBody = await handler(post("null"));
+    expect(nullBody.status).toBe(400);
+    expect(await nullBody.json()).toEqual({ code: "bad_request", message: "line 必须是字符串" });
+
+    const badLine = await handler(post(JSON.stringify({ line: 42 })));
+    expect(badLine.status).toBe(400);
+    expect(await badLine.json()).toEqual({ code: "bad_request", message: "line 必须是字符串" });
+  });
+
+  test("非 Bearer 授权头按未带 token 处理", async () => {
+    const { handler } = await setup();
+    const res = await handler(
+      new Request("https://x/exec", {
+        method: "POST",
+        headers: { authorization: "Basic abc" },
+        body: JSON.stringify({ line: "help" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  test("字面量 Stryker was here! 不是空命令", async () => {
+    const { handler } = await setup();
+    const res = await handler(post(JSON.stringify({ line: "Stryker was here!" })));
+    expect(await res.json()).toEqual({ code: "bad_request", message: "unknown command: Stryker" });
+  });
+
+  test("source 返回 bad_request 映射为 400", async () => {
+    const handler = createExecHandler({
+      source: {
+        exec: async () => ({ ok: false as const, code: "bad_request" as const, error: "bad" }),
+      } as never,
+    });
+    const res = await handler(post(JSON.stringify({ line: "x" })));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ code: "bad_request", message: "bad" });
   });
 
   test("声明长度超限时不必读完 body 就返回 413", async () => {

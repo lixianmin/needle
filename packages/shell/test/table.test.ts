@@ -34,6 +34,17 @@ describe("table()", () => {
     expect(output.rows).toEqual([]);
   });
 
+  test("缺字段补 null，不把 undefined 漏给渲染层", () => {
+    const output = io.output([
+      { path: "/a", reads: 0, bytes: undefined as never, hitRate: 1 },
+    ]);
+    if (output.kind !== "table") {
+      throw new Error("应该是 table");
+    }
+
+    expect(output.rows).toStrictEqual([["/a", 0, null, 1]]);
+  });
+
   test("链接单元格原样透传", () => {
     const files = table<{ file: LinkedCell; size: number }>({ file: {}, size: { format: "bytes" } });
     const link = { text: "info.log", href: "/shell/log/info.log" };

@@ -59,7 +59,10 @@ function loadWorkbook(path) {
 }
 /** 首行当表头：trim + 小写；空表头列直接丢掉（合并单元格常留空）。 */
 function headerOf(rows) {
-    return (rows[0] ?? []).map((value) => value === null || value === undefined ? "" : String(value).trim().toLowerCase());
+    // Stryker disable next-line ArrayDeclaration: rows 为空时 rows.slice(1) 也为空，表头内容不可观测（等价）
+    return (rows[0] ?? []).map((value) => 
+    // Stryker disable next-line ConditionalExpression: hucre 的 CellValue 不会产出 undefined；null 与空串分支由表头测试钉住
+    value === null || value === undefined ? "" : String(value).trim().toLowerCase());
 }
 /** 把二维表转成对象数组；这里不用 hucre 的 sheetToObjects，因为它不做小写归一。 */
 function toRecords(worksheet) {
@@ -77,13 +80,16 @@ function toRecords(worksheet) {
 }
 /** 整行为空是 Excel 的常态（格式化过的空行），不该当成"缺 id"报错。 */
 function isEmptyRow(row) {
-    return Object.values(row).every((value) => value === null || value === undefined || value === "");
+    return Object.values(row).every(
+    // Stryker disable next-line ConditionalExpression: toRecords 把缺格归一成 null，undefined 分支不进入数据（等价）
+    (value) => value === null || value === undefined || value === "");
 }
 function classify(sheetName) {
     if (sheetName.endsWith(TEMPLATE_SUFFIX)) {
         return "template";
     }
     if (sheetName.endsWith(CONFIG_SUFFIX)) {
+        // Stryker disable next-line StringLiteral: 非 template 且非 null 都走 config 分支，返回值具体字符串不可观测（等价）
         return "config";
     }
     return null;
@@ -114,6 +120,7 @@ function applySplit(row, columns) {
         }
         const value = row[column];
         shaped[column] =
+            // Stryker disable next-line ConditionalExpression: toRecords 把缺格归一成 null，undefined 分支不进入数据（等价）
             value === null || value === undefined || value === ""
                 ? []
                 : String(value)
@@ -152,6 +159,7 @@ function toTemplateTable(path, sheetName, rows) {
         }
         const excelRow = index + 2;
         const id = row.id;
+        // Stryker disable next-line LogicalOperator: xlsx 读出的 number 都是有限值，typeof 检查已拦住非数字（等价）
         if (typeof id !== "number" || !Number.isFinite(id)) {
             throw new Error(`${path}#${sheetName} 第 ${excelRow} 行 id 不是数字：${id === undefined ? "(缺列)" : String(id)}`);
         }
@@ -248,6 +256,7 @@ export function createMetadata() {
         const columns = type === undefined ? new Map() : arrayColumnsOf(type);
         let cachedVersion = -1;
         let byId = new Map();
+        // Stryker disable next-line ArrayDeclaration: 首次 view() 必然重建并赋值 list，初始占位值不可观测（等价）
         let list = [];
         /**
          * 拆列视图按句柄缓存；version 变了（重新 load）就重建，

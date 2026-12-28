@@ -26,6 +26,7 @@ const TAIL_WINDOW_BYTES = 4 * 1024;
 const TAIL_WINDOW_MAX_BYTES = 1024 * 1024;
 
 function clipSampleLine(line: string): string {
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: 短于/等于 200 的行 slice(0,200) 与原文相同，条件两侧等价
   return line.length > SAMPLE_LINE_MAX_CHARS ? line.slice(0, SAMPLE_LINE_MAX_CHARS) : line;
 }
 
@@ -53,7 +54,9 @@ async function readTailSample(path: string, size: number): Promise<string> {
         lines = lines.slice(1);
       }
 
+      // Stryker disable next-line ConditionalExpression,ArithmeticOperator,BlockStatement: 条件判空与 pop 只会删空串，下一行 filter(line !== "") 同样删除全部空串（等价）
       if (lines[lines.length - 1] === "") {
+        // Stryker disable next-line CallExpression: pop 只删掉空尾行，下一行 filter 同样删除所有空串（等价）
         lines.pop();
       }
 
@@ -127,6 +130,7 @@ export function createLogFiles(options: LogFilesOptions): LogFiles {
       }
 
       const full = resolve(dir, name);
+      // Stryker disable next-line ConditionalExpression,BlockStatement: isLogFile 已拒绝分隔符，resolve(dir,name) 等于 join 且落在 dir 下，该检查在当前入口约束下不可达
       if (full !== join(dir, name) || !full.startsWith(dir + sep)) {
         return null;
       }

@@ -179,6 +179,7 @@ function createSubCommand(name: "sub" | "unsub"): Command {
  */
 export function createBuiltinCommands(deps: BuiltinDeps): Command[] {
   const commands: Command[] = [
+    // Stryker disable next-line ConditionalExpression: logFiles 为 undefined 时传 { logFiles: undefined } 与省略该字段在解构后同值（等价）
     createLogListCommand({ basePath: deps.basePath, ...(deps.logFiles === undefined ? {} : { logFiles: deps.logFiles }) }),
     createTopCommand(deps.metrics),
     createAuthCommand(),

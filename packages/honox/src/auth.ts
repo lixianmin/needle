@@ -34,6 +34,7 @@ function matchesPattern(pattern: string, path: string): boolean {
   }
 
   return patternSegments.every((segment, index) => {
+    // Stryker disable next-line StringLiteral: 两段长度已相等，index 必有值，`?? ""` 兜底不可达（等价）
     const actual = pathSegments[index] ?? "";
     if (segment.startsWith(":")) {
       return actual !== "";
@@ -49,6 +50,7 @@ export function matchesPublic(
   method: string,
   path: string,
 ): boolean {
+  // Stryker disable next-line StringLiteral: String.split 至少返回一个元素，`[0] ?? ""` 兜底不可达（等价）
   const cleanPath = path.split("?")[0] ?? "";
   const upperMethod = method.toUpperCase();
   return entries.some((entry) => {
@@ -65,6 +67,7 @@ function bearerOf(raw: string | undefined): string | null {
     return null;
   }
 
+  // Stryker disable next-line MethodExpression: HTTP Headers 已按规范裁掉首尾 OWS，raw.trim() 在此入口不可观测（等价）
   return /^bearer\s+(\S.*)$/i.exec(raw.trim())?.[1] ?? null;
 }
 
@@ -135,6 +138,7 @@ export function createAuthGuard(
       return;
     }
 
+    // Stryker disable next-line StringLiteral: 进入此行时 uid 为 null 的路径都已写入 authError，`?? "missing"` 兜底不可达（等价）
     const authError = ctx.get("authError") ?? "missing";
     if (ctx.get("uid") === null) {
       // 门禁是能拦下请求的最后一层，这里不记就没有任何地方会记。

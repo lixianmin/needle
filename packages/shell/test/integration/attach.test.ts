@@ -42,6 +42,36 @@ describe("attach", () => {
     }
   });
 
+  test("basePath 归一化：空串 / 根路径 / 尾部斜杠 / 无前导斜杠 / 带尾斜杠的路径", async () => {
+    for (const basePath of ["", "/", "/shell/", "shell"] as const) {
+      const server = createServer((_req, res) => res.end("app"));
+      attach(server, fakeShell(), { basePath });
+      const port = await listen(server);
+      try {
+        if (basePath === "") {
+          expect(await (await fetch(`http://127.0.0.1:${port}/anything`)).text()).toBe(
+            "shell:/anything",
+          );
+        } else {
+          expect(await (await fetch(`http://127.0.0.1:${port}/shell/x`)).text()).toBe(
+            "shell:/shell/x",
+          );
+        }
+      } finally {
+        await close(server);
+      }
+    }
+
+    const server = createServer((_req, res) => res.end("app"));
+    attach(server, fakeShell(), { basePath: "/shell" });
+    const port = await listen(server);
+    try {
+      expect(await (await fetch(`http://127.0.0.1:${port}/shell/`)).text()).toBe("shell:/shell/");
+    } finally {
+      await close(server);
+    }
+  });
+
   test("前缀按段匹配：/shellfoo 不算 Shell", async () => {
     const server = createServer((_req, res) => res.end("app"));
     attach(server, fakeShell(), { basePath: "/shell" });

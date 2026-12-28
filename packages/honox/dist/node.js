@@ -6,6 +6,7 @@ import { applyEnv, assertRequired, createConfig, deepMerge } from "./config.js";
 export const SUPPORTED_ENVS = ["dev", "fat", "pro"];
 function parseYamlFile(path) {
     const parsed = parse(readFileSync(path, "utf8"));
+    // Stryker disable next-line ConditionalExpression: yaml.parse 空文档返回 null，undefined 分支是类型收窄（等价）
     if (parsed === null || parsed === undefined) {
         // 空文件是合法的：环境文件只写差异项时可能是空集。
         return {};

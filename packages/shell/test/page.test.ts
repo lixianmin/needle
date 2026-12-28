@@ -36,4 +36,16 @@ describe("renderPage", () => {
     expect(bare).toContain('data-base-path=""');
     expect(bare).not.toContain("data-topics");
   });
+
+  test("title / basePath / topicSpec 都做属性转义", () => {
+    const escaped = renderPage({
+      basePath: '/a&"<',
+      title: 'T&"<',
+      version: "x",
+      topicSpec: 'top&"<',
+    });
+    expect(escaped).toContain("<title>T&amp;&quot;&lt;</title>");
+    expect(escaped).toContain('data-base-path="/a&amp;&quot;&lt;"');
+    expect(escaped).toContain('data-topics="top&amp;&quot;&lt;"');
+  });
 });

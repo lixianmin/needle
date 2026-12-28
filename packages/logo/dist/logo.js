@@ -161,6 +161,7 @@ export class Logger {
     }
 }
 export function newLogger(options = {}) {
+    // Stryker disable next-line ArrayDeclaration: 初始占位元素只会在 dispose 遍历时被当作无 close 的 sink 跳过，不可观测（等价）
     return buildLogger(options, { disposed: false, buffer: [], timer: undefined, sinkLists: [] });
 }
 function buildLogger(options, state) {
@@ -194,6 +195,7 @@ function buildLogger(options, state) {
     }
     function flush() {
         clearTimer();
+        // Stryker disable next-line ConditionalExpression,BlockStatement: 空 buffer 继续往下只会遍历空数组，对 sink 无调用（等价）
         if (state.buffer.length === 0) {
             return;
         }

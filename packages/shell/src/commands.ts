@@ -19,7 +19,11 @@ export class CommandError extends Error {
  * 需要复杂参数就写多个命令。
  */
 export function splitArgs(line: string): string[] {
-  return line.trim().split(/\s+/).filter((part) => part !== "");
+  // Stryker disable next-line MethodExpression: split(/\s+/) 对首尾空白产生空串，filter 已滤掉，trim 不可观测（等价）
+  return line.trim().split(
+    // Stryker disable next-line Regex: 连续空白产生的空串会被 filter 掉，单字符与 + 切分结果相同（等价）
+    /\s+/,
+  ).filter((part) => part !== "");
 }
 
 export function findCommand(commands: readonly Command[], name: string): Command | undefined {

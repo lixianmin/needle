@@ -90,10 +90,12 @@ describe("createApi", () => {
     const app = host();
     const api = createApi("notfn.ts");
     api.get("/nf", {} as never, ((ctx: { text: (body: string) => Response }) => ctx.text("ok")) as never);
+    api.get("/null", null as never, ((ctx: { text: (body: string) => Response }) => ctx.text("ok")) as never);
     app.route("/", api);
 
     const res = await app.request("/nf");
     expect(res.status).toBe(200);
+    expect((await app.request("/null")).status).toBe(200);
   });
 
   // GET / DELETE / OPTIONS 从 URL 的 query 串取参数；这三个都不能掉出 QUERY_METHODS。
