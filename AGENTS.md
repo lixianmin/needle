@@ -231,9 +231,8 @@
 
 **class 成员**
 
-- 所有方法（含构造函数、static 方法）必须显式标注 public/private/protected，禁止省略；protected 仅允许出现在 abstract class 中
-- getter/setter 视为访问器，必须标注 public/private，规则同方法
-- 实例 field 必须为 private，命名以 `_` 开头；外部只能通过 getter 访问
+- 所有方法（含构造函数、static 方法、getter/setter 视为访问器）必须显式标注 public/private/protected，禁止省略
+- 实例 field 必须为 private 或 protected，命名以 `_` 开头；外部只能通过 getter 访问
 - static 常量（static readonly）与 POD 数据类（DTO/配置对象，不含行为方法）豁免
 - 优先使用 TS 4.9+ 的 `accessor` 关键字生成私有字段 + 公共访问器，它视为满足"private + _ 前缀 + getter"要求的等价写法
 
