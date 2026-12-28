@@ -1,6 +1,46 @@
-import { complete, runLocal } from "./commands.js";
+import { complete, LocalCommandContext, runLocal } from "./commands.js";
 import { writeHistory } from "./history.js";
 import { renderOutput } from "./output.js";
+/** 输入区（表单 + 键盘）需要的东西。 */
+export class InputContext {
+    _input;
+    _form;
+    _adapter;
+    _sink;
+    _table;
+    _state;
+    _applySubscriptions;
+    constructor(options) {
+        this._input = options.input;
+        this._form = options.form;
+        this._adapter = options.adapter;
+        this._sink = options.sink;
+        this._table = options.table;
+        this._state = options.state;
+        this._applySubscriptions = options.applySubscriptions;
+    }
+    get input() {
+        return this._input;
+    }
+    get form() {
+        return this._form;
+    }
+    get adapter() {
+        return this._adapter;
+    }
+    get sink() {
+        return this._sink;
+    }
+    get table() {
+        return this._table;
+    }
+    get state() {
+        return this._state;
+    }
+    applySubscriptions() {
+        this._applySubscriptions();
+    }
+}
 export function enterPasswordMode(ctx, user) {
     ctx.state.pendingUser = user;
     ctx.input.type = "password";
@@ -47,14 +87,14 @@ function submitCommand(ctx) {
     }
     ctx.sink.pushText(`$ ${line}`, "echo");
     remember(ctx, line);
-    const handled = runLocal(name, args, {
+    const handled = runLocal(name, args, new LocalCommandContext({
         state: ctx.state,
-        pushText: ctx.sink.pushText,
-        applySubscriptions: ctx.applySubscriptions,
+        pushText: (text, className) => ctx.sink.pushText(text, className),
+        applySubscriptions: () => ctx.applySubscriptions(),
         enterPasswordMode: (user) => {
             enterPasswordMode(ctx, user);
         },
-    });
+    }));
     if (handled) {
         return;
     }
@@ -143,7 +183,8 @@ export function wireEnterFocus(doc, input) {
             return;
         }
         // Enter 是按钮/链接的默认激活方式，抢走它键盘就没法操作 Shell 自己的控件。
-        if (doc.activeElement?.closest?.("button, a, [role='button']") != null) {
+        const activeControl = doc.activeElement?.closest?.("button, a, [role='button']");
+        if (activeControl !== null && activeControl !== undefined) {
             return;
         }
         event.preventDefault();

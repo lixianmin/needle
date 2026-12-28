@@ -19,10 +19,9 @@ import type {
   GitPort,
   GuardPlanOverride,
   Host,
-  KvPort,
-  LedgerPort,
   LedgerReply,
 } from "@needle/mutate";
+import { KvPort, LedgerPort } from "@needle/mutate";
 
 /** REST 版本前缀：foreman-server 的所有接口都挂在它下面。 */
 const API_PREFIX = "/api/v1";
@@ -202,7 +201,7 @@ export function kvPort(baseUrl: string, fetcher: Fetcher = fetch): KvPort {
   const readUrl = (key: string): string =>
     `${baseUrl}${API_PREFIX}/kv_get?key=${encodeURIComponent(key)}`;
 
-  return {
+  return new KvPort({
     baseUrl,
     setUrl,
     deleteUrl,
@@ -241,7 +240,7 @@ export function kvPort(baseUrl: string, fetcher: Fetcher = fetch): KvPort {
         ? { ok: true, value: fieldOf(fetched.body, "deleted") === true }
         : { ok: false, reason: fetched.reason };
     },
-  };
+  });
 }
 
 /* ----------------------------------------------------------------- git --- */
@@ -403,7 +402,7 @@ export function ledgerPort(
       : { ok: false, reason: "回执里没有 ledger" };
   }
 
-  return {
+  return new LedgerPort({
     project,
     async findByDedupe(dedupeKey) {
       if (project === "") {
@@ -496,7 +495,7 @@ export function ledgerPort(
 
       return fetched.ok ? { ok: true, value: undefined } : { ok: false, reason: fetched.reason };
     },
-  };
+  });
 }
 
 /* ----------------------------------------------------------------- log --- */

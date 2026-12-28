@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { createIdGenerator, idToUuid, nextId, nextIdBytes, nextIdUuid, nextRandomId, parseId } from "../src/id.js";
 
 /** 26 位大写 Crockford：去掉 I / L / O / U。 */

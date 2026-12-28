@@ -8,8 +8,8 @@ import {
   DIGEST_MAX_LINES,
   digestOf,
   readDigest,
-  unattributedFailureText,
   unattributedFailures,
+  unattributedFailureText,
 } from "../src/mutation-log-digest.js";
 
 /** 真实现场 `reports/2026-11-25T07-58-32/stryker.log` 的 `kvFor` 段（ANSI 原样保留）。 */

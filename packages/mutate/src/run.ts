@@ -17,13 +17,14 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runScoped } from "./diff.js";
 import { newestToPrune } from "./gate-log-files.js";
 import type { GuardPlanOverride, Host } from "./host.js";
 import {
-  heartbeatUrlsOf,
-  startLeaseHeartbeat,
   type HeartbeatJob,
+  heartbeatUrlsOf,
   type LeasePort,
+  startLeaseHeartbeat,
 } from "./lock.js";
 import {
   acquireMutationLease,
@@ -35,13 +36,12 @@ import {
   releaseMutationLease,
 } from "./lock.js";
 import { parseArgs, reportStamp, strykerArgs } from "./mutate-args.js";
+import { selectScopedFiles } from "./mutation-diff.js";
 import {
   readDigest,
-  unattributedFailureText,
   unattributedFailures,
+  unattributedFailureText,
 } from "./mutation-log-digest.js";
-import { runScoped } from "./diff.js";
-import { selectScopedFiles } from "./mutation-diff.js";
 import {
   type MutationReport,
   mutationScore,

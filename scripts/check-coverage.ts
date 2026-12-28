@@ -50,6 +50,7 @@ function readTotals(): Map<string, Totals> {
       const raw = new RegExp(`^${key}:(\\d+)$`, "m").exec(record)?.[1];
       return raw === undefined ? 0 : Number(raw);
     };
+
     const current = totals.get(name) ?? { linesFound: 0, linesHit: 0 };
     current.linesFound += count("LF");
     current.linesHit += count("LH");

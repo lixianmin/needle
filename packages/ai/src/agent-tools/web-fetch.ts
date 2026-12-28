@@ -2,7 +2,7 @@
  * `web_fetch` 工具：判定层在 `lib/page.ts`，本文件只做参数夹取、日志与回执转发。
  */
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import { logo } from "@needle/logo";
 
 import { envDeps, type WebToolDeps } from "./deps.js";

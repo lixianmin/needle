@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MongoClient } from "mongodb";
+
 import { createMongo } from "../src/mongo.js";
 
 function fakeClient() {
@@ -57,8 +58,8 @@ describe("createMongo", () => {
 
   test("自建的 client close 幂等", async () => {
     const mongo = createMongo({ uri: "mongodb://127.0.0.1:27017/x" });
-    await mongo.close();
-    await mongo.close();
+    await expect(mongo.close()).resolves.toBeUndefined();
+    await expect(mongo.close()).resolves.toBeUndefined();
   });
 });
 

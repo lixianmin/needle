@@ -1,10 +1,11 @@
+import { type LogRecord, newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
-import { newLogger, type LogRecord } from "@needle/logo";
-import { createHonox } from "../src/index.js";
-import { createApi } from "../src/route.js";
-import { sign } from "hono/jwt";
 import { HTTPException } from "hono/http-exception";
+import { sign } from "hono/jwt";
+
+import { createHonox } from "../src/index.js";
 import { RequestError } from "../src/request.js";
+import { createApi } from "../src/route.js";
 
 const SECRET = "test-secret";
 

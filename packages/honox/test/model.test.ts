@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, test } from "bun:test";
 import { arr, num, obj, str } from "@earendil-works/pi-schema";
+import { beforeEach, describe, expect, test } from "bun:test";
+
 import { clearModels, modelSchema, registerModel } from "../src/model.js";
 
 describe("model 注册表", () => {
@@ -9,7 +10,7 @@ describe("model 注册表", () => {
 
   test("按类名注册与查找", () => {
     class BotsBody {
-      ids: number[] = [];
+      public ids: number[] = [];
     }
     const schema = obj({ ids: arr(num()) });
     registerModel("BotsBody", schema);
@@ -27,7 +28,7 @@ describe("model 注册表", () => {
 
   test("没注册时报出类名与修复提示", () => {
     class Unknown {
-      a: number = 0;
+      public a: number = 0;
     }
     expect(() => modelSchema(Unknown)).toThrow(/没有为 Unknown 注册 schema/);
     expect(() => modelSchema(Unknown)).toThrow(/先 import 那个 bean 文件/);

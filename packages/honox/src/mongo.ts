@@ -1,4 +1,4 @@
-import { MongoClient, type ClientSession, type Db } from "mongodb";
+import { type ClientSession, type Db, MongoClient } from "mongodb";
 
 export interface MongoOptions {
   uri: string;
@@ -8,11 +8,39 @@ export interface MongoOptions {
   client?: MongoClient;
 }
 
-export interface Mongo {
-  readonly client: MongoClient;
-  db(): Db;
-  withTransaction<T>(fn: (session: ClientSession) => Promise<T>): Promise<T>;
-  close(): Promise<void>;
+export class Mongo {
+  private readonly _client: MongoClient;
+  private readonly _owned: boolean;
+  private readonly _dbName: string | undefined;
+  private _closed = false;
+
+  public constructor(options: MongoOptions) {
+    this._client = options.client ?? new MongoClient(options.uri);
+    this._owned = options.client === undefined;
+    this._dbName = options.db;
+  }
+
+  public get client(): MongoClient {
+    return this._client;
+  }
+
+  public db(): Db {
+    return this._dbName === undefined ? this._client.db() : this._client.db(this._dbName);
+  }
+
+  public withTransaction<T>(fn: (session: ClientSession) => Promise<T>): Promise<T> {
+    // driver 的 withTransaction 自带 transient / unknown-commit 重试，不再包一层。
+    return this._client.withSession((session) => session.withTransaction(() => fn(session)));
+  }
+
+  public async close(): Promise<void> {
+    if (this._closed || !this._owned) {
+      return;
+    }
+
+    this._closed = true;
+    await this._client.close();
+  }
 }
 
 /**
@@ -23,26 +51,5 @@ export interface Mongo {
  * 事务范围跟业务操作绑定，库猜不出来。
  */
 export function createMongo(options: MongoOptions): Mongo {
-  const client = options.client ?? new MongoClient(options.uri);
-  const owned = options.client === undefined;
-  let closed = false;
-
-  return {
-    client,
-    db(): Db {
-      return options.db === undefined ? client.db() : client.db(options.db);
-    },
-    withTransaction<T>(fn: (session: ClientSession) => Promise<T>): Promise<T> {
-      // driver 的 withTransaction 自带 transient / unknown-commit 重试，不再包一层。
-      return client.withSession((session) => session.withTransaction(() => fn(session)));
-    },
-    async close(): Promise<void> {
-      if (closed || !owned) {
-        return;
-      }
-
-      closed = true;
-      await client.close();
-    },
-  };
+  return new Mongo(options);
 }

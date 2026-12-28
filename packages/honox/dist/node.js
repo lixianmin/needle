@@ -29,15 +29,7 @@ function parseYamlFileOptional(path) {
 }
 /** 通用配置缺失是常态（新项目只写环境文件），环境文件缺失则是配置错。 */
 function readCommon(path) {
-    try {
-        return parseYamlFile(path);
-    }
-    catch (error) {
-        if (error.code === "ENOENT") {
-            return {};
-        }
-        throw error;
-    }
+    return parseYamlFileOptional(path);
 }
 /**
  * 加载顺序：`<dir>/common.yml` → `<dir>/app_<env>.yml` → `APP_*` 环境变量 → 必填检查。
@@ -63,7 +55,7 @@ export function loadConfig(options = {}) {
     }
     catch (error) {
         if (error.code === "ENOENT") {
-            throw new Error(`找不到环境配置：${envPath}（ENV=${env}）`);
+            throw new Error(`找不到环境配置：${envPath}（ENV=${env}）`, { cause: error });
         }
         throw error;
     }

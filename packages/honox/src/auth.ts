@@ -1,9 +1,10 @@
 import type { Logger } from "@needle/logo";
 import { ResponseX } from "@needle/shell";
+import type { MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import { verify } from "hono/jwt";
-import type { MiddlewareHandler } from "hono";
 import { JwtTokenExpired } from "hono/utils/jwt/types";
+
 import { ACCESS_MSG } from "./access.js";
 import type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";
 
@@ -64,7 +65,7 @@ function bearerOf(raw: string | undefined): string | null {
     return null;
   }
 
-  return /^bearer\s+(.+)$/i.exec(raw.trim())?.[1] ?? null;
+  return /^bearer\s+(\S.*)$/i.exec(raw.trim())?.[1] ?? null;
 }
 
 function messageFor(reason: AuthErrorReason): string {

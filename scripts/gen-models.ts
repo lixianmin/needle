@@ -13,9 +13,10 @@
  * 解析器用 `typescript-6`（npm 别名 typescript@6）：项目编译器是 7.0（native）,
  * 它不提供 `createSourceFile` 这类 AST API。
  */
-import ts from "typescript-6";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+
+import ts from "typescript-6";
 
 const SCALARS: Partial<Record<ts.SyntaxKind, string>> = {
   [ts.SyntaxKind.NumberKeyword]: "num()",
@@ -277,6 +278,7 @@ function assertAcyclic(models: Map<string, Model>): void {
 
     done.add(name);
   };
+
   for (const name of models.keys()) {
     visit(name, []);
   }
@@ -301,6 +303,7 @@ function orderedFor(models: readonly Model[], file: string): Model[] {
     done.add(model.name);
     ordered.push(model);
   };
+
   for (const model of models) {
     if (model.file === file) {
       emit(model);

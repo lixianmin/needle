@@ -1,4 +1,5 @@
 import { safeStringify } from "@needle/logo";
+
 import type { CommandOutput } from "../types.js";
 import type { ExecResult } from "./adapter.js";
 import { el } from "./dom.js";

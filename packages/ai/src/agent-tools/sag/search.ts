@@ -4,9 +4,9 @@ import { compareIds, interleave, mergeBest, mergeById, rank } from "./search-mer
 import { SearchTrace } from "./search-trace.js";
 import { FtsStore } from "./store.js";
 import {
-  type JevRequestOptions,
   type Candidate,
   DEFAULT_RETRIEVAL,
+  type JevRequestOptions,
   type RetrievalOptions,
   type Term,
 } from "./types.js";

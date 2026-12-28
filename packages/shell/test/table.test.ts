@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
 import { table } from "../src/table.js";
-import { createTableRenderer } from "../src/ui/table.js";
 import type { LinkedCell } from "../src/types.js";
+import { createTableRenderer } from "../src/ui/table.js";
 
 const io = table<{ path: string; reads: number; bytes: number; hitRate: number }>({
   path: {},

@@ -6,13 +6,27 @@
  * 逐列换分隔符用静态字段：`static separators = { tags: "," }`。
  */
 export type TemplateClass<T extends object> = new () => T;
-export interface Template<T> {
-    readonly name: string;
+export declare class Template<T> {
+    private readonly _name;
+    private readonly _get;
+    private readonly _all;
+    constructor(options: {
+        readonly name: string;
+        readonly get: (id: number) => T | undefined;
+        readonly all: () => readonly T[];
+    });
+    get name(): string;
     get(id: number): T | undefined;
     all(): readonly T[];
 }
-export interface Config<T> {
-    readonly name: string;
+export declare class Config<T> {
+    private readonly _name;
+    private readonly _get;
+    constructor(options: {
+        readonly name: string;
+        readonly get: () => T;
+    });
+    get name(): string;
     get(): T;
 }
 export interface MetadataReport {

@@ -258,6 +258,8 @@ export class JevClassifier {
             status = response.status;
           },
         });
+        // retry 时每次都要刷新，最后一次尝试的状态会随错误抛出。
+        // eslint-disable-next-line sonarjs/no-redundant-assignments -- 每次重试都要刷新 lastStatus，抛错时带出最后一次尝试状态
         lastStatus = status;
         if (result.stopReason === "stop") {
           return {

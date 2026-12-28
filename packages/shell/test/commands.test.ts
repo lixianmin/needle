@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { CommandError, findCommand, splitArgs } from "../src/commands.js";
-import type { Command } from "../src/types.js";
+import { Command } from "../src/types.js";
 
 const commands: Command[] = [
-  { name: "help", note: "列出命令", run: () => ({ kind: "text", text: "" }) },
-  { name: "log.list", note: "看日志", run: () => ({ kind: "text", text: "" }) },
+  new Command({ name: "help", note: "列出命令", run: () => ({ kind: "text", text: "" }) }),
+  new Command({ name: "log.list", note: "看日志", run: () => ({ kind: "text", text: "" }) }),
 ];
 
 describe("splitArgs", () => {

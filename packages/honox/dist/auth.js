@@ -38,7 +38,7 @@ function bearerOf(raw) {
     if (raw === undefined) {
         return null;
     }
-    return /^bearer\s+(.+)$/i.exec(raw.trim())?.[1] ?? null;
+    return /^bearer\s+(\S.*)$/i.exec(raw.trim())?.[1] ?? null;
 }
 function messageFor(reason) {
     switch (reason) {

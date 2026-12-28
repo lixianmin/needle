@@ -119,6 +119,7 @@ describe("safeStringify", () => {
         if (prop === "entries") {
           throw new Error("entries 炸了");
         }
+
         return Reflect.get(target, prop, receiver);
       },
     });
@@ -177,6 +178,7 @@ describe("sanitize 的边界", () => {
     for (let i = 0; i < levels; i += 1) {
       value = wrap(value);
     }
+
     return value;
   };
 
@@ -248,7 +250,7 @@ describe("sanitize 的边界", () => {
     expect(buildRecord("info", [Object.assign(Object.create(null), { a: 1 })]).a).toBe(1);
     expect(buildRecord("info", [new Date(0)]).msg).toContain("1970-01-01");
     class Thing {
-      value = 1;
+      public value = 1;
     }
     expect(buildRecord("info", [new Thing()]).msg).toContain('"value":1');
   });

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
-import { createFetchAdapter } from "../src/ui/fetch-adapter.js";
 import type { HandshakeInfo, ShellEvent } from "../src/ui/adapter.js";
+import { createFetchAdapter } from "../src/ui/fetch-adapter.js";
 
 const encoder = new TextEncoder();
 const originalFetch = globalThis.fetch;
@@ -23,7 +23,7 @@ describe("登录态事件", () => {
     globalThis.fetch = (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch;
     localStorage.setItem("logo.shell.token", "stale");
 
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const adapter = createFetchAdapter({ basePath: "" });
     const unsubscribe = adapter.subscribe((event) => events.push(event));
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -39,6 +39,7 @@ describe("登录态事件", () => {
       if (String(input).endsWith("/auth")) {
         return new Response(JSON.stringify({ token: "t1", user: "admin" }), { status: 200 });
       }
+
       // 登录成功后 adapter 会立刻重连 /events：这一路要给正常流，否则 401 会把
       // 刚发出的 auth(admin) 覆盖成 auth(null)。
       const stream = new ReadableStream<Uint8Array>({
@@ -51,7 +52,7 @@ describe("登录态事件", () => {
       return new Response(stream, { status: 200 });
     }) as unknown as typeof fetch;
 
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const adapter = createFetchAdapter({ basePath: "" });
     const unsubscribe = adapter.subscribe((event) => events.push(event));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -91,7 +92,7 @@ describe("退订后再订阅", () => {
     first();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const second = adapter.subscribe((event) => events.push(event));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -126,7 +127,7 @@ describe("重连", () => {
 
     localStorage.setItem("logo.shell.token", "token");
     const adapter = createFetchAdapter({ basePath: "" });
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const unsubscribe = adapter.subscribe((event) => events.push(event));
 
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -154,7 +155,7 @@ describe("未登录提示", () => {
     }) as unknown as typeof fetch;
 
     const adapter = createFetchAdapter({ basePath: "" });
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const unsubscribe = adapter.subscribe((event) => events.push(event));
 
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -170,7 +171,7 @@ describe("未登录提示", () => {
     globalThis.fetch = (async () => new Response("unauthorized", { status: 401 })) as unknown as typeof fetch;
 
     const adapter = createFetchAdapter({ basePath: "" });
-    const events:ShellEvent[] = [];
+    const events: ShellEvent[] = [];
     const unsubscribe = adapter.subscribe((event) => events.push(event));
 
     await new Promise((resolve) => setTimeout(resolve, 30));

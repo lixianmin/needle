@@ -7,14 +7,14 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import type { Host } from "../src/host.js";
+import { type Host, KvPort, LedgerPort } from "../src/host.js";
 import type { TicketFacts } from "../src/mutation-ticket.js";
 import {
   idempotencyKeyOf,
-  openTicket,
   logOnlyTicketPorts,
-  ticketPorts,
+  openTicket,
   type TicketPorts,
+  ticketPorts,
 } from "../src/tickets.js";
 
 const HEAD = "a".repeat(40);
@@ -35,10 +35,21 @@ function facts(): TicketFacts {
   };
 }
 
+function ledgerPort(overrides: Partial<ConstructorParameters<typeof LedgerPort>[0]> = {}): LedgerPort {
+  return new LedgerPort({
+    project: "p-test",
+    findByDedupe: async () => ({ ok: true, value: null }),
+    addTask: async () => ({ ok: true, value: "t-1" }),
+    statusOf: async () => ({ ok: true, value: null }),
+    appendRound: async () => ({ ok: true, value: undefined }),
+    ...overrides,
+  });
+}
+
 function hostOf(root: string, overrides: Partial<Host> = {}): Host {
   const host: Host = {
     root,
-    kv: {
+    kv: new KvPort({
       baseUrl: "http://kv.test",
       setUrl: "http://kv.test/set",
       deleteUrl: "http://kv.test/del",
@@ -46,7 +57,7 @@ function hostOf(root: string, overrides: Partial<Host> = {}): Host {
       read: async () => ({ ok: true, value: null }),
       set: async () => ({ ok: true, value: true }),
       del: async () => ({ ok: true, value: true }),
-    },
+    }),
     git: {
       commonDir: () => join(root, ".git"),
       head: () => HEAD,
@@ -54,13 +65,7 @@ function hostOf(root: string, overrides: Partial<Host> = {}): Host {
       isMainWorktree: () => true,
       changedFiles: () => [],
     },
-    ledger: {
-      project: "p-test",
-      findByDedupe: async () => ({ ok: true, value: null }),
-      addTask: async () => ({ ok: true, value: "t-1" }),
-      statusOf: async () => ({ ok: true, value: null }),
-      appendRound: async () => ({ ok: true, value: undefined }),
-    },
+    ledger: ledgerPort(),
     log: { emit: () => undefined },
   };
 
@@ -181,17 +186,15 @@ describe("openTicket", () => {
   test("台账 422：停在 ledger 步、原因含 422，且不留孤儿 spec 目录", async () => {
     const root = tempRoot();
     const notes: string[] = [];
-    const base = hostOf(root);
     const ports = ticketPorts(
       hostOf(root, {
-        ledger: {
-          ...base.ledger,
+        ledger: ledgerPort({
           addTask: async () => ({
             ok: false,
             reason:
               "开台账条目 被拒（HTTP 422）：idempotency_key_reused 已用于另一次不同正文（http://f.test/api/v1/x）",
           }),
-        },
+        }),
       }),
     );
 
@@ -216,16 +219,14 @@ describe("openTicket", () => {
 
   test("台账连不上：原因写明连不上，不与 422 混成一句", async () => {
     const root = tempRoot();
-    const base = hostOf(root);
     const ports = ticketPorts(
       hostOf(root, {
-        ledger: {
-          ...base.ledger,
+        ledger: ledgerPort({
           addTask: async () => ({
             ok: false,
             reason: "开台账条目 没回话：connect ECONNREFUSED（http://f.test/api/v1/x）",
           }),
-        },
+        }),
       }),
     );
 
@@ -271,10 +272,7 @@ describe("openTicket", () => {
       agentId: null,
       ports: ticketPorts(
         hostOf(root, {
-          ledger: {
-            ...hostOf(root).ledger,
-            addTask: () => Promise.resolve({ ok: true, value: "t-9" }),
-          },
+          ledger: ledgerPort({ addTask: () => Promise.resolve({ ok: true, value: "t-9" }) }),
         }),
       ),
       note: () => undefined,
@@ -304,7 +302,7 @@ describe("openTicket", () => {
 describe("ticketPorts", () => {
   test("seenKey：台账回执失败按「没开过」处理", async () => {
     const fail = await ticketPorts(
-      hostOf("/tmp/x", { ledger: { ...hostOf("/tmp/x").ledger, findByDedupe: async () => ({ ok: false, reason: "down" }) } }),
+      hostOf("/tmp/x", { ledger: ledgerPort({ findByDedupe: async () => ({ ok: false, reason: "down" }) }) }),
     ).seenKey("k");
 
     expect(fail).toBeNull();
@@ -345,17 +343,15 @@ describe("ticketPorts", () => {
 
   test("createLedger：正文去重键保持原样，进头的幂等键按 p-<project>:<指纹> 派生", async () => {
     const inputs: { dedupeKey?: string; idempotencyKey?: string }[] = [];
-    const base = hostOf("/tmp/x");
     const ports = ticketPorts(
       hostOf("/tmp/x", {
-        ledger: {
-          ...base.ledger,
+        ledger: ledgerPort({
           addTask: async (input) => {
             inputs.push(input);
 
             return { ok: true, value: "t-1" };
           },
-        },
+        }),
       }),
     );
 
@@ -389,11 +385,10 @@ describe("ticketPorts", () => {
     expect(await okPorts.appendRound({ ledgerId: "t-1", round: "r" })).toStrictEqual({ ok: true });
 
     const failing = hostOf("/tmp/x", {
-      ledger: {
-        ...hostOf("/tmp/x").ledger,
+      ledger: ledgerPort({
         addTask: async () => ({ ok: false, reason: "foreman 没回话" }),
         appendRound: async () => ({ ok: false, reason: "条目已关闭" }),
-      },
+      }),
     });
     const failPorts = ticketPorts(failing);
     expect(

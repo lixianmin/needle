@@ -19,9 +19,12 @@ export interface HonoxOptions {
 /**
  * `createHonox` 的返回值：Hono 实例 + 白名单声明入口。
  *
- * 用交叉类型而不是包装类，`app.route()` / `app.get()` 的 Hono 类型照旧可用。
+ * 继承 Hono，`app.route()` / `app.get()` 的 Hono 类型照旧可用。
  */
-export type HonoxApp = Hono<HonoxEnv> & {
+export declare class HonoxApp extends Hono<HonoxEnv> {
+    private readonly _shell;
+    private readonly _publicEntries;
+    constructor(shell: ServerShell | null, publicEntries: PublicEntry[]);
     /**
      * 声明这些路径不收 JWT 门禁（见 spec 8.3）。多次调用累加，返回实例本身可链式。
      *
@@ -35,23 +38,23 @@ export type HonoxApp = Hono<HonoxEnv> & {
      * 带出来是为了有人能 `dispose()` 它：`createServerShell` 内部可能起定时器 / 订阅，
      * 不释放就是只增不减的泄漏（测试里反复建 app 尤其明显）。
      */
-    readonly shell: ServerShell | null;
-};
+    get shell(): ServerShell | null;
+}
 /**
  * 装配一个 Hono app：建实例 → 装中间件链（见 middleware.ts）→ 挂 Shell 面板。
  *
  * 业务路由挂在返回值上，所以自动继承中间件链。
  */
 export declare function createHonox(options: HonoxOptions): HonoxApp;
-export type { Config } from "./config.js";
-export { apiRoute, createApi } from "./route.js";
-export type { ApiHandler } from "./route.js";
 export type { AuthOptions } from "./auth.js";
-export type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";
-export { RequestError, isRequestError } from "./request.js";
-export { traceOf } from "./trace.js";
-export type { Trace } from "./trace.js";
-export { modelSchema, registerModel } from "./model.js";
+export type { Config } from "./config.js";
 export type { ModelClass } from "./model.js";
+export { modelSchema, registerModel } from "./model.js";
+export { isRequestError, RequestError } from "./request.js";
+export type { ApiHandler } from "./route.js";
 export type { ParsedHandler } from "./route.js";
+export { apiRoute, createApi } from "./route.js";
+export type { Trace } from "./trace.js";
+export { traceOf } from "./trace.js";
+export type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";
 //# sourceMappingURL=index.d.ts.map

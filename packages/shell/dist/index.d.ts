@@ -6,9 +6,18 @@ export interface ServerShellOptions extends ShellSourceOptions {
     /** 页面默认订阅的主题，如 "top:5000"。 */
     topicSpec?: string;
 }
-export interface ServerShell {
-    handler(req: Request): Promise<Response>;
-    source: ShellSource;
+export declare class ServerShell {
+    private readonly _source;
+    private readonly _handler;
+    private readonly _dispose;
+    constructor(options: {
+        readonly source: ShellSource;
+        readonly handler: (req: Request) => Promise<Response>;
+        readonly dispose: () => void;
+    });
+    get source(): ShellSource;
+    /** 以函数属性暴露：调用方常把它直接交给 serve / Hono，不能依赖 this。 */
+    get handler(): (req: Request) => Promise<Response>;
     dispose(): void;
 }
 /** 浏览器页面 / 扩展里的面板：挂到哪个 DOM 节点上。 */
@@ -16,9 +25,17 @@ export interface BrowserShellOptions extends ShellSourceOptions {
     /** 面板挂载的 DOM 节点。 */
     element: HTMLElement;
 }
-export interface BrowserShell {
-    source: ShellSource;
-    view: ShellView;
+export declare class BrowserShell {
+    private readonly _source;
+    private readonly _view;
+    private readonly _dispose;
+    constructor(options: {
+        readonly source: ShellSource;
+        readonly view: ShellView;
+        readonly dispose: () => void;
+    });
+    get source(): ShellSource;
+    get view(): ShellView;
     dispose(): void;
 }
 /**
@@ -36,13 +53,14 @@ export declare function createServerShell(options: ServerShellOptions): ServerSh
  */
 export declare function createBrowserShell(options: BrowserShellOptions): BrowserShell;
 export { createShellSource } from "./source.js";
-export { table } from "./table.js";
 export type { Column, TableOutput } from "./table.js";
-export { ResponseX } from "./web/responsex.js";
-export { mountShell } from "./ui/view.js";
-export { createLocalAdapter } from "./ui/local.js";
+export { table } from "./table.js";
+export type { ExecResult, ShellSource, ShellSourceOptions } from "./source.js";
+export type { AuthOptions, CommandContext, CommandOutput } from "./types.js";
+export { Command, Topic } from "./types.js";
+export type { AuthResult, HandshakeInfo, ShellAdapter, ShellEvent } from "./ui/adapter.js";
 export { createFetchAdapter } from "./ui/fetch-adapter.js";
-export type { ShellSource, ShellSourceOptions, ExecResult } from "./source.js";
-export type { ShellAdapter, ShellEvent, HandshakeInfo, AuthResult } from "./ui/adapter.js";
-export type { AuthOptions, Command, CommandContext, CommandOutput, Topic } from "./types.js";
+export { createLocalAdapter } from "./ui/local.js";
+export { mountShell } from "./ui/view.js";
+export { ResponseX } from "./web/responsex.js";
 //# sourceMappingURL=index.d.ts.map

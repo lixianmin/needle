@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+
+import { describe, expect, test } from "bun:test";
 
 /**
  * 证明 `APP_LOGGER__LARK_URL` 真的被用上了，而不只是「写在文档里」。

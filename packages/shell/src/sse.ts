@@ -1,5 +1,6 @@
-import { safeStringify } from "@needle/logo";
 import type { LogRecord, Sink } from "@needle/logo";
+import { safeStringify } from "@needle/logo";
+
 import type { Command, Topic } from "./types.js";
 
 /** 主题最短间隔。前端传什么都打不死进程。 */
@@ -35,12 +36,40 @@ export interface Connection {
   close(): void;
 }
 
-export interface Broadcast {
+export class Broadcast {
+  private readonly _sink: Sink;
+  private readonly _attach: (connection: Connection) => () => void;
+  private readonly _count: () => number;
+  private readonly _closeAll: () => void;
+
+  public constructor(options: {
+    readonly sink: Sink;
+    readonly attach: (connection: Connection) => () => void;
+    readonly count: () => number;
+    readonly closeAll: () => void;
+  }) {
+    this._sink = options.sink;
+    this._attach = options.attach;
+    this._count = options.count;
+    this._closeAll = options.closeAll;
+  }
+
   /** 作为 sink 挂在 logger 上：把日志切成小帧推给每条连接。 */
-  sink: Sink;
-  attach(connection: Connection): () => void;
-  count(): number;
-  closeAll(): void;
+  public get sink(): Sink {
+    return this._sink;
+  }
+
+  public attach(connection: Connection): () => void {
+    return this._attach(connection);
+  }
+
+  public count(): number {
+    return this._count();
+  }
+
+  public closeAll(): void {
+    this._closeAll();
+  }
 }
 
 function encodeEvent(event: string, data: unknown): string {
@@ -51,7 +80,7 @@ function encodeEvent(event: string, data: unknown): string {
 export function createBroadcast(): Broadcast {
   const connections = new Set<Connection>();
 
-  return {
+  return new Broadcast({
     sink(batch) {
       if (connections.size === 0) {
         return;
@@ -96,7 +125,7 @@ export function createBroadcast(): Broadcast {
 
       connections.clear();
     },
-  };
+  });
 }
 
 export interface TopicSpec {

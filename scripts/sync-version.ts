@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
 import { workspacePackageDirs } from "./workspaces.js";
 
 /**

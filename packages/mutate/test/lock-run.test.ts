@@ -7,8 +7,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -17,13 +17,14 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import type { Host, KvPort } from "../src/host.js";
+import { type Host, KvPort, LedgerPort } from "../src/host.js";
 import {
   acquireMutationLease,
-  kvLeasePort,
-  leaseLogPath,
   heartbeatLeasePort,
   heartbeatUrlsOf,
+  HeartbeatWorker,
+  kvLeasePort,
+  leaseLogPath,
   leaseOwnerNow,
   leaseRemedyLine,
   mutateCacheDir,
@@ -35,6 +36,7 @@ import {
   waitForMutationLease,
 } from "../src/lock.js";
 import { LEASE_KEY, LEASE_TTL_SECONDS, serializeLeaseOwner } from "../src/mutate-lease.js";
+import type { MutationRun } from "../src/run.js";
 import {
   mutateMain,
   packagedGuard,
@@ -47,7 +49,6 @@ import {
   STRYKER_GUARD_PLAN,
   summarize,
 } from "../src/run.js";
-import type { MutationRun } from "../src/run.js";
 import { GUARD_STALL_EXIT, stallMsOf, stallReasonText } from "../src/watchdog.js";
 
 const HEAD = "a".repeat(40);
@@ -56,7 +57,7 @@ const HEAD = "a".repeat(40);
 function kvOf(mode: "ok" | "fail" = "ok", value: string | null = null): KvPort {
   const fail = { ok: false as const, reason: "KV 不可达" };
 
-  return {
+  return new KvPort({
     baseUrl: "http://kv.test",
     setUrl: "http://kv.test/set",
     deleteUrl: "http://kv.test/del",
@@ -64,7 +65,7 @@ function kvOf(mode: "ok" | "fail" = "ok", value: string | null = null): KvPort {
     read: async () => (mode === "fail" ? fail : { ok: true as const, value }),
     set: async () => (mode === "fail" ? fail : { ok: true as const, value: true }),
     del: async () => (mode === "fail" ? fail : { ok: true as const, value: true }),
-  };
+  });
 }
 
 function hostOf(kv: KvPort = kvOf()): Host {
@@ -78,13 +79,13 @@ function hostOf(kv: KvPort = kvOf()): Host {
       isMainWorktree: () => true,
       changedFiles: () => [],
     },
-    ledger: {
+    ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
       addTask: async () => ({ ok: true, value: "t-1" }),
       statusOf: async () => ({ ok: true, value: null }),
       appendRound: async () => ({ ok: true, value: undefined }),
-    },
+    }),
     log: { emit: () => undefined },
   };
 }
@@ -192,18 +193,19 @@ describe("lock", () => {
     expect(readdirSync(dir)).toContain("lease.log");
   });
 
-  test("心跳线程：起不来时留一行，stop() 结束线程", async () => {    const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
+  test("心跳线程：起不来时留一行，stop() 结束线程", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
     const logPath = join(dir, "lease.log");
     let terminated = false;
     const stop = startLeaseHeartbeat(
       { urls: heartbeatUrlsOf(kvOf()), owner: leaseOwnerNow(1), logPath },
-      () => ({
-        onerror: null as never,
-        postMessage: () => undefined,
-        terminate: async () => {
-          terminated = true;
-        },
-      }),
+      () =>
+        new HeartbeatWorker({
+          postMessage: () => undefined,
+          terminate: async () => {
+            terminated = true;
+          },
+        }),
     );
 
     await stop();
@@ -471,11 +473,10 @@ describe("锁的缺省注入", () => {
   test("心跳线程出错：留一行，stop() 结束线程，错误信息压成一行", async () => {
     const dir = mkdtempSync(join(tmpdir(), "needle-lease-"));
     const logPath = join(dir, "lease.log");
-    const worker = {
-      onerror: null as ((event: unknown) => void) | null,
+    const worker = new HeartbeatWorker({
       postMessage: () => undefined,
       terminate: async () => undefined,
-    };
+    });
     const stop = startLeaseHeartbeat({ urls: heartbeatUrlsOf(kvOf()), owner: leaseOwnerNow(1), logPath }, () => worker);
 
     worker.onerror?.({ message: "boom\n  at heartbeat.ts:1" });

@@ -1,4 +1,4 @@
-import { Hono, type Context, type Handler } from "hono";
+import { type Context, type Handler, Hono } from "hono";
 import { type ModelClass } from "./model.js";
 import type { HonoxEnv } from "./types.js";
 /** 登记路由的方法：这些调用各自包一层 handler（与 Hono 的 METHODS + all 对齐）。 */

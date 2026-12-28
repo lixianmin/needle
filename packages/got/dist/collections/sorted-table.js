@@ -28,15 +28,15 @@ export function defaultComparer(left, right) {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 export class SortedTable {
-    keys = [];
-    values = [];
-    comparer;
+    _keys = [];
+    _values = [];
+    _comparer;
     constructor(comparer = defaultComparer) {
-        this.comparer = comparer;
+        this._comparer = comparer;
     }
     /** 条目数。 */
     get size() {
-        return this.keys.length;
+        return this._keys.length;
     }
     /**
      * 二分查找。
@@ -44,12 +44,12 @@ export class SortedTable {
      * 找到返回下标；没找到返回 `~插入点`（等于 `-插入点 - 1`）——这是 C# 原版
      * 的做法，调用方据此知道该插到哪儿，不用再搜一遍。
      */
-    search(key) {
+    _search(key) {
         let low = 0;
-        let high = this.keys.length - 1;
+        let high = this._keys.length - 1;
         while (low <= high) {
             const mid = (low + high) >>> 1;
-            const order = this.comparer(this.keys[mid], key);
+            const order = this._comparer(this._keys[mid], key);
             if (order < 0) {
                 low = mid + 1;
             }
@@ -64,36 +64,36 @@ export class SortedTable {
     }
     /** 按下标取 key，越界返回 undefined。 */
     keyAt(index) {
-        return this.keys[index];
+        return this._keys[index];
     }
     /** 按下标取值，越界返回 undefined。 */
     valueAt(index) {
-        return this.values[index];
+        return this._values[index];
     }
     /** 查找 key 的下标，没有返回 -1。 */
     indexOfKey(key) {
-        const index = this.search(key);
+        const index = this._search(key);
         return index >= 0 ? index : -1;
     }
     has(key) {
-        return this.search(key) >= 0;
+        return this._search(key) >= 0;
     }
     /** 取值；key 不存在时抛错（与 C# 的索引器一致，区别于 Map.get 返回 undefined）。 */
     get(key) {
-        const index = this.search(key);
+        const index = this._search(key);
         if (index < 0) {
             throw new Error(`SortedTable: key 不存在 ${String(key)}`);
         }
-        return this.values[index];
+        return this._values[index];
     }
     /** 取值；不存在返回 undefined。 */
     tryGet(key) {
-        const index = this.search(key);
-        return index >= 0 ? this.values[index] : undefined;
+        const index = this._search(key);
+        return index >= 0 ? this._values[index] : undefined;
     }
     /** 插入新 key；已存在则抛错（C# 的 Add 语义）。 */
     add(key, value) {
-        const index = this.search(key);
+        const index = this._search(key);
         if (index >= 0) {
             throw new Error(`SortedTable: key 重复 ${String(key)}`);
         }
@@ -101,15 +101,15 @@ export class SortedTable {
     }
     /** 插入或覆盖（C# 的索引器 setter 语义）。 */
     set(key, value) {
-        const index = this.search(key);
+        const index = this._search(key);
         if (index >= 0) {
-            this.values[index] = value;
+            this._values[index] = value;
             return;
         }
         this.insertAt(~index, key, value);
     }
     remove(key) {
-        const index = this.search(key);
+        const index = this._search(key);
         if (index < 0) {
             return false;
         }
@@ -117,19 +117,19 @@ export class SortedTable {
         return true;
     }
     removeAt(index) {
-        if (index < 0 || index >= this.keys.length) {
+        if (index < 0 || index >= this._keys.length) {
             throw new RangeError("SortedTable: 下标越界");
         }
-        this.keys.splice(index, 1);
-        this.values.splice(index, 1);
+        this._keys.splice(index, 1);
+        this._values.splice(index, 1);
     }
     /** 在指定位置插入，调用方负责保证放进去之后仍然有序。 */
     insertAt(index, key, value) {
-        if (index < 0 || index > this.keys.length) {
+        if (index < 0 || index > this._keys.length) {
             throw new RangeError("SortedTable: 插入位置越界");
         }
-        this.keys.splice(index, 0, key);
-        this.values.splice(index, 0, value);
+        this._keys.splice(index, 0, key);
+        this._values.splice(index, 0, value);
     }
     /**
      * 先追加、最后统一 sort。
@@ -138,40 +138,40 @@ export class SortedTable {
      * 最后一次性排序是 O(n log n)。与 C# 的 `_Append` + `_Sort` 对应。
      */
     append(key, value) {
-        this.keys.push(key);
-        this.values.push(value);
+        this._keys.push(key);
+        this._values.push(value);
     }
     /** 把整表按 comparer 排序。`append` 之后调用。 */
     sort() {
-        const pairs = this.keys.map((key, index) => [key, this.values[index]]);
-        pairs.sort((left, right) => this.comparer(left[0], right[0]));
+        const pairs = this._keys.map((key, index) => [key, this._values[index]]);
+        pairs.sort((left, right) => this._comparer(left[0], right[0]));
         for (let i = 0; i < pairs.length; i += 1) {
             const [key, value] = pairs[i];
-            this.keys[i] = key;
-            this.values[i] = value;
+            this._keys[i] = key;
+            this._values[i] = value;
         }
     }
     clear() {
-        this.keys.length = 0;
-        this.values.length = 0;
+        this._keys.length = 0;
+        this._values.length = 0;
     }
     /** key 的有序副本。拿着它遍历不会受后续增删影响。 */
     snapshotKeys() {
-        return [...this.keys];
+        return [...this._keys];
     }
     /** value 的有序副本。 */
     snapshotValues() {
-        return [...this.values];
+        return [...this._values];
     }
     *keysIter() {
-        yield* this.keys;
+        yield* this._keys;
     }
     *valuesIter() {
-        yield* this.values;
+        yield* this._values;
     }
     *[Symbol.iterator]() {
-        for (let i = 0; i < this.keys.length; i += 1) {
-            yield [this.keys[i], this.values[i]];
+        for (let i = 0; i < this._keys.length; i += 1) {
+            yield [this._keys[i], this._values[i]];
         }
     }
 }

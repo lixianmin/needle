@@ -1,8 +1,9 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
-import { createShellSource } from "../src/source.js";
 import { createExecHandler } from "../src/exec.js";
-import { newLogger } from "@needle/logo";
+import { createShellSource } from "../src/source.js";
+import { Command } from "../src/types.js";
 
 async function setup(timeoutMs = 20) {
   const logger = newLogger({ flushIntervalMs: 0, batch: false });
@@ -10,15 +11,15 @@ async function setup(timeoutMs = 20) {
     logger,
     auth: { users: { admin: "secret" }, secret: "s3cret" },
     commands: [
-      { name: "hi", note: "打招呼", run: () => ({ kind: "text", text: "hello" }) },
-      { name: "hang", note: "永不返回", run: () => new Promise<never>(() => {}) },
-      {
+      new Command({ name: "hi", note: "打招呼", run: () => ({ kind: "text", text: "hello" }) }),
+      new Command({ name: "hang", note: "永不返回", run: () => new Promise<never>(() => {}) }),
+      new Command({
         name: "fail",
         note: "抛错",
         run: () => {
           throw new Error("detail");
         },
-      },
+      }),
     ],
     timeoutMs,
   });
@@ -27,7 +28,7 @@ async function setup(timeoutMs = 20) {
 }
 
 function post(body: string, token?: string): Request {
-  return new Request("http://x/exec", {
+  return new Request("https://x/exec", {
     method: "POST",
     headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
     body,
@@ -125,7 +126,7 @@ describe("/exec 适配器", () => {
   test("声明长度超限时不必读完 body 就返回 413", async () => {
     const { handler } = await setup();
     const res = await handler(
-      new Request("http://x/exec", {
+      new Request("https://x/exec", {
         method: "POST",
         headers: { "content-length": "999999" },
         body: "{}",
@@ -168,7 +169,7 @@ describe("请求体上限", () => {
         controller.close();
       },
     });
-    const req = new Request("http://x/exec", {
+    const req = new Request("https://x/exec", {
       method: "POST",
       body,
       duplex: "half",

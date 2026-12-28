@@ -1,6 +1,7 @@
 import { formatDuration, formatTime, toHuman } from "@needle/logo";
 import { CommandError } from "./commands.js";
 import { table } from "./table.js";
+import { Command } from "./types.js";
 /**
  * 指标表的取值格式。
  *
@@ -25,7 +26,7 @@ function formatMetric(name, value) {
 }
 /** help 由调用方在合并自定义命令之后再插入——它要看到全量，而不是只有内置的。 */
 export function createHelpCommand(list) {
-    return {
+    return new Command({
         name: "help",
         note: "列出所有命令",
         // 由库提供，归到内置组。调用方自定义的 help 不会有这个标记。
@@ -53,7 +54,7 @@ export function createHelpCommand(list) {
             }
             return { kind: "text", text: blocks.join("\n") };
         },
-    };
+    });
 }
 function createLogListCommand(deps) {
     const filesTable = table({
@@ -61,7 +62,7 @@ function createLogListCommand(deps) {
         size: { format: "bytes" },
         modified: {},
     });
-    return {
+    return new Command({
         name: "log.list",
         note: "列出日志文件（点文件名看全文）",
         async run() {
@@ -82,21 +83,21 @@ function createLogListCommand(deps) {
                 modified: formatTime(file.modified),
             })));
         },
-    };
+    });
 }
 function createTopCommand(metrics) {
     const topTable = table({ metric: {}, value: {} });
-    return {
+    return new Command({
         name: "top",
         note: "看一眼进程指标（要持续刷就 sub top）",
         async run() {
             const snapshot = await metrics.read();
             return topTable.output(Object.entries(snapshot).map(([key, value]) => ({ metric: key, value: formatMetric(key, value) })));
         },
-    };
+    });
 }
 function createAuthCommand() {
-    return {
+    return new Command({
         name: "auth",
         note: "登录：输入用户名后，下一步会提示输入密码",
         args: "<user>",
@@ -109,7 +110,7 @@ function createAuthCommand() {
             // 命令行里——那会被历史记录、输出区和访问日志原样留下。
             throw new CommandError("密码不能走命令行：Shell 里输入 `auth <user>` 后会切换成密码输入框");
         },
-    };
+    });
 }
 /**
  * `sub` / `unsub` 只是在这里登记，好让 `help` 能列出来。
@@ -118,7 +119,7 @@ function createAuthCommand() {
  * 真正的实现在 Shell UI 里：改订阅集合、重建流。
  */
 function createSubCommand(name) {
-    return {
+    return new Command({
         name,
         note: name === "sub"
             ? "订阅主题（如 sub top 2000）"
@@ -127,7 +128,7 @@ function createSubCommand(name) {
         run() {
             throw new CommandError(`${name} 在 Shell 里用：订阅属于浏览器那条流，/exec 拿不到它`);
         },
-    };
+    });
 }
 /**
  * 内置命令。

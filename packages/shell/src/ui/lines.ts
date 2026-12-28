@@ -1,5 +1,6 @@
-import { displayNumber, formatDuration, formatPayload, formatTime, toHuman } from "@needle/logo";
 import type { LogRecord } from "@needle/logo";
+import { displayNumber, formatDuration, formatPayload, formatTime, toHuman } from "@needle/logo";
+
 import { el } from "./dom.js";
 import { ROW_HEIGHT } from "./loglist.js";
 

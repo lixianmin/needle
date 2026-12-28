@@ -1,5 +1,6 @@
-import { Hono, type Context, type Handler } from "hono";
-import { modelSchema, type ModelClass } from "./model.js";
+import { type Context, type Handler, Hono } from "hono";
+
+import { type ModelClass, modelSchema } from "./model.js";
 import { parseBody, parseQuery } from "./parse.js";
 import type { HonoxEnv } from "./types.js";
 

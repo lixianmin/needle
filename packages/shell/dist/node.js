@@ -1,5 +1,19 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
+export class RunningServer {
+    _port;
+    _close;
+    constructor(options) {
+        this._port = options.port;
+        this._close = options.close;
+    }
+    get port() {
+        return this._port;
+    }
+    close() {
+        return this._close();
+    }
+}
 function toHeaders(req) {
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
@@ -116,7 +130,7 @@ export async function serve(handler, options) {
     });
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : options.port;
-    return {
+    return new RunningServer({
         port,
         close: () => new Promise((resolve, reject) => {
             server.close((error) => (error === undefined || error === null ? resolve() : reject(error)));
@@ -129,13 +143,17 @@ export async function serve(handler, options) {
             }, 250);
             timer.unref?.();
         }),
-    };
+    });
 }
 function normalizeBasePath(value) {
     if (value === undefined || value === "" || value === "/") {
         return "";
     }
-    const trimmed = value.replace(/\/+$/, "");
+    let end = value.length;
+    while (end > 0 && value[end - 1] === "/") {
+        end -= 1;
+    }
+    const trimmed = value.slice(0, end);
     return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 /** 按路径段匹配：`/shell` 命中 `/shell` 与 `/shell/...`，不命中 `/shellfoo`。 */

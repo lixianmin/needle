@@ -18,15 +18,15 @@ const DEFAULT_UNAVAILABLE = "服务暂不可用";
  */
 class RequestTrace {
     /** 响应出口要用它造响应。 */
-    ctx;
-    write;
+    _ctx;
+    _write;
     /** 绑定字段。生成时从 ctx 取干净，之后打日志不再碰 ctx。 */
-    base;
+    _base;
     constructor(ctx, write) {
-        this.ctx = ctx;
-        this.write = write;
+        this._ctx = ctx;
+        this._write = write;
         const where = ctx.get("api");
-        this.base = {
+        this._base = {
             rid: ctx.get("rid"),
             uid: ctx.get("uid"),
             path: ctx.req.path,
@@ -34,24 +34,24 @@ class RequestTrace {
         };
     }
     debug(...args) {
-        this.write.debug(this.base, ...args);
+        this._write.debug(this._base, ...args);
         return this;
     }
     info(...args) {
-        this.write.info(this.base, ...args);
+        this._write.info(this._base, ...args);
         return this;
     }
     warn(...args) {
-        this.write.warn(this.base, ...args);
+        this._write.warn(this._base, ...args);
         return this;
     }
     error(...args) {
-        this.write.error(this.base, ...args);
+        this._write.error(this._base, ...args);
         return this;
     }
     json(body, status) {
         this.info({ status: status ?? 200, result: body });
-        return this.ctx.json(body, status);
+        return this._ctx.json(body, status);
     }
     badRequest(message = DEFAULT_BAD_REQUEST) {
         // 与 json 同一条规则：记的就是返回的响应体。

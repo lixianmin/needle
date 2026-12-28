@@ -1,9 +1,9 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createBuiltinCommands } from "../src/builtins.js";
 import { CommandError, findCommand } from "../src/commands.js";
 import type { CommandContext, CommandOutput } from "../src/types.js";
-import { newLogger } from "@needle/logo";
 
 const metrics = { read: async () => ({ runtime: "node", uptimeMs: 1234 }) };
 
@@ -33,6 +33,7 @@ function setup(basePath = "/shell") {
 
     return command.run(context(args));
   };
+
   return { commands, run };
 }
 

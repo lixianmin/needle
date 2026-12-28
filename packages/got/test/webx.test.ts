@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
 import { bool, num, obj, str } from "@earendil-works/pi-schema";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { webx } from "../src/webx/index.js";
 

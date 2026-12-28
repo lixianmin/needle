@@ -7,6 +7,7 @@ const DEFAULT_FLUSH_INTERVAL_MS = 100;
 const DEFAULT_MAX_BUFFER = 10_000;
 /** V8 帧：`    at fn (/a/b/file.ts:12:34)` 或 `    at /a/b/file.ts:12:34`。 */
 // Stryker disable next-line Regex: `\s+(` 收成一个空格是等价变体——前面的 `(.*?)` 是惰性的，会把多出来的空格吃掉；正则本身由 frames.test.ts 逐个格式钉住
+// eslint-disable-next-line sonarjs/super-linear-regex -- 栈帧行来自 V8 固定格式且每行很短，具体形态由 frames.test.ts 逐个钉住
 const FRAME_PATTERN = /^\s+at\s+(?:(.*?)\s+\()?(.*?):(\d+):(\d+)\)?\s*$/;
 /**
  * 从一行栈帧里取出文件路径。
@@ -63,6 +64,101 @@ function externalFrames() {
 /** 完整调用栈：只有达到 stackLevel 的级别才带上，头一行保留 "Error"。 */
 function stackOf(frames) {
     return ["Error", ...frames].join("\n");
+}
+export class Logger {
+    _debug;
+    _info;
+    _warn;
+    _error;
+    _child;
+    _getSinks;
+    _addSink;
+    _removeSink;
+    _setLevel;
+    _flush;
+    _dispose;
+    constructor(options) {
+        this._debug = options.debug;
+        this._info = options.info;
+        this._warn = options.warn;
+        this._error = options.error;
+        this._child = options.child;
+        this._getSinks = options.getSinks;
+        this._addSink = options.addSink;
+        this._removeSink = options.removeSink;
+        this._setLevel = options.setLevel;
+        this._flush = options.flush;
+        this._dispose = options.dispose;
+    }
+    /** 记一条 debug。参数规则见 {@link Logger.info}。 */
+    debug(...args) {
+        this._debug(...args);
+    }
+    /**
+     * 记一条 info。四个级别方法的参数规则一样：
+     *
+     *   - **纯对象**（原型是 `Object.prototype` 或 `null`）→ 自有字段铺在记录顶层
+     *   - **`Error`** → 展开成 `message` + `stack` 两个字段
+     *   - **其余**（字符串、数字、数组、`Date`、类实例……）→ 序列化后拼进 `msg`
+     *
+     * `time` / `level` / `msg` / `name` 是保留字段：业务对象里的同名键会被丢弃，
+     * 信封值永远赢。`name` 只能由 `child({ name })` 设置。
+     */
+    info(...args) {
+        this._info(...args);
+    }
+    /** 记一条 warn。和 info 一样攒批，但会立即写出，并把积压一起带出去。 */
+    warn(...args) {
+        this._warn(...args);
+    }
+    /** 记一条 error。立即写出，并把积压一起带出去。只有它默认带调用栈。 */
+    error(...args) {
+        this._error(...args);
+    }
+    /**
+     * 派生一个 logger：`fields` 里的固定字段带进它的每条记录，`name` 单独写进
+     * 记录的 name 字段。
+     *
+     * 不给 `options.sinks` 时**快照**父级的 sink 列表——之后给父级 `addSink`，子 logger
+     * 收不到。给了就替换继承的列表：子只落这些 sink，父完全不受影响。
+     */
+    child(fields, options) {
+        return this._child(fields, options);
+    }
+    /** 本实例当前 sink 列表的副本。给 `child` 拼叠加列表用，改它不影响内部列表。 */
+    get sinks() {
+        return this._getSinks();
+    }
+    /** 挂一个 sink。sink 一次收到一批记录，不是一条一条。 */
+    addSink(sink) {
+        this._addSink(sink);
+    }
+    /** 摘掉一个 sink。 */
+    removeSink(sink) {
+        this._removeSink(sink);
+    }
+    /** 改级别。低于新级别的记录直接丢弃。 */
+    setLevel(level) {
+        this._setLevel(level);
+    }
+    /**
+     * 立刻把缓冲区写出去。
+     *
+     * info 默认攒批 100ms 才写——测试里断言 sink 收到的记录之前，必须先 flush 一次。
+     */
+    flush() {
+        this._flush();
+    }
+    /**
+     * 冲掉缓冲 + 关掉定时器 + 调用 sink 的 close（如果有）。
+     *
+     * 关的是**整个家族**的 sink：子实例独占的 sink（`child({}, { sinks: [...] })`）也一起关，
+     * 同一个 sink 只关一次。调用之后（含子 logger，因为父子共用状态）日志静默丢弃。
+     * 进程退出前调一次。
+     */
+    dispose() {
+        this._dispose();
+    }
 }
 export function newLogger(options = {}) {
     return buildLogger(options, { disposed: false, buffer: [], timer: undefined, sinkLists: [] });
@@ -182,7 +278,7 @@ function buildLogger(options, state) {
         }
         schedule();
     }
-    return {
+    return new Logger({
         debug: (...args) => emit("debug", args),
         info: (...args) => emit("info", args),
         warn: (...args) => emit("warn", args),
@@ -204,9 +300,7 @@ function buildLogger(options, state) {
             }, state);
         },
         // 副本：调用方 push / splice 改不到内部列表，增删只走 addSink / removeSink。
-        get sinks() {
-            return [...sinks];
-        },
+        getSinks: () => [...sinks],
         addSink(sink) {
             sinks.push(sink);
         },
@@ -245,5 +339,5 @@ function buildLogger(options, state) {
                 }
             }
         },
-    };
+    });
 }

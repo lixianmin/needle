@@ -3,13 +3,29 @@ import type { OutputSink } from "./output.js";
 import type { ShellUiState } from "./state.js";
 import type { TableRenderer } from "./table.js";
 /** 输入区（表单 + 键盘）需要的东西。 */
-export interface InputContext {
-    input: HTMLInputElement;
-    form: HTMLFormElement;
-    adapter: ShellAdapter;
-    sink: OutputSink;
-    table: TableRenderer;
-    state: ShellUiState;
+export declare class InputContext {
+    private readonly _input;
+    private readonly _form;
+    private readonly _adapter;
+    private readonly _sink;
+    private readonly _table;
+    private readonly _state;
+    private readonly _applySubscriptions;
+    constructor(options: {
+        readonly input: HTMLInputElement;
+        readonly form: HTMLFormElement;
+        readonly adapter: ShellAdapter;
+        readonly sink: OutputSink;
+        readonly table: TableRenderer;
+        readonly state: ShellUiState;
+        readonly applySubscriptions: () => void;
+    });
+    get input(): HTMLInputElement;
+    get form(): HTMLFormElement;
+    get adapter(): ShellAdapter;
+    get sink(): OutputSink;
+    get table(): TableRenderer;
+    get state(): ShellUiState;
     applySubscriptions(): void;
 }
 export declare function enterPasswordMode(ctx: InputContext, user: string): void;

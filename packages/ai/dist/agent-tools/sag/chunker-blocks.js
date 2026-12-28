@@ -1,4 +1,4 @@
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
+const HEADING = /^[ \t]{0,3}(#{1,6})[ \t]+(.*)/;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const TABLE_ROW = /^\s*\|/;
 function headingPathOf(stack, base) {
@@ -85,7 +85,11 @@ export function blocksOf(text, base) {
         if (headingMatch !== null) {
             flushParagraph();
             const level = (headingMatch[1] ?? "").length;
-            const title = (headingMatch[2] ?? "").replace(/#+\s*$/, "").trim();
+            let title = (headingMatch[2] ?? "").trim();
+            while (title.endsWith("#")) {
+                title = title.slice(0, -1);
+            }
+            title = title.trim();
             while (stack.length < level - 1) {
                 stack.push("");
             }

@@ -1,7 +1,17 @@
 import type { CommandInfo, ShellUiState, TopicInfo } from "./state.js";
 /** 本地命令要用的东西：状态、写输出的口子、订阅改动、密码模式。 */
-export interface LocalCommandContext {
-    state: ShellUiState;
+export declare class LocalCommandContext {
+    private readonly _state;
+    private readonly _pushText;
+    private readonly _applySubscriptions;
+    private readonly _enterPasswordMode;
+    constructor(options: {
+        readonly state: ShellUiState;
+        readonly pushText: (text: string, className?: string) => void;
+        readonly applySubscriptions: () => void;
+        readonly enterPasswordMode: (user: string) => void;
+    });
+    get state(): ShellUiState;
     pushText(text: string, className?: string): void;
     applySubscriptions(): void;
     enterPasswordMode(user: string): void;

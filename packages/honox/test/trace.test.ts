@@ -1,6 +1,7 @@
+import { formatLine, type LogRecord, newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
-import { formatLine, newLogger, type LogRecord } from "@needle/logo";
 import { Hono } from "hono";
+
 import { traceOf } from "../src/trace.js";
 import type { HonoxEnv } from "../src/types.js";
 

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readXlsx } from "hucre/xlsx";
 /**
@@ -12,6 +12,39 @@ const CONFIG_SUFFIX = "Config";
 const SPREADSHEET_EXTENSIONS = [".xlsx", ".xlsm"];
 /** 拆列的默认分隔符：配置表里 `503048|508012|0|0` 这种形态。 */
 const SPLIT_SEPARATOR = "|";
+export class Template {
+    _name;
+    _get;
+    _all;
+    constructor(options) {
+        this._name = options.name;
+        this._get = options.get;
+        this._all = options.all;
+    }
+    get name() {
+        return this._name;
+    }
+    get(id) {
+        return this._get(id);
+    }
+    all() {
+        return this._all();
+    }
+}
+export class Config {
+    _name;
+    _get;
+    constructor(options) {
+        this._name = options.name;
+        this._get = options.get;
+    }
+    get name() {
+        return this._name;
+    }
+    get() {
+        return this._get();
+    }
+}
 /**
  * 每次都重新读盘。
  *
@@ -238,7 +271,7 @@ export function createMetadata() {
             cachedVersion = state.version;
             return { byId, list };
         }
-        return {
+        return new Template({
             name: sheetName,
             get(id) {
                 return view().byId.get(id);
@@ -246,14 +279,14 @@ export function createMetadata() {
             all() {
                 return view().list;
             },
-        };
+        });
     }
     function config(selector, name) {
         const { sheetName, type } = resolveSelector(selector, name);
         const columns = type === undefined ? new Map() : arrayColumnsOf(type);
         let cachedVersion = -1;
         let shaped;
-        return {
+        return new Config({
             name: sheetName,
             get() {
                 requireLoaded();
@@ -267,7 +300,7 @@ export function createMetadata() {
                 }
                 return shaped;
             },
-        };
+        });
     }
     return { load, template, config };
 }

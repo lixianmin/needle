@@ -9,11 +9,12 @@
  */
 import { readFileSync } from "node:fs";
 
-import { createServerShell, table } from "../packages/shell/src/index.js";
-import { CommandError } from "../packages/shell/src/commands.js";
-import { serve } from "../packages/shell/src/node.js";
 import { logo } from "@needle/logo";
 import { createFileSink, createLogFiles } from "@needle/logo/node";
+
+import { CommandError } from "../packages/shell/src/commands.js";
+import { Command, createServerShell, table } from "../packages/shell/src/index.js";
+import { serve } from "../packages/shell/src/node.js";
 
 // 版本号的唯一来源是根 package.json（AGENTS.md §14），三包由 version:sync 同步。
 const pkg = JSON.parse(
@@ -58,7 +59,7 @@ const shell = createServerShell({
   version: pkg.version,
   auth: { users: { xmli: "123456" }, secret: process.env.DBG_SECRET ?? "demo-secret" },
   commands: [
-    {
+    new Command({
       name: "room",
       note: "查看房间状态",
       args: "[id]",
@@ -70,16 +71,16 @@ const shell = createServerShell({
             .map(([key, value]) => ({ id: key, state: JSON.stringify(value) })),
         );
       },
-    },
-    {
+    }),
+    new Command({
       name: "boom",
       note: "故意抛错，验证 warn/error 立即落盘",
       run: () => {
         logo.info("这条 info 应该抢在 error 之前被写出去");
         throw new CommandError("故意炸的：看服务端 stderr 的先后顺序");
       },
-    },
-    {
+    }),
+    new Command({
       name: "io",
       note: "演示表格排序与人话数字（点表头可排序）",
       run: () =>
@@ -88,8 +89,8 @@ const shell = createServerShell({
           { path: "/api/room", reads: 84231, bytes: 128 * 1024 * 1024, hitRate: 0.913 },
           { path: "/health", reads: 12, bytes: 512, hitRate: 1 },
         ]),
-    },
-    {
+    }),
+    new Command({
       name: "burst",
       note: "连写 n 条日志，每 7 条一个 warn、每 17 条一个 error",
       args: "[n]",
@@ -109,15 +110,15 @@ const shell = createServerShell({
 
         return { kind: "text", text: `已写 ${count} 条：${Math.floor(count / 7)} 条 warn、${Math.floor(count / 17)} 条 error` };
       },
-    },
-    {
+    }),
+    new Command({
       name: "slow",
       note: "睡 12 秒，验证命令超时（默认 10 秒）",
       run: async () => {
         await new Promise((resolve) => setTimeout(resolve, 12_000));
         return { kind: "text", text: "居然没超时" };
       },
-    },
+    }),
   ],
 });
 

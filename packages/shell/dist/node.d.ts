@@ -11,8 +11,14 @@ export interface AttachOptions {
 export interface ShellLike {
     handler(req: Request): Promise<Response>;
 }
-export interface RunningServer {
-    port: number;
+export declare class RunningServer {
+    private readonly _port;
+    private readonly _close;
+    constructor(options: {
+        readonly port: number;
+        readonly close: () => Promise<void>;
+    });
+    get port(): number;
     close(): Promise<void>;
 }
 /**

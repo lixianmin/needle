@@ -21,9 +21,12 @@ export declare function applyEnv(base: Record<string, unknown>, env: EnvLike, pr
 export declare function assertRequired(config: Record<string, unknown>, required: readonly string[]): void;
 /** 按点分路径取值；中间层不是对象就当不存在（与 viper 的 Get 语义一致）。 */
 export declare function readPath(data: Record<string, unknown>, path: string): unknown;
-export interface Config<C extends Record<string, unknown> = Record<string, unknown>> {
+export declare class Config<C extends Record<string, unknown> = Record<string, unknown>> {
+    private readonly _data;
+    private readonly _env;
+    constructor(data: C, env: string);
     /** 环境名：`dev` / `fat` / `pro`（已小写归一）。 */
-    readonly env: string;
+    get env(): string;
     isDev(): boolean;
     isFat(): boolean;
     isPro(): boolean;
@@ -38,6 +41,8 @@ export interface Config<C extends Record<string, unknown> = Record<string, unkno
     getStringMap(path: string): Record<string, string>;
     /** 合并后的原始数据，只读用途（整段透传给别的库之类）。 */
     raw(): C;
+    private _value;
+    private _resolved;
 }
 /**
  * 把合并结果包成 viper 风格的取值器：调用方只认 `config.getInt("server.web_port")`，

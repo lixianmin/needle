@@ -1,8 +1,9 @@
+import { arr, num, obj, opt, type Schema, str } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
-import { Hono, type Context } from "hono";
-import { arr, num, obj, opt, str, type Schema } from "@earendil-works/pi-schema";
+import { type Context, Hono } from "hono";
+
 import { parseBody, parseQuery } from "../src/parse.js";
-import { RequestError, isRequestError } from "../src/request.js";
+import { isRequestError, RequestError } from "../src/request.js";
 import type { HonoxEnv } from "../src/types.js";
 
 /** 在真路由里跑一次解析，拿到值或抛出来的错误——Context 不手搓。 */

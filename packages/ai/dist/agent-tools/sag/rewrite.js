@@ -17,6 +17,20 @@ export const REWRITE_SYSTEM_PROMPT = "你是检索查询改写器。根据原始
     "如果证据不完整：做指代消解，并从证据的标题、小标题和正文里提取桥接实体或关键术语（可做同义或跨语言改写），" +
     "把原始问题改写成一条适合下一跳检索的查询。" +
     '只输出一个 JSON 对象，格式为 {"query": "..."}；query 不超过 200 个字符，不要输出多条，不要解释。';
+export class RewriteLlm {
+    _model;
+    _complete;
+    constructor(options) {
+        this._model = options.model;
+        this._complete = options.complete;
+    }
+    get model() {
+        return this._model;
+    }
+    complete(request) {
+        return this._complete(request);
+    }
+}
 /** 与评测同口径的加权 token 估算：ASCII 记 1/4，非 ASCII 记 1。 */
 export function weightedTokenCount(text) {
     let total = 0;

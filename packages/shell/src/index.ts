@@ -1,12 +1,12 @@
 import { createAuthRoute } from "./authenticate.js";
 import { createExecHandler } from "./exec.js";
-import { ResponseX } from "./web/responsex.js";
 import { renderPage } from "./page.js";
 import { createRouter, normalizeBasePath, type Route, type RouteContext } from "./router.js";
 import { createShellSource, type ShellSource, type ShellSourceOptions } from "./source.js";
 import { createSseResponse } from "./sse.js";
 import { createLocalAdapter } from "./ui/local.js";
 import { mountShell, type ShellView } from "./ui/view.js";
+import { ResponseX } from "./web/responsex.js";
 
 export interface ServerShellOptions extends ShellSourceOptions {
   /** 挂载前缀，如 "/shell"。默认挂在根路径。 */
@@ -15,10 +15,33 @@ export interface ServerShellOptions extends ShellSourceOptions {
   topicSpec?: string;
 }
 
-export interface ServerShell {
-  handler(req: Request): Promise<Response>;
-  source:ShellSource;
-  dispose(): void;
+export class ServerShell {
+  private readonly _source: ShellSource;
+  private readonly _handler: (req: Request) => Promise<Response>;
+  private readonly _dispose: () => void;
+
+  public constructor(options: {
+    readonly source: ShellSource;
+    readonly handler: (req: Request) => Promise<Response>;
+    readonly dispose: () => void;
+  }) {
+    this._source = options.source;
+    this._handler = options.handler;
+    this._dispose = options.dispose;
+  }
+
+  public get source(): ShellSource {
+    return this._source;
+  }
+
+  /** 以函数属性暴露：调用方常把它直接交给 serve / Hono，不能依赖 this。 */
+  public get handler(): (req: Request) => Promise<Response> {
+    return this._handler;
+  }
+
+  public dispose(): void {
+    this._dispose();
+  }
 }
 
 /** 浏览器页面 / 扩展里的面板：挂到哪个 DOM 节点上。 */
@@ -27,10 +50,32 @@ export interface BrowserShellOptions extends ShellSourceOptions {
   element: HTMLElement;
 }
 
-export interface BrowserShell {
-  source:ShellSource;
-  view:ShellView;
-  dispose(): void;
+export class BrowserShell {
+  private readonly _source: ShellSource;
+  private readonly _view: ShellView;
+  private readonly _dispose: () => void;
+
+  public constructor(options: {
+    readonly source: ShellSource;
+    readonly view: ShellView;
+    readonly dispose: () => void;
+  }) {
+    this._source = options.source;
+    this._view = options.view;
+    this._dispose = options.dispose;
+  }
+
+  public get source(): ShellSource {
+    return this._source;
+  }
+
+  public get view(): ShellView {
+    return this._view;
+  }
+
+  public dispose(): void {
+    this._dispose();
+  }
 }
 
 
@@ -39,7 +84,7 @@ function bearer(header: string | null): string | null {
     return null;
   }
 
-  const match = /^bearer\s+(.+)$/i.exec(header.trim());
+  const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
   return match?.[1] ?? null;
 }
 
@@ -133,7 +178,7 @@ export function createServerShell(options: ServerShellOptions): ServerShell {
     routes,
   });
 
-  return {
+  return new ServerShell({
     source,
 
     async handler(req): Promise<Response> {
@@ -158,7 +203,7 @@ export function createServerShell(options: ServerShellOptions): ServerShell {
       disposed = true;
       source.dispose();
     },
-  };
+  });
 }
 
 /**
@@ -172,24 +217,25 @@ export function createBrowserShell(options: BrowserShellOptions): BrowserShell {
   const source = createShellSource(rest);
   const view = mountShell(element, createLocalAdapter(source));
 
-  return {
+  return new BrowserShell({
     source,
     view,
     dispose() {
       view.dispose();
       source.dispose();
     },
-  };
+  });
 }
 
 export { createShellSource } from "./source.js";
-export { table } from "./table.js";
 export type { Column, TableOutput } from "./table.js";
+export { table } from "./table.js";
 // 宿主应用可复用同一套错误契约（spec §8.2），不用自己再拼一份 {code, message}
-export { ResponseX } from "./web/responsex.js";
-export { mountShell } from "./ui/view.js";
-export { createLocalAdapter } from "./ui/local.js";
+export type { ExecResult, ShellSource, ShellSourceOptions } from "./source.js";
+export type { AuthOptions, CommandContext, CommandOutput } from "./types.js";
+export { Command, Topic } from "./types.js";
+export type { AuthResult, HandshakeInfo, ShellAdapter, ShellEvent } from "./ui/adapter.js";
 export { createFetchAdapter } from "./ui/fetch-adapter.js";
-export type { ShellSource, ShellSourceOptions, ExecResult } from "./source.js";
-export type { ShellAdapter, ShellEvent, HandshakeInfo, AuthResult } from "./ui/adapter.js";
-export type { AuthOptions, Command, CommandContext, CommandOutput, Topic } from "./types.js";
+export { createLocalAdapter } from "./ui/local.js";
+export { mountShell } from "./ui/view.js";
+export { ResponseX } from "./web/responsex.js";

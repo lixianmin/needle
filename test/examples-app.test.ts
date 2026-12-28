@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 /**
  * examples/honox-app 的运行时逻辑一直没有任何测试：`test/` 里只覆盖包与脚本，

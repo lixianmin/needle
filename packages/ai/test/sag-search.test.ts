@@ -13,11 +13,11 @@ import {
   queryLabelOf,
   runSagSearch,
   SAG_DEADLINE_MS,
-  SearchUnavailableError,
   type SagOutcome,
   type SagSearch,
   type SagSearchHit,
   type SagSearchResult,
+  SearchUnavailableError,
 } from "../src/agent-tools/sag-search.js";
 import { runnerOf } from "./test-doubles.js";
 

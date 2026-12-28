@@ -1,7 +1,8 @@
 import type { LogRecord } from "@needle/logo";
+
 import type { ShellSource } from "../source.js";
 import { parseTopicSpecs } from "../sse.js";
-import type { AuthResult, ShellAdapter, ShellEvent, ExecResult, FileResult } from "./adapter.js";
+import type { AuthResult, ExecResult, FileResult, ShellAdapter, ShellEvent } from "./adapter.js";
 
 /**
  * 从 href 里解出 /log/:name 的文件名：query / hash 不算，名字要解码。
@@ -29,13 +30,13 @@ function logNameFromHref(href: string): string | null {
  * 没有 HTTP，没有 token —— 代码本来就跑在你的应用里，能看到 Shell 就等于
  * 能看到这个进程。鉴权在这一层没有意义，所以 source 用本地用户模式创建。
  */
-export function createLocalAdapter(source:ShellSource):ShellAdapter {
-  const listeners = new Set<(event:ShellEvent) => void>();
+export function createLocalAdapter(source: ShellSource): ShellAdapter {
+  const listeners = new Set<(event: ShellEvent) => void>();
   let attached = false;
   let detach: (() => void) | undefined;
   let timers: Array<ReturnType<typeof setInterval>> = [];
 
-  const emit = (event:ShellEvent): void => {
+  const emit = (event: ShellEvent): void => {
     for (const listener of listeners) {
       listener(event);
     }

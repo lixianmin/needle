@@ -11,7 +11,7 @@ import { main } from "./guard-main.js";
 
 export { WATCHDOG_LOG_DIR, WATCHDOG_LOG_FILE } from "./guard-const.js";
 
-// eslint-disable-next-line no-restricted-syntax -- CLI 入口判据，本文件只跑在 bun 下
+ 
 if (import.meta.main) {
   // 用 `exitCode` 而不是 `process.exit()`：看护自己的 stdout 往往也是管道（`runStryker` 用 `spawnSync`
   // 收着），立刻退出会丢掉还没排空的写入，`logs/mutate-*.log` 的尾部因此被截断。

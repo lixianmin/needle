@@ -1,5 +1,5 @@
 import { formatLine } from "../line.js";
-import { LEVELS, type Level, type LogFileEntry, type LogFiles, type LogRecord, type Sink } from "../types.js";
+import { type Level, LEVELS, type LogFileEntry, type LogFiles, type LogRecord, type Sink } from "../types.js";
 
 /** 默认库名。同源跑多个应用时各自命名，避免互吃对方的日志。 */
 const DEFAULT_DB_NAME = "needle-logs";
@@ -176,6 +176,7 @@ export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): LogSt
       const store = database.createObjectStore(STORE_NAME, { autoIncrement: true });
       store.createIndex(TIME_INDEX, "time");
     };
+
     request.onsuccess = () => {
       const connection = request.result;
       // 已经 close 且没排队工作：不能把连接留在手里——它会一直挡住
@@ -197,13 +198,16 @@ export function createIndexedDbStore(options: IndexedDbStoreOptions = {}): LogSt
         reportOnce(new Error("IndexedDB 版本被其它上下文升级，日志存储已停止"));
         sink.close();
       };
+
       resolve();
     };
+
     request.onerror = () => {
       // 降级不抛错，但也不能完全无声：一条错误日志是排查这个 store 的唯一线索。
       reportOnce(request.error);
       resolve();
     };
+
     request.onblocked = () => {
       // 旧版本连接被别的上下文占着：先把 ready 放行，别把 promise 链卡死。
       // 不在这里判 failed——对方让路后 onsuccess 会到来，那时连接照用；

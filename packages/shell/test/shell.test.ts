@@ -1,7 +1,7 @@
+import { newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createServerShell } from "../src/index.js";
-import { newLogger } from "@needle/logo";
 import { TEST_VERSION } from "./fixtures.js";
 
 function setup(basePath?: string) {

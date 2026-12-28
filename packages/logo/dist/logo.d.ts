@@ -49,7 +49,33 @@ export interface ChildOptions {
      */
     sinks?: readonly Sink[];
 }
-export interface Logger {
+export declare class Logger {
+    private readonly _debug;
+    private readonly _info;
+    private readonly _warn;
+    private readonly _error;
+    private readonly _child;
+    private readonly _getSinks;
+    private readonly _addSink;
+    private readonly _removeSink;
+    private readonly _setLevel;
+    private readonly _flush;
+    private readonly _dispose;
+    constructor(options: {
+        readonly debug: (...args: unknown[]) => void;
+        readonly info: (...args: unknown[]) => void;
+        readonly warn: (...args: unknown[]) => void;
+        readonly error: (...args: unknown[]) => void;
+        readonly child: (fields: Record<string, unknown> & {
+            name?: string;
+        }, options?: ChildOptions) => Logger;
+        readonly getSinks: () => readonly Sink[];
+        readonly addSink: (sink: Sink) => void;
+        readonly removeSink: (sink: Sink) => void;
+        readonly setLevel: (level: Level) => void;
+        readonly flush: () => void;
+        readonly dispose: () => void;
+    });
     /** 记一条 debug。参数规则见 {@link Logger.info}。 */
     debug(...args: unknown[]): void;
     /**
@@ -78,7 +104,7 @@ export interface Logger {
         name?: string;
     }, options?: ChildOptions): Logger;
     /** 本实例当前 sink 列表的副本。给 `child` 拼叠加列表用，改它不影响内部列表。 */
-    readonly sinks: readonly Sink[];
+    get sinks(): readonly Sink[];
     /** 挂一个 sink。sink 一次收到一批记录，不是一条一条。 */
     addSink(sink: Sink): void;
     /** 摘掉一个 sink。 */

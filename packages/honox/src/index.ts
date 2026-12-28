@@ -1,11 +1,12 @@
-import { logo, type Logger } from "@needle/logo";
-import { ResponseX, createServerShell, type ServerShell, type ServerShellOptions } from "@needle/shell";
-import { Hono, type Context } from "hono";
+import { type Logger, logo } from "@needle/logo";
+import { createServerShell, ResponseX, type ServerShell, type ServerShellOptions } from "@needle/shell";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+
+import { ACCESS_MSG } from "./access.js";
 import type { AuthOptions } from "./auth.js";
 import { installMiddleware } from "./middleware.js";
 import { isRequestError } from "./request.js";
-import { ACCESS_MSG } from "./access.js";
 import type { HonoxEnv, PublicEntry } from "./types.js";
 
 export interface HonoxOptions {
@@ -25,24 +26,39 @@ export interface HonoxOptions {
 /**
  * `createHonox` 的返回值：Hono 实例 + 白名单声明入口。
  *
- * 用交叉类型而不是包装类，`app.route()` / `app.get()` 的 Hono 类型照旧可用。
+ * 继承 Hono，`app.route()` / `app.get()` 的 Hono 类型照旧可用。
  */
-export type HonoxApp = Hono<HonoxEnv> & {
+export class HonoxApp extends Hono<HonoxEnv> {
+  private readonly _shell: ServerShell | null;
+  private readonly _publicEntries: PublicEntry[];
+
+  public constructor(shell: ServerShell | null, publicEntries: PublicEntry[]) {
+    super();
+    this._shell = shell;
+    this._publicEntries = publicEntries;
+  }
+
   /**
    * 声明这些路径不收 JWT 门禁（见 spec 8.3）。多次调用累加，返回实例本身可链式。
    *
    * 在挂载接口的地方调（示例是 `app/api/index.ts`），别塞回 `createHonox`：
    * 那是装配文件，把安全策略写进去等于加一个公开接口要动两个文件。
    */
-  allowAnonymous(entries: readonly PublicEntry[]): HonoxApp;
+  public allowAnonymous(entries: readonly PublicEntry[]): HonoxApp {
+    this._publicEntries.push(...entries);
+    return this;
+  }
+
   /**
    * 挂上去的 Shell 句柄；没配 `shell` 时是 `null`。
    *
    * 带出来是为了有人能 `dispose()` 它：`createServerShell` 内部可能起定时器 / 订阅，
    * 不释放就是只增不减的泄漏（测试里反复建 app 尤其明显）。
    */
-  readonly shell: ServerShell | null;
-};
+  public get shell(): ServerShell | null {
+    return this._shell;
+  }
+}
 
 /** HTTPException 的状态码 → 错误 code。表里没有的用 `http_error`，别现编。 */
 const STATUS_CODES: Record<number, string> = {
@@ -64,7 +80,12 @@ function codeForStatus(status: number): string {
 }
 
 function normalizeBasePath(basePath: string): string {
-  const trimmed = basePath.replace(/\/+$/, "");
+  let end = basePath.length;
+  while (end > 0 && basePath[end - 1] === "/") {
+    end -= 1;
+  }
+
+  const trimmed = basePath.slice(0, end);
   // Stryker disable next-line ConditionalExpression,StringLiteral: trimmed 为空时两侧同值（只有全是斜杠的输入会到这里），换任何写法都测不出差别
   return trimmed === "" ? "" : trimmed;
 }
@@ -76,8 +97,6 @@ function normalizeBasePath(basePath: string): string {
  */
 export function createHonox(options: HonoxOptions): HonoxApp {
   const logger = options.logger ?? logo;
-  const app = new Hono<HonoxEnv>();
-
   const shellBasePath =
     options.shell === undefined ? null : normalizeBasePath(options.shell.basePath ?? "/shell");
   if (shellBasePath === "") {
@@ -94,6 +113,7 @@ export function createHonox(options: HonoxOptions): HonoxApp {
   const publicEntries: PublicEntry[] =
     // Stryker disable next-line ArrayDeclaration: 没配 shell 时白名单本来就该为空，多塞一条不可达路径看不出差别（除非真去请求那个字符串）
     shellBasePath === null ? [] : [shellBasePath, `${shellBasePath}/*`];
+  const app = new HonoxApp(shell, publicEntries);
 
   // 中间件链（rid → 兜底日志 → JWT → 门禁）全在 middleware.ts，顺序由库固定。
   installMiddleware(app, {
@@ -148,31 +168,25 @@ export function createHonox(options: HonoxOptions): HonoxApp {
 
       return res;
     };
+
     // Stryker disable next-line CallExpression: `/shell/*` 已经匹配 `/shell`（通配吃空段），这行只为了把两条挂载写清楚
     app.all(shellBasePath, handle);
     app.all(`${shellBasePath}/*`, handle);
   }
 
-  // 门禁持有的是 publicEntries 这个数组的引用，所以这里 append 的条目对
+  // 门禁持有的是 publicEntries 这个数组的引用，所以 allowAnonymous append 的条目对
   // 下一个请求就生效，不用重装中间件。
-  // 句柄随实例一起带出去：调用方（含测试收尾）要能 `dispose()`，否则 shell 的定时器 / 订阅只增不减。
-  const honox = Object.assign(app, { shell }) as HonoxApp;
-  honox.allowAnonymous = (entries) => {
-    publicEntries.push(...entries);
-    return honox;
-  };
-
-  return honox;
+  return app;
 }
 
-export type { Config } from "./config.js";
-export { apiRoute, createApi } from "./route.js";
-export type { ApiHandler } from "./route.js";
 export type { AuthOptions } from "./auth.js";
-export type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";
-export { RequestError, isRequestError } from "./request.js";
-export { traceOf } from "./trace.js";
-export type { Trace } from "./trace.js";
-export { modelSchema, registerModel } from "./model.js";
+export type { Config } from "./config.js";
 export type { ModelClass } from "./model.js";
+export { modelSchema, registerModel } from "./model.js";
+export { isRequestError, RequestError } from "./request.js";
+export type { ApiHandler } from "./route.js";
 export type { ParsedHandler } from "./route.js";
+export { apiRoute, createApi } from "./route.js";
+export type { Trace } from "./trace.js";
+export { traceOf } from "./trace.js";
+export type { AuthErrorReason, HonoxEnv, PublicEntry } from "./types.js";

@@ -33,10 +33,16 @@ export type RewriteLlmResult = {
     readonly usage: RewriteLlmUsage;
     readonly model?: string;
 };
-export type RewriteLlm = {
-    readonly model?: string;
+export declare class RewriteLlm {
+    private readonly _model;
+    private readonly _complete;
+    constructor(options: {
+        readonly model?: string;
+        readonly complete: (request: RewriteLlmRequest) => Promise<RewriteLlmResult>;
+    });
+    get model(): string | undefined;
     complete(request: RewriteLlmRequest): Promise<RewriteLlmResult>;
-};
+}
 export type RewriteOutcome = {
     readonly query: string;
     readonly fallback: boolean;

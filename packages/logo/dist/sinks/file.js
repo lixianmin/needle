@@ -69,8 +69,10 @@ export function createFileSink(options) {
     /** 同一毫秒内两次轮转不能让后者覆盖前者，那批日志就永久丢了。 */
     function archivePath(level, stamp) {
         let target = join(options.dir, `${level}-${stamp}.log`);
-        for (let index = 1; existsSync(target); index += 1) {
+        let index = 1;
+        while (existsSync(target)) {
             target = join(options.dir, `${level}-${stamp}-${index}.log`);
+            index += 1;
         }
         return target;
     }

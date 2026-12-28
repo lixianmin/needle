@@ -1,4 +1,5 @@
 import type { Level } from "@needle/logo";
+
 import type { HandshakeInfo } from "./adapter.js";
 
 export type CommandInfo = HandshakeInfo["commands"][number];
@@ -26,7 +27,7 @@ export interface ShellUiState {
   cursor: number;
 }
 
-export function createState(history: string[]):ShellUiState {
+export function createState(history: string[]): ShellUiState {
   return {
     loggedIn: false,
     commands: [],

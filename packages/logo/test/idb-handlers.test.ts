@@ -45,6 +45,7 @@ async function withConsoleError<T>(run: (lines: string[]) => Promise<T> | T): Pr
   console.error = (...args: unknown[]) => {
     lines.push(args.map((arg) => String(arg)).join(" "));
   };
+
   try {
     return await run(lines);
   } finally {

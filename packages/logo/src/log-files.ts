@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, open, readdir, type FileHandle } from "node:fs/promises";
+import { type FileHandle, lstat, open, readdir } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
 import type { LogFileEntry, LogFiles } from "./types.js";

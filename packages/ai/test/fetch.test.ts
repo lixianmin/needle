@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  clampCount,
-  deepseekKey,
-  searchWeb,
-  shapeSearch,
-} from "../src/agent-tools/web-search.js";
 import { contentKind, htmlToText, shapeFetch } from "../src/agent-tools/lib/html.js";
 import {
   DEEPSEEK_KEY_ENV,
@@ -18,14 +12,30 @@ import {
   MAX_SEARCH_COUNT,
   MISSING_KEY_REASON,
 } from "../src/agent-tools/lib/limits.js";
-import { clampMaxChars, fetchPage, type FetchImpl } from "../src/agent-tools/lib/page.js";
+import { clampMaxChars, type FetchImpl, fetchPage } from "../src/agent-tools/lib/page.js";
 import { truncate } from "../src/agent-tools/lib/text.js";
 import { redactUrl, sourceMark, urlCheck } from "../src/agent-tools/lib/url.js";
+import {
+  clampCount,
+  deepseekKey,
+  searchWeb,
+  shapeSearch,
+} from "../src/agent-tools/web-search.js";
 
 /** 一次假 fetch 的调用记录：断言「跳了几次、有没有去取内网地址」。 */
 interface FetchCall {
   readonly url: string;
   readonly init: RequestInit;
+}
+
+/** 记录收到的 abort signal，并在 abort 时拒绝当前 Promise。 */
+function abortingFetch(onSignal: (signal: AbortSignal) => void): FetchImpl {
+  return (_url, init) =>
+    new Promise((_resolve, reject) => {
+      const signal = init.signal as AbortSignal;
+      onSignal(signal);
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
 }
 
 function recorder(handler: (call: FetchCall) => Response | Promise<Response>): {
@@ -347,11 +357,9 @@ describe("fetchPage", () => {
     const controller = new AbortController();
     const { seen, restore } = shortTimeout(20);
     let seenSignal: AbortSignal | undefined;
-    const impl: FetchImpl = (_url, init) =>
-      new Promise((_resolve, reject) => {
-        seenSignal = init.signal as AbortSignal;
-        seenSignal.addEventListener("abort", () => reject(seenSignal?.reason), { once: true });
-      });
+    const impl = abortingFetch((signal) => {
+      seenSignal = signal;
+    });
 
     try {
       const receipt = await fetchPage(
@@ -998,11 +1006,9 @@ describe("searchWeb", () => {
     const controller = new AbortController();
     const { seen, restore } = shortTimeout(20);
     let seenSignal: AbortSignal | undefined;
-    const impl: FetchImpl = (_url, init) =>
-      new Promise((_resolve, reject) => {
-        seenSignal = init.signal as AbortSignal;
-        seenSignal.addEventListener("abort", () => reject(seenSignal?.reason), { once: true });
-      });
+    const impl = abortingFetch((signal) => {
+      seenSignal = signal;
+    });
 
     try {
       const receipt = await searchWeb(

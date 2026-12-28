@@ -1,6 +1,7 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { readXlsx, type CellValue, type Workbook } from "hucre/xlsx";
+
+import { type CellValue, readXlsx, type Workbook } from "hucre/xlsx";
 
 /**
  * sheet 名后缀约定（照 rim.server 的元数据管理）：
@@ -24,15 +25,50 @@ const SPLIT_SEPARATOR = "|";
  */
 export type TemplateClass<T extends object> = new () => T;
 
-export interface Template<T> {
-  readonly name: string;
-  get(id: number): T | undefined;
-  all(): readonly T[];
+export class Template<T> {
+  private readonly _name: string;
+  private readonly _get: (id: number) => T | undefined;
+  private readonly _all: () => readonly T[];
+
+  public constructor(options: {
+    readonly name: string;
+    readonly get: (id: number) => T | undefined;
+    readonly all: () => readonly T[];
+  }) {
+    this._name = options.name;
+    this._get = options.get;
+    this._all = options.all;
+  }
+
+  public get name(): string {
+    return this._name;
+  }
+
+  public get(id: number): T | undefined {
+    return this._get(id);
+  }
+
+  public all(): readonly T[] {
+    return this._all();
+  }
 }
 
-export interface Config<T> {
-  readonly name: string;
-  get(): T;
+export class Config<T> {
+  private readonly _name: string;
+  private readonly _get: () => T;
+
+  public constructor(options: { readonly name: string; readonly get: () => T }) {
+    this._name = options.name;
+    this._get = options.get;
+  }
+
+  public get name(): string {
+    return this._name;
+  }
+
+  public get(): T {
+    return this._get();
+  }
 }
 
 export interface MetadataReport {
@@ -353,7 +389,7 @@ export function createMetadata(): Metadata {
       return { byId, list };
     }
 
-    return {
+    return new Template<T>({
       name: sheetName,
       get(id: number): T | undefined {
         return view().byId.get(id);
@@ -361,7 +397,7 @@ export function createMetadata(): Metadata {
       all(): readonly T[] {
         return view().list;
       },
-    };
+    });
   }
 
   function config<T extends object>(selector: string | TemplateClass<T>, name?: string): Config<T> {
@@ -370,7 +406,7 @@ export function createMetadata(): Metadata {
     let cachedVersion = -1;
     let shaped: T | undefined;
 
-    return {
+    return new Config<T>({
       name: sheetName,
       get(): T {
         requireLoaded();
@@ -388,7 +424,7 @@ export function createMetadata(): Metadata {
 
         return shaped as T;
       },
-    };
+    });
   }
 
   return { load, template, config };

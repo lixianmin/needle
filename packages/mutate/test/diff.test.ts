@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { runScoped } from "../src/diff.js";
-import type { Host } from "../src/host.js";
+import { type Host, KvPort, LedgerPort } from "../src/host.js";
 import type { LeasePort } from "../src/mutate-lease.js";
 
 const HEAD = "a".repeat(40);
@@ -12,7 +12,7 @@ const HEAD = "a".repeat(40);
 function hostOf(overrides: Partial<Host> = {}): Host {
   const host: Host = {
     root: "/tmp/does-not-matter",
-    kv: {
+    kv: new KvPort({
       baseUrl: "http://kv.test",
       setUrl: "http://kv.test/set",
       deleteUrl: "http://kv.test/del",
@@ -20,7 +20,7 @@ function hostOf(overrides: Partial<Host> = {}): Host {
       read: async () => ({ ok: true, value: null }),
       set: async () => ({ ok: true, value: true }),
       del: async () => ({ ok: true, value: true }),
-    },
+    }),
     git: {
       commonDir: () => "/tmp/does-not-matter/.git",
       head: () => HEAD,
@@ -28,13 +28,13 @@ function hostOf(overrides: Partial<Host> = {}): Host {
       isMainWorktree: () => true,
       changedFiles: () => ["core/a.ts", "docs/x.md"],
     },
-    ledger: {
+    ledger: new LedgerPort({
       project: "p-test",
       findByDedupe: async () => ({ ok: true, value: null }),
       addTask: async () => ({ ok: true, value: "t-1" }),
       statusOf: async () => ({ ok: true, value: null }),
       appendRound: async () => ({ ok: true, value: undefined }),
-    },
+    }),
     log: { emit: () => undefined },
   };
 

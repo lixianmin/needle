@@ -8,8 +8,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -20,28 +20,44 @@ import { describe, expect, test } from "bun:test";
 
 import { cli, hostPathOf, kickDepsOf, loadHost, main } from "../src/cli.js";
 import { runScoped } from "../src/diff.js";
-import type { Host } from "../src/host.js";
+import { type Host, KvPort, LedgerPort } from "../src/host.js";
 import { kickMain, runRound } from "../src/kick.js";
 import type { LeasePort } from "../src/mutate-lease.js";
+import type { TicketFacts } from "../src/mutation-ticket.js";
 import { runMutationOutcome } from "../src/run.js";
 import { logOnlyTicketPorts, openTicket, type TicketPorts } from "../src/tickets.js";
-import type { TicketFacts } from "../src/mutation-ticket.js";
 
 const HEAD = "a".repeat(40);
+
+function kvPort(overrides: Partial<ConstructorParameters<typeof KvPort>[0]> = {}): KvPort {
+  return new KvPort({
+    baseUrl: "http://kv.test",
+    setUrl: "http://kv.test/set",
+    deleteUrl: "http://kv.test/del",
+    readUrl: (key) => `http://kv.test/get?key=${key}`,
+    read: async () => ({ ok: true, value: null }),
+    set: async () => ({ ok: true, value: true }),
+    del: async () => ({ ok: true, value: true }),
+    ...overrides,
+  });
+}
+
+function ledgerPort(overrides: Partial<ConstructorParameters<typeof LedgerPort>[0]> = {}): LedgerPort {
+  return new LedgerPort({
+    project: "p-test",
+    findByDedupe: async () => ({ ok: true, value: null }),
+    addTask: async () => ({ ok: true, value: "t-1" }),
+    statusOf: async () => ({ ok: true, value: "todo" }),
+    appendRound: async () => ({ ok: true, value: undefined }),
+    ...overrides,
+  });
+}
 
 /** 一个什么都不做的假 Host；用例只覆盖要看的那几项。 */
 function fakeHost(overrides: Partial<Host> = {}): Host {
   const host: Host = {
     root: "/tmp/does-not-matter",
-    kv: {
-      baseUrl: "http://kv.test",
-      setUrl: "http://kv.test/set",
-      deleteUrl: "http://kv.test/del",
-      readUrl: (key) => `http://kv.test/get?key=${key}`,
-      read: async () => ({ ok: true, value: null }),
-      set: async () => ({ ok: true, value: true }),
-      del: async () => ({ ok: true, value: true }),
-    },
+    kv: kvPort(),
     git: {
       commonDir: () => "/tmp/does-not-matter/.git",
       head: () => HEAD,
@@ -49,13 +65,7 @@ function fakeHost(overrides: Partial<Host> = {}): Host {
       isMainWorktree: () => true,
       changedFiles: () => [],
     },
-    ledger: {
-      project: "p-test",
-      findByDedupe: async () => ({ ok: true, value: null }),
-      addTask: async () => ({ ok: true, value: "t-1" }),
-      statusOf: async () => ({ ok: true, value: "todo" }),
-      appendRound: async () => ({ ok: true, value: undefined }),
-    },
+    ledger: ledgerPort(),
     log: { emit: () => undefined },
   };
 
@@ -143,14 +153,13 @@ function kickScene(): {
       head: () => HEAD,
       isMainWorktree: () => true,
     },
-    ledger: {
-      ...fakeHost().ledger,
+    ledger: ledgerPort({
       addTask: async (input) => {
         added.push({ title: input.title, body: input.body });
 
         return { ok: true, value: "t-1" };
       },
-    },
+    }),
   });
 
   return { root, calls, host, added };
@@ -219,9 +228,9 @@ describe("cli", () => {
   test("main：kick 走的是生产口子（真写 spec、真开单、真发一次通知）", async () => {
     const { root, calls, host, added } = kickScene();
     const originalPath = process.env["PATH"];
-    let code = 0;
-    let specs: string[] = [];
-    let sent: string[] = [];
+    let code: number;
+    let specs: string[];
+    let sent: string[];
 
     try {
       process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
@@ -256,7 +265,7 @@ describe("cli", () => {
     // deps 里给一个 log-only 口子：spread 顺序反了的话，它就会赢——不起子进程、不写 spec。
     const logOnly: string[] = [];
     const originalPath = process.env["PATH"];
-    let sent: string[] = [];
+    let sent: string[];
 
     try {
       process.env["PATH"] = `${join(root, "bin")}:${originalPath ?? ""}`;
@@ -306,14 +315,13 @@ describe("cli", () => {
   test("kickDepsOf：createLedger 带标题与正文去建台账条目", async () => {
     const seen: { title: string; body: string }[] = [];
     const host = fakeHost({
-      ledger: {
-        ...fakeHost().ledger,
+      ledger: ledgerPort({
         addTask: async (input) => {
           seen.push({ title: input.title, body: input.body });
 
           return { ok: true, value: "t-1" };
         },
-      },
+      }),
     });
 
     const created = await ticketOf(host).createLedger({
@@ -337,7 +345,7 @@ describe("cli", () => {
     writeFileSync(join(bin, "paseo"), `#!/bin/sh\necho "$@" >> ${calls}\nexit 0\n`);
     chmodSync(join(bin, "paseo"), 0o755);
     const originalPath = process.env["PATH"];
-    let lines: string[] = [];
+    let lines: string[];
 
     try {
       process.env["PATH"] = `${bin}:${originalPath ?? ""}`;
@@ -408,15 +416,14 @@ describe("runRound", () => {
     let pushed = "";
     const host = fakeHost({
       root,
-      kv: {
-        ...fakeHost().kv,
+      kv: kvPort({
         read: async () => ({ ok: true, value: "b".repeat(40) }),
         set: async (key, value) => {
           pushed = `${key}=${value}`;
 
           return { ok: true, value: true };
         },
-      },
+      }),
     });
     const outcome = await runRound({
       host,

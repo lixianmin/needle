@@ -5,7 +5,7 @@ import type { Command } from "./types.js";
  * 里写 `throw new CommandError("...")` 就够了，不用每层判断 ok。
  */
 export class CommandError extends Error {
-  constructor(message: string) {
+  public constructor(message: string) {
     super(message);
     this.name = "CommandError";
   }

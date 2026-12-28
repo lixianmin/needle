@@ -21,6 +21,7 @@ export function workspacePackageDirs(root: string = process.cwd()): string[] {
           dirs.push(join(base, entry.name));
         }
       }
+
       continue;
     }
 

@@ -52,10 +52,26 @@ export type RewriteLlmResult = {
   readonly model?: string;
 };
 
-export type RewriteLlm = {
-  readonly model?: string;
-  complete(request: RewriteLlmRequest): Promise<RewriteLlmResult>;
-};
+export class RewriteLlm {
+  private readonly _model: string | undefined;
+  private readonly _complete: (request: RewriteLlmRequest) => Promise<RewriteLlmResult>;
+
+  public constructor(options: {
+    readonly model?: string;
+    readonly complete: (request: RewriteLlmRequest) => Promise<RewriteLlmResult>;
+  }) {
+    this._model = options.model;
+    this._complete = options.complete;
+  }
+
+  public get model(): string | undefined {
+    return this._model;
+  }
+
+  public complete(request: RewriteLlmRequest): Promise<RewriteLlmResult> {
+    return this._complete(request);
+  }
+}
 
 export type RewriteOutcome = {
   readonly query: string;

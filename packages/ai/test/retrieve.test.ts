@@ -1,14 +1,14 @@
+import { logo, type LogRecord } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { SearchUnavailableError } from "../src/agent-tools/sag/errors.js";
 import { EvidenceJudge, type Judge, type JudgeResult } from "../src/agent-tools/sag/judge.js";
 import { retrieve, retrieveShallow2 } from "../src/agent-tools/sag/retrieve.js";
-import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
+import { RewriteLlm, type RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
 import { SearchTrace } from "../src/agent-tools/sag/search-trace.js";
+import { FtsStore, type IndexProgress } from "../src/agent-tools/sag/store.js";
 import { pageOf, retrievalTraceOf } from "../src/agent-tools/sag/trace.js";
 import type { Candidate, DocumentInput } from "../src/agent-tools/sag/types.js";
-import type { RewriteLlm, RewriteLlmRequest } from "../src/agent-tools/sag/rewrite.js";
-import { logo, type LogRecord } from "@needle/logo";
 
 const PROGRESS: IndexProgress = {
   bookKey: "book-1",
@@ -332,7 +332,7 @@ describe("retrieve", () => {
 
     expect(calls).toBe(1);
     expect(result.hits).toHaveLength(1);
-    expect(result.hits[0]?.score).toBe(0.9);
+    expect(result.hits[0]?.score).toBeCloseTo(0.9, 10);
     expect(result.trace.scorer).toBe("local");
     expect(result.trace.rounds[0]?.evidenceUnitIds).toStrictEqual(["a"]);
     expect(result.trace.rounds[0]?.attempts).toBe(1);
@@ -379,7 +379,7 @@ function recordingJudge(
 }
 
 function fakeRewriteLlm(query: string, requests: RewriteLlmRequest[] = []): RewriteLlm {
-  return {
+  return new RewriteLlm({
     model: "fake",
     complete(request) {
       requests.push(request);
@@ -390,7 +390,7 @@ function fakeRewriteLlm(query: string, requests: RewriteLlmRequest[] = []): Rewr
         model: "fake",
       });
     },
-  };
+  });
 }
 
 async function captureLogs<T>(
@@ -544,9 +544,9 @@ describe("retrieveShallow2", () => {
     write(store, { docKey: "u1", title: "甲", chunks: [{ body: "容错词 甲段" }] });
     write(store, { docKey: "u2", title: "乙", chunks: [{ body: "容错词 乙段" }] });
     const recorder = recordingJudge(() => 0.9);
-    const llm: RewriteLlm = {
+    const llm = new RewriteLlm({
       complete: () => Promise.reject(new Error("network down")),
-    };
+    });
 
     const result = await retrieveShallow2({
       store,
@@ -567,7 +567,7 @@ describe("retrieveShallow2", () => {
     write(store, { docKey: "u2", title: "乙", chunks: [{ body: "时限词 乙段" }] });
     const recorder = recordingJudge(() => 0.9);
     let calls = 0;
-    const llm: RewriteLlm = {
+    const llm = new RewriteLlm({
       complete: () => {
         calls += 1;
 
@@ -577,7 +577,7 @@ describe("retrieveShallow2", () => {
           model: "fake",
         });
       },
-    };
+    });
     const { result, records } = await captureLogs(() =>
       retrieveShallow2({
         store,
@@ -604,7 +604,7 @@ describe("retrieveShallow2", () => {
     const store = new FtsStore({ path: ":memory:", language: "en" });
     write(store, { docKey: "u1", title: "A", chunks: [{ body: "alpha" }] });
     let calls = 0;
-    const llm: RewriteLlm = {
+    const llm = new RewriteLlm({
       complete: () => {
         calls += 1;
 
@@ -614,7 +614,7 @@ describe("retrieveShallow2", () => {
           model: "fake",
         });
       },
-    };
+    });
 
     const { result, records } = await captureLogs(() =>
       retrieveShallow2({

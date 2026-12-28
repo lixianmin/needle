@@ -70,6 +70,7 @@ describe("serve", () => {
     // 那样 fetch 会连到别人的服务上挂住（曾把整条门禁拖到超时）。重新 listen 同一
     // 端口是确定的：旧监听没释放就会 EADDRINUSE。
     const probe = await serve(async () => new Response("free"), { port });
+    expect(probe.port).toBe(port);
     await probe.close();
   });
 });

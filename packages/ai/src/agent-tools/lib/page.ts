@@ -1,13 +1,13 @@
 import { webx } from "@needle/got";
 
-import { type FetchShape, contentKind, htmlToText, shapeFetch } from "./html.js";
+import { contentKind, type FetchShape, htmlToText, shapeFetch } from "./html.js";
 import {
   DEFAULT_MAX_CHARS,
   FETCH_TIMEOUT_MS,
   MAX_MAX_CHARS,
   MAX_RESPONSE_BYTES,
 } from "./limits.js";
-import { type Failure, fail } from "./result.js";
+import { fail, type Failure } from "./result.js";
 import { sourceMark, urlCheck } from "./url.js";
 
 export type FetchImpl = (url: string, init: RequestInit) => Promise<Response>;

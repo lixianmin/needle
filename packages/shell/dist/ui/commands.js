@@ -1,3 +1,28 @@
+/** 本地命令要用的东西：状态、写输出的口子、订阅改动、密码模式。 */
+export class LocalCommandContext {
+    _state;
+    _pushText;
+    _applySubscriptions;
+    _enterPasswordMode;
+    constructor(options) {
+        this._state = options.state;
+        this._pushText = options.pushText;
+        this._applySubscriptions = options.applySubscriptions;
+        this._enterPasswordMode = options.enterPasswordMode;
+    }
+    get state() {
+        return this._state;
+    }
+    pushText(text, className) {
+        this._pushText(text, className);
+    }
+    applySubscriptions() {
+        this._applySubscriptions();
+    }
+    enterPasswordMode(user) {
+        this._enterPasswordMode(user);
+    }
+}
 function handleAuth(args, ctx) {
     const target = args[0];
     if (target === undefined) {

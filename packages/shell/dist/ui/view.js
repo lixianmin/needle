@@ -1,7 +1,7 @@
 import { LEVELS } from "@needle/logo";
 import { injectStyle } from "./dom.js";
 import { readHistory } from "./history.js";
-import { wireEnterFocus, wireForm, wireKeys } from "./input.js";
+import { InputContext, wireEnterFocus, wireForm, wireKeys } from "./input.js";
 import { buildLayout } from "./layout.js";
 import { estimateLogHeight, renderLogLine, renderTopicLine } from "./lines.js";
 import { createLogList } from "./loglist.js";
@@ -61,7 +61,7 @@ export function mountShell(root, adapter) {
 /** 输入区（表单、键盘、回车抢焦点）的接线。 */
 function wireInputArea(ctx) {
     const { doc, ui, adapter, sink, table, state } = ctx;
-    const input = {
+    const input = new InputContext({
         input: ui.input,
         form: ui.form,
         adapter,
@@ -71,7 +71,7 @@ function wireInputArea(ctx) {
         applySubscriptions: () => {
             adapter.setTopics(topicSpec(state.subscriptions));
         },
-    };
+    });
     wireForm(input);
     wireKeys(input);
     return wireEnterFocus(doc, ui.input);

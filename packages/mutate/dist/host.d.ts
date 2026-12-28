@@ -14,11 +14,30 @@ export type KvReply<T> = {
     readonly reason: string;
 };
 /** KV 的最小面：读、写（可选 nx / ttl）、删。地址只用于回执里的排查提示。 */
-export interface KvPort {
-    /** foreman KV 的根地址；`null` = 读不到（`.pi/orch.json` 没有 `foreman.url`，也没有环境变量）。 */
-    readonly baseUrl: string | null;
-    readonly setUrl: string;
-    readonly deleteUrl: string;
+export declare class KvPort {
+    private readonly _baseUrl;
+    private readonly _setUrl;
+    private readonly _deleteUrl;
+    private readonly _readUrl;
+    private readonly _read;
+    private readonly _set;
+    private readonly _del;
+    constructor(options: {
+        /** foreman KV 的根地址；`null` = 读不到（`.pi/orch.json` 没有 `foreman.url`，也没有环境变量）。 */
+        readonly baseUrl: string | null;
+        readonly setUrl: string;
+        readonly deleteUrl: string;
+        readonly readUrl: (key: string) => string;
+        readonly read: (key: string) => Promise<KvReply<string | null>>;
+        readonly set: (key: string, value: string, options: {
+            readonly nx?: boolean;
+            readonly ttlSeconds?: number;
+        }) => Promise<KvReply<boolean>>;
+        readonly del: (key: string) => Promise<KvReply<boolean>>;
+    });
+    get baseUrl(): string | null;
+    get setUrl(): string;
+    get deleteUrl(): string;
     readUrl(key: string): string;
     read(key: string): Promise<KvReply<string | null>>;
     set(key: string, value: string, options: {
@@ -51,10 +70,32 @@ export type LedgerReply<T> = {
     readonly reason: string;
 };
 /** 台账的最小面：按去重键查、开条目、读状态、追加一轮。 */
-export interface LedgerPort {
-    /** 本仓在 foreman 上的工程 id；回执与幂等键要用。 */
-    readonly project: string;
-    /** 同一去重键已经开过条目时返回它的 id（未关闭的才算），没有返回 `null`。 */
+export declare class LedgerPort {
+    private readonly _project;
+    private readonly _findByDedupe;
+    private readonly _addTask;
+    private readonly _statusOf;
+    private readonly _appendRound;
+    constructor(options: {
+        /** 本仓在 foreman 上的工程 id；回执与幂等键要用。 */
+        readonly project: string;
+        /** 同一去重键已经开过条目时返回它的 id（未关闭的才算），没有返回 `null`。 */
+        readonly findByDedupe: (dedupeKey: string) => Promise<LedgerReply<string | null>>;
+        readonly addTask: (input: {
+            readonly title: string;
+            readonly body: string;
+            readonly priority: string;
+            readonly tags: readonly string[];
+            readonly specRef: string | null;
+            /** 原始去重键：写进正文标记，`findByDedupe` 按它查。 */
+            readonly dedupeKey?: string;
+            /** 幂等键：包里的 `idempotencyKeyOf` 生成，宿主原样放进 `Idempotency-Key` 头。 */
+            readonly idempotencyKey?: string;
+        }) => Promise<LedgerReply<string>>;
+        readonly statusOf: (id: string) => Promise<LedgerReply<string | null>>;
+        readonly appendRound: (id: string, line: string) => Promise<LedgerReply<void>>;
+    });
+    get project(): string;
     findByDedupe(dedupeKey: string): Promise<LedgerReply<string | null>>;
     addTask(input: {
         readonly title: string;
@@ -62,9 +103,7 @@ export interface LedgerPort {
         readonly priority: string;
         readonly tags: readonly string[];
         readonly specRef: string | null;
-        /** 原始去重键：写进正文标记，`findByDedupe` 按它查。 */
         readonly dedupeKey?: string;
-        /** 幂等键：包里的 `idempotencyKeyOf` 生成，宿主原样放进 `Idempotency-Key` 头。 */
         readonly idempotencyKey?: string;
     }): Promise<LedgerReply<string>>;
     statusOf(id: string): Promise<LedgerReply<string | null>>;

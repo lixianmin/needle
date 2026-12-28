@@ -108,7 +108,7 @@ function buildSidebar(doc: Document): SidebarParts {
 }
 
 /** 拼出 Shell 的整棵 DOM（不含日志列表，那两块由 view 挂上去）。 */
-export function buildLayout(doc: Document):ShellLayout {
+export function buildLayout(doc: Document): ShellLayout {
   const head = buildHeader(doc);
   const out = buildOutput(doc);
   const side = buildSidebar(doc);

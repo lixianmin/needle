@@ -1,4 +1,4 @@
-import { MongoClient, type ClientSession, type Db } from "mongodb";
+import { type ClientSession, type Db, MongoClient } from "mongodb";
 export interface MongoOptions {
     uri: string;
     /** 不传就用连接串里的库名（driver 默认行为）。 */
@@ -6,8 +6,13 @@ export interface MongoOptions {
     /** 复用宿主已有的连接池；传了就不由这里关。 */
     client?: MongoClient;
 }
-export interface Mongo {
-    readonly client: MongoClient;
+export declare class Mongo {
+    private readonly _client;
+    private readonly _owned;
+    private readonly _dbName;
+    private _closed;
+    constructor(options: MongoOptions);
+    get client(): MongoClient;
     db(): Db;
     withTransaction<T>(fn: (session: ClientSession) => Promise<T>): Promise<T>;
     close(): Promise<void>;

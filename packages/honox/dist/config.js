@@ -112,19 +112,89 @@ export function readPath(data, path) {
     }
     return cursor;
 }
-/**
- * 把合并结果包成 viper 风格的取值器：调用方只认 `config.getInt("server.web_port")`，
- * 不再各自去摸 `process.env`，也不用手写一遍点分路径的兼容代码。
- *
- * 取值语义比 viper 严一点：缺值又没给 fallback 就抛。viper 返回零值（"" / 0），
- * 配置写错时表现成「端口 0」「密钥空」，排查成本比报错高得多。
- */
-export function createConfig(data, env) {
-    function value(path) {
-        return readPath(data, path);
+export class Config {
+    _data;
+    _env;
+    constructor(data, env) {
+        this._data = data;
+        this._env = env;
     }
-    function resolved(path, fallback, convert) {
-        const raw = value(path);
+    /** 环境名：`dev` / `fat` / `pro`（已小写归一）。 */
+    get env() {
+        return this._env;
+    }
+    isDev() {
+        return this._env === "dev";
+    }
+    isFat() {
+        return this._env === "fat";
+    }
+    isPro() {
+        return this._env === "pro";
+    }
+    /** 路径上有值就算 true（null 也算有）。 */
+    has(path) {
+        return this._value(path) !== undefined;
+    }
+    get(path) {
+        return this._value(path);
+    }
+    /** 缺省值给了就不抛；没给且缺失 → 抛。 */
+    getString(path, fallback) {
+        return this._resolved(path, fallback, (raw) => typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean"
+            ? String(raw)
+            : undefined);
+    }
+    getInt(path, fallback) {
+        return this._resolved(path, fallback, (raw) => {
+            if (typeof raw === "number") {
+                return Number.isFinite(raw) ? Math.trunc(raw) : undefined;
+            }
+            if (typeof raw === "string" && raw.trim() !== "") {
+                const parsed = Number(raw);
+                return Number.isFinite(parsed) ? Math.trunc(parsed) : undefined;
+            }
+            return undefined;
+        });
+    }
+    getBool(path, fallback) {
+        return this._resolved(path, fallback, (raw) => {
+            if (typeof raw === "boolean") {
+                return raw;
+            }
+            if (raw === "true") {
+                return true;
+            }
+            if (raw === "false") {
+                return false;
+            }
+            return undefined;
+        });
+    }
+    /** 取一层 key→string 的映射（YAML 的数字会被转成字符串）。缺省给 {}。 */
+    getStringMap(path) {
+        const raw = this._value(path);
+        if (raw === undefined) {
+            return {};
+        }
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            throw new Error(`配置项 ${path} 不是 key→value 映射：${JSON.stringify(raw)}`);
+        }
+        const map = {};
+        for (const [key, entry] of Object.entries(raw)) {
+            map[key] = String(entry);
+        }
+        return map;
+    }
+    /** 合并后的原始数据，只读用途（整段透传给别的库之类）。 */
+    raw() {
+        return this._data;
+    }
+    _value(path) {
+        return readPath(this._data, path);
+    }
+    _resolved(path, fallback, convert) {
+        const raw = this._value(path);
         if (raw === undefined) {
             if (fallback !== undefined) {
                 return fallback;
@@ -137,52 +207,14 @@ export function createConfig(data, env) {
         }
         return converted;
     }
-    return {
-        env,
-        isDev: () => env === "dev",
-        isFat: () => env === "fat",
-        isPro: () => env === "pro",
-        has: (path) => value(path) !== undefined,
-        get: value,
-        getString: (path, fallback) => resolved(path, fallback, (raw) => typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean"
-            ? String(raw)
-            : undefined),
-        getInt: (path, fallback) => resolved(path, fallback, (raw) => {
-            if (typeof raw === "number") {
-                return Number.isFinite(raw) ? Math.trunc(raw) : undefined;
-            }
-            if (typeof raw === "string" && raw.trim() !== "") {
-                const parsed = Number(raw);
-                return Number.isFinite(parsed) ? Math.trunc(parsed) : undefined;
-            }
-            return undefined;
-        }),
-        getBool: (path, fallback) => resolved(path, fallback, (raw) => {
-            if (typeof raw === "boolean") {
-                return raw;
-            }
-            if (raw === "true") {
-                return true;
-            }
-            if (raw === "false") {
-                return false;
-            }
-            return undefined;
-        }),
-        getStringMap: (path) => {
-            const raw = value(path);
-            if (raw === undefined) {
-                return {};
-            }
-            if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-                throw new Error(`配置项 ${path} 不是 key→value 映射：${JSON.stringify(raw)}`);
-            }
-            const map = {};
-            for (const [key, entry] of Object.entries(raw)) {
-                map[key] = String(entry);
-            }
-            return map;
-        },
-        raw: () => data,
-    };
+}
+/**
+ * 把合并结果包成 viper 风格的取值器：调用方只认 `config.getInt("server.web_port")`，
+ * 不再各自去摸 `process.env`，也不用手写一遍点分路径的兼容代码。
+ *
+ * 取值语义比 viper 严一点：缺值又没给 fallback 就抛。viper 返回零值（"" / 0），
+ * 配置写错时表现成「端口 0」「密钥空」，排查成本比报错高得多。
+ */
+export function createConfig(data, env) {
+    return new Config(data, env);
 }

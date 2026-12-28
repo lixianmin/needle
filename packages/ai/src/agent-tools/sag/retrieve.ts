@@ -5,9 +5,9 @@
  */
 import { logo } from "@needle/logo";
 
+import type { JevProviderKind } from "../../providers/index.js";
 import { SearchUnavailableError } from "./errors.js";
 import type { Judge, JudgeResult } from "./judge.js";
-import type { JevProviderKind } from "../../providers/index.js";
 import {
   REWRITE_EVIDENCE_LIMIT,
   REWRITE_PROMPT_VERSION,
@@ -20,8 +20,8 @@ import { AgenticSearch, rank, type SearchScope } from "./search.js";
 import type { FtsStore } from "./store.js";
 import {
   evidenceThresholdOf,
-  retrievalTraceOf,
   type RetrievalTrace,
+  retrievalTraceOf,
 } from "./trace.js";
 import type { Candidate, SagInnerTiming } from "./types.js";
 import { DEFAULT_RETRIEVAL } from "./types.js";

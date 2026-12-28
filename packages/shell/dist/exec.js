@@ -5,7 +5,7 @@ function bearerToken(header) {
     if (header === null) {
         return null;
     }
-    const match = /^bearer\s+(.+)$/i.exec(header.trim());
+    const match = /^bearer\s+(\S.*)$/i.exec(header.trim());
     return match?.[1] ?? null;
 }
 /**

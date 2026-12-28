@@ -3,8 +3,9 @@ import { createAuth } from "./auth.js";
 import { createBuiltinCommands, createHelpCommand } from "./builtins.js";
 import { CommandError, findCommand, splitArgs } from "./commands.js";
 import { createMetrics } from "./metrics.js";
-import { createBroadcast } from "./sse.js";
 import { normalizeBasePath } from "./router.js";
+import { createBroadcast } from "./sse.js";
+import { Command, Topic } from "./types.js";
 const DEFAULT_TIMEOUT_MS = 10_000;
 /**
  * 未登录时只允许这两条：登录本身，和看用法。
@@ -13,16 +14,83 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  * 登录后的人看；「不登录也能跑」的开关（旧的 `public`）已经删掉。
  */
 const ANONYMOUS_COMMANDS = new Set(["auth", "help"]);
+/**
+ *Shell 的全部逻辑，不含任何传输层。
+ *
+ * 它是 Node 服务、Workers、浏览器页面、Chrome 扩展共用的那一层：
+ * 同一个 source 上面可以挂 HTTP/SSE 适配器，也可以直接挂 DOM。
+ */
+export class ShellSource {
+    _commands;
+    _topics;
+    _broadcast;
+    _logFiles;
+    _auth;
+    _title;
+    _version;
+    _user;
+    _exec;
+    _authenticate;
+    _dispose;
+    constructor(options) {
+        this._commands = options.commands;
+        this._topics = options.topics;
+        this._broadcast = options.broadcast;
+        this._logFiles = options.logFiles;
+        this._auth = options.auth;
+        this._title = options.title;
+        this._version = options.version;
+        this._user = options.user;
+        this._exec = options.exec;
+        this._authenticate = options.authenticate;
+        this._dispose = options.dispose;
+    }
+    get commands() {
+        return this._commands;
+    }
+    get topics() {
+        return this._topics;
+    }
+    get broadcast() {
+        return this._broadcast;
+    }
+    get logFiles() {
+        return this._logFiles;
+    }
+    get auth() {
+        return this._auth;
+    }
+    get title() {
+        return this._title;
+    }
+    get version() {
+        return this._version;
+    }
+    /** 本地身份；服务端模式为 null。 */
+    get user() {
+        return this._user;
+    }
+    exec(line, token) {
+        return this._exec(line, token);
+    }
+    /** 校验口令并签发 token。密码不走命令行，所以单独开一个入口。 */
+    authenticate(user, password) {
+        return this._authenticate(user, password);
+    }
+    dispose() {
+        this._dispose();
+    }
+}
 /** 指标命令与主题共用一次读取，避免同一秒内重复探测运行时。 */
 function createDefaultTopics(metrics) {
     return [
-        {
+        new Topic({
             name: "top",
             note: "进程指标",
             intervalMs: 1000,
             read: () => metrics.read(),
-        },
-        {
+        }),
+        new Topic({
             name: "mem",
             note: "内存与事件循环",
             intervalMs: 5000,
@@ -31,8 +99,17 @@ function createDefaultTopics(metrics) {
                 const { rss, heapUsed, loopUtilization } = snapshot;
                 return { rss, heapUsed, loopUtilization };
             },
-        },
+        }),
     ];
+}
+function withBuiltin(command) {
+    return new Command({
+        name: command.name,
+        note: command.note,
+        builtin: true,
+        ...(command.args === undefined ? {} : { args: command.args }),
+        run: (ctx) => command.run(ctx),
+    });
 }
 export function createShellSource(options) {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -62,7 +139,7 @@ export function createShellSource(options) {
         // 内置命令打标：help 据此分组，也方便调用方判断某个名字是不是库提供的。
         ...builtins
             .filter((command) => !shadowed.has(command.name))
-            .map((command) => ({ ...command, builtin: true })),
+            .map((command) => withBuiltin(command)),
     ];
     // help 要列全量（含自定义命令），所以先建空数组再插 —— 让它持有最终引用。
     // 调用方自己定义了 help 就用它的，不硬塞一个内置版本。
@@ -70,7 +147,7 @@ export function createShellSource(options) {
     // help 是库提供的，跟其他内置命令一样打标——它属于"内置"，不是"自定义"。
     const help = merged.some((command) => command.name === "help")
         ? []
-        : [{ ...createHelpCommand(() => commands), builtin: true }];
+        : [withBuiltin(createHelpCommand(() => commands))];
     commands.push(...help, ...merged);
     const customTopics = options.topics ?? [];
     const shadowedTopics = new Set(customTopics.map((topic) => topic.name));
@@ -135,7 +212,7 @@ export function createShellSource(options) {
             }
         }
     }
-    return {
+    return new ShellSource({
         commands,
         topics,
         broadcast,
@@ -160,5 +237,5 @@ export function createShellSource(options) {
             broadcast.closeAll();
             logger.removeSink(broadcast.sink);
         },
-    };
+    });
 }

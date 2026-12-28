@@ -1,14 +1,14 @@
 import { newLogger } from "./logo.js";
 import { stdoutSink } from "./sinks/stdout.js";
+export { displayNumber, formatDuration, toHuman } from "./human.js";
+export { formatLine, formatPayload, LEVEL_HINTS, parseLine } from "./line.js";
+export { formatTime, UTC_OFFSET_MINUTES } from "./line.js";
 export { newLogger } from "./logo.js";
-export { stdoutSink, hasStdout } from "./sinks/stdout.js";
-export { stderrSink } from "./sinks/stderr.js";
+export { buildRecord, safeStringify } from "./record.js";
 export { createIndexedDbStore } from "./sinks/idb.js";
 export { createLarkSink } from "./sinks/lark.js";
-export { buildRecord, safeStringify } from "./record.js";
-export { LEVEL_HINTS, formatLine, formatPayload, parseLine } from "./line.js";
-export { UTC_OFFSET_MINUTES, formatTime } from "./line.js";
-export { displayNumber, formatDuration, toHuman } from "./human.js";
+export { stderrSink } from "./sinks/stderr.js";
+export { hasStdout, stdoutSink } from "./sinks/stdout.js";
 export { LEVELS } from "./types.js";
 /**
  * 默认实例，开箱即用：info 级别、写 stdout。

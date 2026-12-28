@@ -2,7 +2,7 @@
 export {
   createJevModels,
   createSiliconflowJevProvider,
-  type JevProviderKind,
   jevKindOf,
   jevModelOf,
+  type JevProviderKind,
 } from "./jev.js";

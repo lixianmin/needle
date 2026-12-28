@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
+
+import { describe, expect, test } from "bun:test";
 
 import { attach } from "../../src/node.js";
 

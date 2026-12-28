@@ -4,6 +4,7 @@
  * 三条判据来自 spec `12-08T12-22-mutate-stall-timeout`：持续有输出不触发、超 `stallMs` 无输出时杀树
  * 并返回非零、`stallMs = 0` 时不触发。删掉「无进展」那条判据时，第二条必须变红（前两条是防误杀）。
  */
+import { spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,7 +16,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
 
 import { describe, expect, test } from "bun:test";
 
@@ -364,6 +364,7 @@ describe("杀树不得打到看护自身进程组", () => {
       } catch {
         // 已退出。
       }
+
       rmSync(cwd, { recursive: true, force: true });
     }
   });
@@ -432,7 +433,7 @@ describe("杀树不得打到看护自身进程组", () => {
     const calls = existsSync(killLog) ? readFileSync(killLog, "utf8") : "";
     const unsafe = calls
       .split("\n")
-      .filter((line) => /^-?(?:0|1)\s/u.test(line));
+      .filter((line) => /^-?[01]\s/u.test(line));
 
     try {
       expect(spawned.status).toBe(GUARD_STALL_EXIT);

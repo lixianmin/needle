@@ -1,9 +1,9 @@
+// 必须跟 shell 内部用的是同一个模块实例：两边都按包名解析到 @needle/logo 的 dist。
+import { logo, newLogger } from "@needle/logo";
 import { describe, expect, test } from "bun:test";
 
 import { createShellSource } from "../src/source.js";
-// 必须跟 shell 内部用的是同一个模块实例：两边都按包名解析到 @needle/logo 的 dist。
-import { logo, newLogger } from "@needle/logo";
-import type { Command, Topic } from "../src/types.js";
+import { Command, Topic } from "../src/types.js";
 
 const auth = { users: { admin: "secret" }, secret: "unit-test-secret" };
 
@@ -49,7 +49,8 @@ describe("createShellSource", () => {
 
   test("help 列出自定义命令", async () => {
     const { source } = setup({
-      commands: [{ name: "room", note: "房间状态", run: () => ({ kind: "text", text: "" }) }],
+      commands: [new Command({ name: "room", note: "房间状态", run: () => ({ kind: "text", text: "" }) }),
+      ],
     });
     const token = (await source.auth.login("admin", "secret")) as string;
     const result = await source.exec("help", token);
@@ -69,7 +70,7 @@ describe("createShellSource", () => {
 
   test("调用方命令优先于同名内置命令", async () => {
     const { source } = setup({
-      commands: [{ name: "help", note: "自定义", run: () => ({ kind: "text", text: "mine" }) }],
+      commands: [new Command({ name: "help", note: "自定义", run: () => ({ kind: "text", text: "mine" }) })],
     });
     const result = await source.exec("help", null);
     expect((result as { output: { text: string } }).output.text).toBe("mine");
@@ -94,7 +95,7 @@ describe("createShellSource", () => {
 
   test("同名主题被调用方的覆盖", () => {
     const { source } = setup({
-      topics: [{ name: "top", note: "自定义", intervalMs: 5000, read: () => ({ x: 1 }) }],
+      topics: [new Topic({ name: "top", note: "自定义", intervalMs: 5000, read: () => ({ x: 1 }) })],
     });
     const top = source.topics.filter((topic) => topic.name === "top");
     expect(top).toHaveLength(1);
@@ -103,7 +104,7 @@ describe("createShellSource", () => {
 
   test("超时返回 timeout", async () => {
     const { source } = setup({
-      commands: [{ name: "hang", note: "", run: () => new Promise<never>(() => {}) }],
+      commands: [new Command({ name: "hang", note: "", run: () => new Promise<never>(() => {}) })],
     });
     const token = (await source.auth.login("admin", "secret")) as string;
     expect(await source.exec("hang", token)).toEqual({ ok: false, code: "timeout", error: "timeout" });
@@ -112,13 +113,13 @@ describe("createShellSource", () => {
   test("命令抛错只回 message", async () => {
     const { source } = setup({
       commands: [
-        {
+        new Command({
           name: "boom",
           note: "",
           run: () => {
             throw new Error("detail");
           },
-        },
+        }),
       ],
     });
     const token = (await source.auth.login("admin", "secret")) as string;
@@ -177,7 +178,7 @@ describe("未登录", () => {
 
   test("自定义命令与受限命令都返回 unauthorized", async () => {
     const { source } = setup({
-      commands: [{ name: "room", note: "房间状态", run: () => ({ kind: "text", text: "" }) }],
+      commands: [new Command({ name: "room", note: "房间状态", run: () => ({ kind: "text", text: "" }) })],
     });
 
     expect(await source.exec("room", null)).toEqual({ ok: false, code: "unauthorized", error: "unauthorized" });

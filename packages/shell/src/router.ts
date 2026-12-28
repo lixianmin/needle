@@ -39,7 +39,17 @@ export function normalizeBasePath(value: string): string {
 
   // 首尾斜杠都要收：`//shell//` 只去尾部会得到 `//shell`，拼进 href 就是协议相对
   // URL（浏览器当主机名解析），与路由那边的段匹配语义也对不上。
-  const trimmed = value.replace(/^\/+/, "").replace(/\/+$/, "");
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "/") {
+    start += 1;
+  }
+
+  while (end > start && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  const trimmed = value.slice(start, end);
   return trimmed === "" ? "" : `/${trimmed}`;
 }
 

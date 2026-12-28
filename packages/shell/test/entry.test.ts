@@ -1,7 +1,6 @@
-import { describe, expect, test } from "bun:test";
-
 import * as shellEntry from "@needle/shell";
 import * as nodeEntry from "@needle/shell/node";
+import { describe, expect, test } from "bun:test";
 
 /**
  * shell 的两个入口：`.` 出 Shell API（含浏览器面板），`./node` 只出 serve / attach。
