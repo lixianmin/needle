@@ -3,6 +3,7 @@
  *
  * 判定层（URL 校验 / 重定向 / 大小上限）由 `fetch.test.ts` 覆盖，fetch 一律用假的，测试不碰网络。
  */
+import { compile } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
 import { MAX_MAX_CHARS } from "../src/agent-tools/lib/limits.js";
@@ -83,6 +84,27 @@ describe("web_fetch", () => {
     expect(tool.description).not.toContain("每跳复验");
     expect(tool.description).not.toContain("最多 5 跳");
     expect(tool.description).not.toContain("2 MiB");
+  });
+
+  test("structuredOutput：schema 存在，返回值通过校验，字段形状与反例", async () => {
+    const page = "<p>正文</p>";
+    const { deps } = depsOf(() => new Response(page, { headers: { "content-type": "text/html" } }));
+    const tool = webFetchTool(deps);
+    expect(tool.structuredOutputSchema).toBeDefined();
+    const validator = compile(tool.structuredOutputSchema as object);
+    const result = await runnerOf(tool).execute({ url: "https://example.com/" });
+
+    expect(result.structuredOutput).toStrictEqual({
+      url: "https://example.com/",
+      status: 200,
+      contentType: "text/html",
+      bytes: new TextEncoder().encode(page).length,
+      text: textOf(result),
+      local: false,
+    });
+    expect(validator.check(result.structuredOutput)).toBe(true);
+    expect(validator.check({ ...(result.structuredOutput as object), status: "200" })).toBe(false);
+    expect(validator.check({ url: "https://example.com/", status: 200 })).toBe(false);
   });
 
   test("失败日志脱敏：入参的 userinfo 不回显", async () => {

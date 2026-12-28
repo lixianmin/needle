@@ -45,6 +45,8 @@ export function depsOf(
 
 export interface RunResult {
   readonly content: readonly { readonly type: string; readonly text?: string }[];
+  /** 给调用程序的结构化出参，由 `structuredOutputSchema` 校验。 */
+  readonly structuredOutput?: unknown;
   /** 工具向宿主报的结构化信息：`web_search` 的 `{count, results}` 就在这里。 */
   readonly details?: unknown;
 }
@@ -61,7 +63,11 @@ export function runnerOf(tool: ToolRegistration): {
         { abortSignal: signal } as never,
       );
 
-      return { content: result.output ?? [], details: result.details };
+      return {
+        content: result.output ?? [],
+        structuredOutput: result.structuredOutput,
+        details: result.details,
+      };
     },
   };
 }

@@ -1,6 +1,7 @@
 /**
  * `sag_search` 的纯逻辑：文本格式、校验、总时限、检索不可用与工具壳。
  */
+import { compile } from "@earendil-works/pi-schema";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -342,6 +343,42 @@ describe("createSagTool", () => {
 
     expect(result.text).toContain("unitId=u-1");
     expect(result.details).toMatchObject({ ok: true, evidenceIds: ["u-1"] });
+  });
+
+  test("structuredOutput：schema 存在，返回值通过校验，字段形状与反例", async () => {
+    const tool = createSagTool({ search: recorder().search });
+    expect(tool.structuredOutputSchema).toBeDefined();
+    const validator = compile(tool.structuredOutputSchema as object);
+    const result = await runnerOf(tool).execute({ queries: ["问题"] });
+
+    expect(result.structuredOutput).toStrictEqual({
+      ok: true,
+      queries: ["问题"],
+      rounds: 2,
+      hits: [{ unitId: "u-1", page: 42, score: 0.87 }],
+      evidenceIds: ["u-1"],
+    });
+    expect(validator.check(result.structuredOutput)).toBe(true);
+    expect(
+      validator.check({ ...(result.structuredOutput as object), ok: "true" }),
+    ).toBe(false);
+    expect(
+      validator.check({ ...(result.structuredOutput as object), hits: [{ unitId: "u-1" }] }),
+    ).toBe(false);
+
+    const failedTool = createSagTool({
+      search: () => Promise.reject(new Error("索引崩了")),
+    });
+    const failed = await runnerOf(failedTool).execute({ queries: ["问题"] });
+
+    expect(failed.structuredOutput).toStrictEqual({
+      ok: false,
+      queries: ["问题"],
+      rounds: 2,
+      hits: [],
+      evidenceIds: [],
+    });
+    expect(validator.check(failed.structuredOutput)).toBe(true);
   });
 
   test("预算用完：不检索、回 BUDGET_TEXT，并标 withheld", async () => {

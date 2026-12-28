@@ -2,7 +2,7 @@
  * `web_fetch` 工具：判定层在 `lib/page.ts`，本文件只做参数夹取、日志与回执转发。
  */
 import { defineTool } from "@earendil-works/pi-durable";
-import { int, obj, opt, str } from "@earendil-works/pi-schema";
+import { bool, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { logo } from "@needle/logo";
 import { envDeps } from "./deps.js";
 import { clampMaxChars, fetchPage } from "./lib/page.js";
@@ -13,6 +13,14 @@ const FETCH_PARAMS = obj({
     url: str({ description: "要抓取的 http/https 地址" }),
     maxChars: opt(int({ description: "正文保留字符数（默认 20000，上限 100000）" })),
 }, { open: true });
+const FETCH_STRUCTURED_OUTPUT_SCHEMA = obj({
+    url: str({ description: "最终 URL" }),
+    status: int({ description: "HTTP 状态码" }),
+    contentType: str({ description: "响应 content-type" }),
+    bytes: int({ description: "响应体字节数" }),
+    text: str({ description: "首行元信息加正文（超 maxChars 带截断说明）" }),
+    local: bool({ description: "是否本机 / 内网地址" }),
+});
 /** 抓一次，不抛也不打日志：参数夹取与判定都在 `lib/page.ts`，日志留给 {@link webFetchTool}。 */
 export async function fetchOf(deps, params, signal) {
     return await fetchPage(deps.fetchImpl, params.url, clampMaxChars(params.maxChars), signal);
@@ -22,6 +30,7 @@ export function webFetchTool(deps = envDeps()) {
         name: WEB_FETCH_TOOL_NAME,
         description: "抓一个网页并转成纯文本（只发 GET、不带 cookie / 自定义头、只放 http/https）。返回首行元信息（最终 URL / 状态码 / content-type / 字节数）加正文；本机 / 内网地址不拒绝，但回执首行会标明来源。重定向由 fetch 自动跟跳（首跳校验 http/https 与凭据）；响应体流式读取最多 5 MiB，到上限停止并保留已读内容；图片 / PDF 等非文本类型直接报不支持；非 2xx 直接报失败。正文默认保留 20000 字符（maxChars 可调，上限 100000）。",
         parameters: FETCH_PARAMS,
+        structuredOutputSchema: FETCH_STRUCTURED_OUTPUT_SCHEMA,
         async execute(params, _api, context) {
             const startedAt = performance.now();
             const receipt = await fetchOf(deps, params, context.abortSignal);
@@ -45,7 +54,18 @@ export function webFetchTool(deps = envDeps()) {
                 durationMs,
                 local: receipt.local,
             });
-            return { output: [{ type: "text", text: receipt.text }], details: {} };
+            return {
+                output: [{ type: "text", text: receipt.text }],
+                structuredOutput: {
+                    url: receipt.url,
+                    status: receipt.status,
+                    contentType: receipt.contentType,
+                    bytes: receipt.bytes,
+                    text: receipt.text,
+                    local: receipt.local,
+                },
+                details: {},
+            };
         },
     });
 }
