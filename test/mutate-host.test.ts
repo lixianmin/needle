@@ -17,6 +17,7 @@ import {
   ledgerPort,
   makeHost,
   prepareExampleDeps,
+  prepareTree,
   projectOf,
   worktreePort,
 } from "../scripts/mutate-host.js";
@@ -561,6 +562,48 @@ describe("eventLog 与 makeHost", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  test("prepareTree：根没有 node_modules 时在传入路径上跑 bun install --frozen-lockfile", () => {
+    const dir = tempRoot();
+    const calls: { cwd: string; args: readonly string[] }[] = [];
+
+    prepareTree(dir, (cwd, args) => {
+      calls.push({ cwd, args });
+
+      return { status: 0, stderr: "" };
+    });
+
+    expect(calls).toStrictEqual([{ cwd: dir, args: ["install", "--frozen-lockfile"] }]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("prepareTree：根已有 node_modules 时不重复跑，示例 app 仍按自己的条件装", () => {
+    const dir = tempRoot();
+    mkdirSync(join(dir, "node_modules"), { recursive: true });
+    mkdirSync(join(dir, "examples", "honox-app"), { recursive: true });
+    writeFileSync(join(dir, "examples", "honox-app", "bun.lock"), "");
+    const calls: { cwd: string; args: readonly string[] }[] = [];
+
+    prepareTree(dir, (cwd, args) => {
+      calls.push({ cwd, args });
+
+      return { status: 0, stderr: "" };
+    });
+
+    expect(calls).toStrictEqual([
+      { cwd: join(dir, "examples", "honox-app"), args: ["install", "--frozen-lockfile"] },
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("prepareTree：装失败抛原因，带 stderr 片段", () => {
+    const dir = tempRoot();
+
+    expect(() =>
+      prepareTree(dir, () => ({ status: 1, stderr: "error: lockfile 不一致\n更多细节" })),
+    ).toThrow(/工作区依赖装不进去[\s\S]*lockfile 不一致/u);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   test("makeHost：五个口子都绑在给的根上", () => {
     const dir = tempRoot();
     const host = makeHost(dir, { FOREMAN_URL: "http://f.test" });
@@ -572,7 +615,7 @@ describe("eventLog 与 makeHost", () => {
     expect(typeof host.worktree.remove).toBe("function");
     // 环境变量没设：门限覆盖是空对象，走包里的 8192 MB / 1200000 ms。
     expect(host.guardPlan).toStrictEqual({});
-    expect(host.prepareTree).toBe(prepareExampleDeps);
+    expect(host.prepareTree).toBe(prepareTree);
     expect(host.git.isMainWorktree(dir)).toBe(false);
     expect(existsSync(join(dir, ".worktree"))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
