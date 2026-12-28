@@ -124,12 +124,18 @@ export declare function strykerGuardPlan(override?: GuardPlanOverride): {
  * 门限可由宿主覆盖（`host.guardPlan`）；不给就是 8 GB / 20 分钟。
  */
 export declare function runStryker(root: string, args: readonly string[], guardScript?: string, guardPlan?: GuardPlanOverride): StrykerRun;
+/** 护栏脚本的解析结果：找到给路径，找不到给原因。 */
+export interface GuardChoice {
+    readonly path: string | null;
+    readonly reason: string | null;
+}
 /**
- * 包自带护栏脚本的路径：编译后是 `dist/guard.js`，源码态是 `src/guard.ts`。
+ * 包自带护栏脚本的路径解析：按候选顺序找 `./guard.js`、`./guard.ts`、`../src/guard.ts`。
  *
- * 为什么按存在性选：包在 needle 仓里跑测试时走 `.ts`，被 teacher / foreman 通过 `link:` 消费时走 `dist`。
+ * 为什么带 `../src/guard.ts`：`dist/run.js` 正在重建的窗口里 `dist/guard.js` 可能暂时不存在，
+ * 退回 `./guard.ts` 会指向同样不存在的 `dist/guard.ts`。
  */
-export declare function packagedGuard(): string;
+export declare function packagedGuard(moduleUrl?: string): GuardChoice;
 /** stryker 日志的落点：与报告同一个 `reports/<时刻>/`。 */
 export declare function strykerLogPath(reportDir: string, name?: string): string;
 /**
