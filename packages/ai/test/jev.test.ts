@@ -52,7 +52,7 @@ describe("pi-ai jev provider 薄集成", () => {
     });
     expect(jevModelOf(models, "opencode")).toMatchObject({
       type: "classifier",
-      id: "jev-1.14",
+      id: "jev-1.16",
       provider: "opencode-go",
       api: "typesafe-system-one",
       baseUrl: "https://opencode.ai/inference/go/systemone/v1",
@@ -94,7 +94,7 @@ describe("pi-ai jev provider 薄集成", () => {
     });
   });
 
-  test("OpenCode 经内置 opencode-go：端点、x-opencode-session 与 jev-1.14", async () => {
+  test("OpenCode 经内置 opencode-go：端点、x-opencode-session 与 jev-1.16", async () => {
     const models = createJevModels();
     const seen: Seen[] = [];
     const result = await models.classify(jevModelOf(models, "opencode"), contextOf(), {
@@ -108,7 +108,7 @@ describe("pi-ai jev provider 薄集成", () => {
     expect(seen[0]?.url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
     expect(seen[0]?.headers.get("x-opencode-session")).toBe("sid-1");
-    expect(seen[0]?.body.model).toBe("jev-1.14");
+    expect(seen[0]?.body.model).toBe("jev-1.16");
   });
 
   test("createSiliconflowJevProvider 自带 auth 与 classifier 模型", () => {
