@@ -118,7 +118,7 @@ function spawnGuard(
     });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-    }, 30_000);
+    }, 60_000);
     child.once("error", (error) => {
       clearTimeout(timer);
       reject(error);
@@ -190,18 +190,19 @@ const KILL_DEADLINE_MS = 6000;
 const PIPE_HOLDER_SECONDS = 10;
 
 /**
- * 每 `TICK_MS` 打一行，连打 `TICKS` 次（3 秒）后自己退 0：总时长超过 `stallMs`，但一直有输出。
+ * 每 `TICK_MS` 打一行，连打 `TICKS` 次（9 秒）后自己退 0：总时长超过 `stallMs`，但一直有输出。
  *
- * 余量 = `stallMs / TICK_MS` = 20 倍：负载抖动下两个 tick 之间不会隔着 2 秒。
+ * 余量 = `stallMs / TICK_MS` = 10 倍：负载抖动下两个 tick 之间不会隔着 2 秒（门禁曾因负载把
+ * 相邻 tick 间隔拖过 2 秒误判「无进展」，2026-12-29 实测；加长 tick 间隔而不是加长总时长）。
  */
-const TICK_MS = 100;
+const TICK_MS = 300;
 const TICKS = 30;
 const CHATTY =
   "let n = 0; const t = setInterval(() => { console.log('tick', ++n); " +
   `if (n >= ${String(TICKS)}) { clearInterval(t); } }, ${String(TICK_MS)});`;
 
-/** 「一直有输出」那条用例的阈值：总时长 3 秒 > 阈值，才验得到「有新输出就不判死」。 */
-const CHATTY_STALL_MS = 2000;
+/** 「一直有输出」那条用例的阈值：总时长 9 秒 > 阈值，才验得到「有新输出就不判死」。 */
+const CHATTY_STALL_MS = 3000;
 
 /**
  * 一字节都不输出，静默 12 秒（阈值 600 ms 的 20 倍）。
@@ -215,16 +216,21 @@ const SILENT = "setTimeout(() => {}, 12000);";
 const SHORT_SILENT = "setTimeout(() => {}, 800);";
 
 describe("无进展超时", () => {
-  test("持续有输出：不触发，退出码是子进程自己的 0", async () => {
-    const run = await runGuard(CHATTY_STALL_MS, CHATTY);
+  test(
+    "持续有输出：不触发，退出码是子进程自己的 0",
+    async () => {
+      const run = await runGuard(CHATTY_STALL_MS, CHATTY);
 
-    expect(run.status).toBe(0);
-    // 输出仍然要原样转出去：无进展判据靠管道观察，不能把子进程的话吞掉。
-    expect(run.stdout).toContain("tick 1");
-    // 尾部也得在：stdio 是 pipe 时按 `exit` 收尾再 `process.exit()` 会把最后几行丢掉（stryker 的失败摘要在尾部）。
-    expect(run.stdout).toContain(`tick ${String(TICKS)}`);
-    expect(run.log).not.toContain("无进展超时");
-  });
+      expect(run.status).toBe(0);
+      // 输出仍然要原样转出去：无进展判据靠管道观察，不能把子进程的话吞掉。
+      expect(run.stdout).toContain("tick 1");
+      // 尾部也得在：stdio 是 pipe 时按 `exit` 收尾再 `process.exit()` 会把最后几行丢掉（stryker 的失败摘要在尾部）。
+      expect(run.stdout).toContain(`tick ${String(TICKS)}`);
+      expect(run.log).not.toContain("无进展超时");
+    },
+    // 看护子进程要跑满 9 秒（CHATTY 总时长），默认 5 秒用例超时接不住（2026-12-29 门禁实测）。
+    30_000,
+  );
 
   test("超过 stallMs 没有任何新输出：杀整棵树、noisy 地留痕，退出非零", async () => {
     const run = await runGuard(600, SILENT);
