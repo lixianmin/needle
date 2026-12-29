@@ -38,7 +38,7 @@ describe("@needle/ai 的导出映射", () => {
     const models = agentTools.createJevModels();
     expect(agentTools.jevModelOf(models, "opencode")).toMatchObject({
       provider: "opencode-go",
-      id: "jev-1.14",
+      id: "jev-1.16",
     });
     expect(agentTools.jevModelOf(models, "siliconflow")).toMatchObject({
       provider: "siliconflow",

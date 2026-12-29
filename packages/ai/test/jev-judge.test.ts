@@ -129,7 +129,7 @@ describe("JevClassifier 判分适配", () => {
     });
   });
 
-  test("OpenCode 走内置 provider：端点、会话头与 jev-1.14", async () => {
+  test("OpenCode 走内置 provider：端点、会话头与 jev-1.16", async () => {
     const calls: RequestBody[] = [];
     const seen: { url: string; headers: Headers }[] = [];
     const client = siliconflow(recordingFetch(calls, seen), {
@@ -142,7 +142,7 @@ describe("JevClassifier 判分适配", () => {
     expect(seen[0]?.url).toBe("https://opencode.ai/inference/go/systemone/v1/systemone");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer key");
     expect(seen[0]?.headers.get("x-opencode-session")).toBe("sid-1");
-    expect(calls[0]?.model).toBe("jev-1.14");
+    expect(calls[0]?.model).toBe("jev-1.16");
   });
 
   test("显式 model 覆盖缺省型号；缺会话 id 直接报错", async () => {

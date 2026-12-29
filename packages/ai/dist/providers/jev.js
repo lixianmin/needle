@@ -45,7 +45,7 @@ export function createJevModels() {
 /** 按厂商种类取 jev classifier 模型。 */
 export function jevModelOf(models, kind) {
     const { providerId, modelId } = {
-        opencode: { providerId: "opencode-go", modelId: "jev-1.14" },
+        opencode: { providerId: "opencode-go", modelId: "jev-1.16" },
         siliconflow: { providerId: "siliconflow", modelId: "Kev-4b" },
     }[kind];
     const model = models.getModelOfType("classifier", providerId, modelId);
