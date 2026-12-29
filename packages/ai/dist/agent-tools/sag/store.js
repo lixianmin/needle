@@ -74,6 +74,17 @@ export class FtsStore {
         }
         return ids;
     }
+    documentIdsOf(docKeys) {
+        const wanted = new Set(docKeys);
+        const rows = this._db.query("SELECT id, doc_key FROM documents").all();
+        const ids = new Set();
+        for (const row of rows) {
+            if (wanted.has(row.doc_key)) {
+                ids.add(String(row.id));
+            }
+        }
+        return ids;
+    }
     search(terms, options = {}) {
         const baseExpression = matchExpression(terms);
         if (baseExpression === "") {
@@ -89,7 +100,7 @@ export class FtsStore {
         const excluded = numericIds(options.excludeIds);
         const filters = [];
         if (allowed.length > 0) {
-            filters.push("chunk_fts.rowid IN (SELECT value FROM json_each(?))");
+            filters.push("c.document_id IN (SELECT value FROM json_each(?))");
         }
         if (excluded.length > 0) {
             filters.push("chunk_fts.rowid NOT IN (SELECT value FROM json_each(?))");

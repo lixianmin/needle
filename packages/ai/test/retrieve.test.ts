@@ -160,6 +160,7 @@ describe("retrieve", () => {
     write(store, { docKey: "tax", title: "税", chunks: [{ body: "税的分类" }] });
     write(store, { docKey: "tool", title: "工具", chunks: [{ body: "工具的分类" }] });
     const taxIds = store.chunkIdsOf(["tax"]);
+    const taxDocIds = store.documentIdsOf(["tax"]);
     const judge = fakeJudge();
 
     const only = await retrieve({
@@ -167,7 +168,7 @@ describe("retrieve", () => {
       judge,
       queries: ["税"],
       rounds: 1,
-      allowedIds: taxIds,
+      allowedIds: taxDocIds,
       candidateK: 10,
     });
 
@@ -478,7 +479,7 @@ describe("retrieveShallow2", () => {
       queries: ["桥接词"],
       question: "桥接词是什么",
       llm: fakeRewriteLlm("桥接词 下一跳"),
-      allowedIds: store.chunkIdsOf(["in", "in2"]),
+      allowedIds: store.documentIdsOf(["in", "in2"]),
     });
 
     expect(recorder.calls).toHaveLength(2);

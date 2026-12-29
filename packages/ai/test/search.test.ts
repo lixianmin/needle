@@ -226,7 +226,7 @@ describe("AgenticSearch", () => {
       retrieval: { maxHops: 1, candidateK: 10, seedK: 10, topK: 10 },
     });
 
-    const result = await search.search(["needle"], { allowedIds: new Set(ids) });
+    const result = await search.search(["needle"], { allowedIds: store.documentIdsOf(["d1"]) });
 
     expect(result.hits.every((hit) => ids.includes(hit.id))).toBe(true);
     expect(result.hits.map((hit) => hit.documentId)).toStrictEqual(["d1", "d1"]);

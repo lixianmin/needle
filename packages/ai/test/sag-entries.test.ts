@@ -96,7 +96,7 @@ describe("默认检索入口", () => {
       judge,
       candidateK: 10,
       topK: 8,
-      allowedIds: store.chunkIdsOf(["doc-1", "doc-2"]),
+      allowedIds: store.documentIdsOf(["doc-1", "doc-2"]),
       excludeIds: new Set<string>(),
       scorer: "local",
       evidenceThreshold: 0.6,

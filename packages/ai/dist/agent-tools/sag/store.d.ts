@@ -20,7 +20,9 @@ export type PreparedDocument = {
     readonly chunks: readonly PreparedChunk[];
 };
 export type SearchOptions = {
+    /** 允许命中的 document id 集合（由 `documentIdsOf(docKeys)` 得到，按 document_id 过滤）。 */
     readonly allowedIds?: ReadonlySet<string>;
+    /** 排除命中的 chunk id 集合（按 rowid 过滤）。 */
     readonly excludeIds?: ReadonlySet<string>;
     readonly requiredTerm?: string;
     readonly limit?: number;
@@ -43,6 +45,7 @@ export declare class FtsStore {
     removeDocuments(docKeys: Iterable<string>): number;
     documentHash(docKey: string): string | null;
     chunkIdsOf(docKeys: Iterable<string>): Set<string>;
+    documentIdsOf(docKeys: Iterable<string>): Set<string>;
     search(terms: readonly string[], options?: SearchOptions): Candidate[];
     documentFrequency(terms: readonly string[]): Map<string, number>;
     chunkCount(): number;

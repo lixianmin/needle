@@ -58,7 +58,9 @@ describe("FtsStore", () => {
     expect(hits[1]?.source).toBe("one.md");
     expect(hits[1]?.position).toBe("p1");
 
-    const only = store.search(["needle"], { allowedIds: new Set([hits[0]?.id ?? ""]) });
+    const only = store.search(["needle"], {
+      allowedIds: store.documentIdsOf([hits[0]?.documentId ?? ""]),
+    });
     expect(only.map((hit) => hit.documentId)).toStrictEqual(["two"]);
     expect(store.search(["needle"], { allowedIds: new Set() })).toStrictEqual([]);
     expect(store.search([])).toStrictEqual([]);
@@ -148,7 +150,7 @@ describe("FtsStore", () => {
     const store = createStore();
     seed(store);
 
-    const allowed = new Set<string>(store.chunkIdsOf(["one"]));
+    const allowed = new Set<string>(store.documentIdsOf(["one"]));
     // 16400 个 id 是形状闸：防占位符随书大小线性增长。旧实现把它们全拼成 `IN (?,?,…)`，
     // SQL 文本随书线性变长；本机 sqlite 的上限不可达（bun 3.54.0 实测 50 万个占位符仍成功），
     // 所以这条用例不证明撞过上限，只证明这个大集合能查、且走的是不随规模变长的路径。
@@ -162,10 +164,16 @@ describe("FtsStore", () => {
     expect(
       store.search(["needle"], { allowedIds: allowed }).map((hit) => hit.documentId),
     ).toStrictEqual(["one"]);
+    const excluded = new Set<string>(store.chunkIdsOf(["one"]));
+    while (excluded.size < 16_400) {
+      excluded.add(String(id));
+      id += 1;
+    }
+
     // 排除路径单独断言：不排除时是 ["two","one"]，被写成 IN 时是 ["one"]，
     // 只有真的 `NOT IN` 才剩 ["two"]。
     expect(
-      store.search(["needle", "beta"], { excludeIds: allowed }).map((hit) => hit.documentId),
+      store.search(["needle", "beta"], { excludeIds: excluded }).map((hit) => hit.documentId),
     ).toStrictEqual(["two"]);
   });
 
@@ -180,8 +188,9 @@ describe("FtsStore", () => {
     expect(hits.map((hit) => hit.documentId)).toStrictEqual(["three"]);
     expect(hits.every((hit) => ids.has(hit.id))).toBe(true);
     // 不在允许集合里的文档：按集合过滤后一条都没有
-    expect(store.search(["needle"], { allowedIds: store.chunkIdsOf(["three"]) })).toStrictEqual([]);
+    expect(store.search(["needle"], { allowedIds: store.documentIdsOf(["three"]) })).toStrictEqual([]);
     expect(store.chunkIdsOf([]).size).toBe(0);
+    expect(store.documentIdsOf([]).size).toBe(0);
   });
 });
 
