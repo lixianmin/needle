@@ -39,7 +39,9 @@ export type PreparedDocument = {
 };
 
 export type SearchOptions = {
+  /** 允许命中的 document id 集合（由 `documentIdsOf(docKeys)` 得到，按 document_id 过滤）。 */
   readonly allowedIds?: ReadonlySet<string>;
+  /** 排除命中的 chunk id 集合（按 rowid 过滤）。 */
   readonly excludeIds?: ReadonlySet<string>;
   readonly requiredTerm?: string;
   readonly limit?: number;
@@ -137,6 +139,19 @@ export class FtsStore {
     return ids;
   }
 
+  public documentIdsOf(docKeys: Iterable<string>): Set<string> {
+    const wanted = new Set(docKeys);
+    const rows = this._db.query("SELECT id, doc_key FROM documents").all() as DocumentRow[];
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (wanted.has(row.doc_key)) {
+        ids.add(String(row.id));
+      }
+    }
+
+    return ids;
+  }
+
   public search(terms: readonly string[], options: SearchOptions = {}): Candidate[] {
     const baseExpression = matchExpression(terms);
     if (baseExpression === "") {
@@ -156,7 +171,7 @@ export class FtsStore {
     const excluded = numericIds(options.excludeIds);
     const filters: string[] = [];
     if (allowed.length > 0) {
-      filters.push("chunk_fts.rowid IN (SELECT value FROM json_each(?))");
+      filters.push("c.document_id IN (SELECT value FROM json_each(?))");
     }
 
     if (excluded.length > 0) {

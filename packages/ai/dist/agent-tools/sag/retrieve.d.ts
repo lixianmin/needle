@@ -18,7 +18,7 @@ export type RetrieveOptions = {
     readonly candidateK?: number;
     /** 去重后最终返回的段数（缺省 8）。 */
     readonly topK?: number;
-    /** 允许命中的片段 id 集合（作用域过滤）。 */
+    /** 允许命中的文档 id 集合（由 `FtsStore.documentIdsOf(docKeys)` 得到；作用域过滤）。 */
     readonly allowedIds?: ReadonlySet<string>;
     /** 作用域外的排除片段 id 集合。 */
     readonly excludeIds?: ReadonlySet<string>;
