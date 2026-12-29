@@ -1,0 +1,72 @@
+[
+  {
+    "id": "Q01",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "fact",
+    "text": "Agent 的核心循环包含哪几个步骤？",
+    "expects": ["思考", "行动", "观察"]
+  },
+  {
+    "id": "Q02",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "fact",
+    "text": "用户记忆有哪四种存储格式？",
+    "expects": ["四种存储格式", "各自适用场景"]
+  },
+  {
+    "id": "Q03",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "fact",
+    "text": "混合检索为什么要把稠密嵌入和稀疏嵌入一起用？",
+    "expects": ["稠密嵌入", "稀疏嵌入", "互补"]
+  },
+  {
+    "id": "Q04",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "fact",
+    "text": "工具描述应该写清哪些内容？",
+    "expects": ["工具描述", "参数含义", "使用时机"]
+  },
+  {
+    "id": "Q05",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "multi-hop",
+    "text": "KV Cache 的命中条件会怎样反过来限制系统提示词的组织方式？",
+    "expects": ["前缀稳定", "系统提示", "缓存命中"]
+  },
+  {
+    "id": "Q06",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "multi-hop",
+    "text": "文档分块策略会怎样影响回答里引用页码的准确性？",
+    "expects": ["分块", "页码", "引用定位"]
+  },
+  {
+    "id": "Q07",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "multi-hop",
+    "text": "多 Agent 协作时，工具的设计原则和单 Agent 有什么差别？",
+    "expects": ["协作工具", "工具设计原则", "差别"]
+  },
+  {
+    "id": "Q08",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "concept",
+    "text": "什么是 Harness 工程？它和提示工程是什么关系？",
+    "expects": ["Harness", "模型之外", "提示工程"]
+  },
+  {
+    "id": "Q09",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "concept",
+    "text": "为什么说上下文是决定 Agent 能力上限的关键？",
+    "expects": ["上下文", "能力上限"]
+  },
+  {
+    "id": "Q10",
+    "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+    "kind": "concept",
+    "text": "智能体化 RAG 和传统 RAG 的本质区别是什么？",
+    "expects": ["智能体化 RAG", "检索工具化", "本质区别"]
+  }
+]

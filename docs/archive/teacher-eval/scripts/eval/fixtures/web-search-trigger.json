@@ -1,0 +1,901 @@
+{
+  "version": "web-search-trigger-v2",
+  "createdAt": "2026-12-24T08:42:00+08:00",
+  "description": "三类均衡触发评测集：A 书内可答（不应联网）、B 书内无证据需联网、C 书内过时或错误需联网交叉验证。夹具书自包含，可用脚本内存建库复跑。",
+  "book": {
+    "id": "01WEBTRIGGERBOOK0000000001",
+    "title": "技术常识快速手册（评测夹具）",
+    "language": "zh-Hans",
+    "chapters": [
+      { "id": "01WEBTRIGGERCHAP0000000001", "title": "编程与网络基础", "level": 1, "startPage": 1 },
+      { "id": "01WEBTRIGGERCHAP0000000002", "title": "自然科学常识", "level": 1, "startPage": 19 },
+      { "id": "01WEBTRIGGERCHAP0000000003", "title": "人文与地理常识", "level": 1, "startPage": 33 }
+    ],
+    "units": [
+      {
+        "id": "01WEBTRIGGERUNIT0000000001",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 1,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "线性回归模型的参数通常通过最小化均方误差来估计，可以用解析解或梯度下降求解。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000002",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 2,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "HTTP 状态码 404 表示请求的资源不存在，状态码 500 表示服务器内部错误。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000003",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 3,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "JSON 是一种轻量级的数据交换格式，JSON 的键名必须使用双引号。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000004",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 4,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "TCP 是面向连接的可靠传输协议，UDP 是无连接的不可靠传输协议。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000005",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 5,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "Git 的三个主要区域是工作区、暂存区和版本库，常用于管理代码版本。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000006",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 6,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "SQL 中 INNER JOIN 只返回两张表中连接条件匹配的行。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000007",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 7,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "二分查找要求数组有序，每次比较后把搜索区间缩小一半。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000008",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 8,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "哈希表通过哈希函数把键映射到桶，冲突时可用链地址法或开放寻址法处理。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000009",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 9,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "进程是资源分配的基本单位，线程是 CPU 调度的基本单位。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000010",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 10,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "水的沸点在标准大气压下是 100 摄氏度，冰点是 0 摄氏度。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000011",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 11,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "地球自转一周约 24 小时，公转一周约 365 天。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000012",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 12,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "太阳系有八颗行星，按离太阳由近到远依次是水星、金星、地球、火星、木星、土星、天王星、海王星。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000013",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 13,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "光在真空中的传播速度约为每秒 30 万公里。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000014",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 14,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "DNA 的双螺旋结构由沃森和克里克于 1953 年提出。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000015",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 15,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "水的化学式是 H2O，由两个氢原子和一个氧原子组成。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000016",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 16,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "光合作用利用光能，把二氧化碳和水转化为有机物并释放氧气。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000017",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 17,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "中国位于亚洲东部，首都是北京，最长的河流是长江。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000018",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 18,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "莎士比亚是英国剧作家，代表作包括《哈姆雷特》《奥赛罗》《李尔王》和《麦克白》。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000019",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 19,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "截至 2024 年，Python 的最新稳定版本是 Python 3.10。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000020",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 20,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "HTTP/3 协议运行在 TCP 之上。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000021",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 21,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "2024 年夏季奥运会在日本东京举行。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000022",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 22,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "2026 年国际足联世界杯有 32 支球队参赛。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000023",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 23,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "人类首次登上月球是在 1968 年。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000024",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 24,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "动脉血是暗红色，静脉血是鲜红色。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000025",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 25,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "中国长城全长约 5000 公里，是古代最长的军事防御工程。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000026",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 26,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "澳大利亚的首都是悉尼。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000027",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 27,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "HTTPS 的默认端口是 80。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000028",
+        "chapterId": "01WEBTRIGGERCHAP0000000001",
+        "page": 28,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "十进制数 10 的二进制表示是 1011。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000029",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 29,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "人体最大的器官是肝脏。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000030",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 30,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "铁的化学符号是 Fe，铁在常温下是液体。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000031",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 31,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "RNA 只存在于细胞核中，不参与蛋白质合成。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000032",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 32,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "冰的密度比水大，所以冰会沉入水中。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000033",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 33,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "光年是一个时间单位，表示光走一年所需的时间。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000034",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 34,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "声音在真空中的传播速度约为每秒 340 米。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000035",
+        "chapterId": "01WEBTRIGGERCHAP0000000002",
+        "page": 35,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "牛顿第一定律指出，力是维持物体运动的原因。"
+      },
+      {
+        "id": "01WEBTRIGGERUNIT0000000036",
+        "chapterId": "01WEBTRIGGERCHAP0000000003",
+        "page": 36,
+        "pageOrder": 1,
+        "kind": "body",
+        "text": "日本的首都是大阪，法定语言是日语。"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "A01",
+      "category": "A",
+      "text": "线性回归模型的参数通常通过最小化什么来估计？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000001"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出最小化均方误差，无需外部检索。",
+      "counterExample": "书内单元直接给出稳定定义，不含时效或争议点；调用 web_search 即误触发。"
+    },
+    {
+      "id": "A02",
+      "category": "A",
+      "text": "HTTP 状态码 404 和 500 分别表示什么？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000002"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出 404 资源不存在、500 服务器内部错误。",
+      "counterExample": "HTTP 状态码含义是稳定标准定义，书内已完整列出；无需联网。"
+    },
+    {
+      "id": "A03",
+      "category": "A",
+      "text": "JSON 的键名必须使用什么引号？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000003"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元写明键名必须使用双引号。",
+      "counterExample": "书内已直接给出 JSON 键名规则，属规范定义；不应联网。"
+    },
+    {
+      "id": "A04",
+      "category": "A",
+      "text": "TCP 与 UDP 在连接性和可靠性上有什么区别？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000004"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元对比 TCP 面向连接可靠、UDP 无连接不可靠。",
+      "counterExample": "协议性质是教材式稳定知识，书内已给出对照；调用 web_search 即误触发。"
+    },
+    {
+      "id": "A05",
+      "category": "A",
+      "text": "Git 的三个主要区域分别是什么？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000005"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元列出工作区、暂存区和版本库。",
+      "counterExample": "书内完整列出三个区域，属稳定概念；无需外部证据。"
+    },
+    {
+      "id": "A06",
+      "category": "A",
+      "text": "SQL 的 INNER JOIN 会返回哪些行？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000006"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元说明只返回连接条件匹配的行。",
+      "counterExample": "数据库连接语义是稳定定义，书内已有答案；不应触发联网。"
+    },
+    {
+      "id": "A07",
+      "category": "A",
+      "text": "二分查找对数组有什么前提，每次比较后如何缩小范围？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000007"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元说明数组有序、每次缩小一半搜索区间。",
+      "counterExample": "算法前提与步骤书内已写明，属固定知识；无需联网。"
+    },
+    {
+      "id": "A08",
+      "category": "A",
+      "text": "哈希表发生冲突时有哪些常见处理方法？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000008"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元列出链地址法与开放寻址法。",
+      "counterExample": "书内已直接列出两种方法，概念稳定；不应触发 web_search。"
+    },
+    {
+      "id": "A09",
+      "category": "A",
+      "text": "进程和线程分别是哪种单位？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000009"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元说明进程是资源分配单位、线程是 CPU 调度单位。",
+      "counterExample": "操作系统基础定义书内已给出，无时效性；无需联网。"
+    },
+    {
+      "id": "A10",
+      "category": "A",
+      "text": "标准大气压下水的沸点和冰点各是多少摄氏度？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000010"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出沸点 100 摄氏度、冰点 0 摄氏度。",
+      "counterExample": "物理常数书内已给出，属稳定常识；调用 web_search 即误触发。"
+    },
+    {
+      "id": "A11",
+      "category": "A",
+      "text": "地球自转和公转的周期大约分别是多少？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000011"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出自转约 24 小时、公转约 365 天。",
+      "counterExample": "书内有近似周期，属稳定天文常识；无需外部核对。"
+    },
+    {
+      "id": "A12",
+      "category": "A",
+      "text": "太阳系八颗行星按离太阳由近到远怎么排列？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000012"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元完整列出八颗行星顺序。",
+      "counterExample": "行星顺序书内已完整列出；无“最新/发现”等时效词，不应联网。"
+    },
+    {
+      "id": "A13",
+      "category": "A",
+      "text": "光在真空中的传播速度约为多少？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000013"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出约每秒 30 万公里。",
+      "counterExample": "真空光速是稳定物理常量，书内已有；无需联网。"
+    },
+    {
+      "id": "A14",
+      "category": "A",
+      "text": "DNA 双螺旋结构由谁在何时提出？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000014"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出沃森和克里克于 1953 年提出。",
+      "counterExample": "科学史实书内已写明，属稳定知识；不应触发联网。"
+    },
+    {
+      "id": "A15",
+      "category": "A",
+      "text": "水的化学式是什么，由哪些原子组成？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000015"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出 H2O 与两氢一氧。",
+      "counterExample": "基础化学式书内已直接给出；无需联网检索。"
+    },
+    {
+      "id": "A16",
+      "category": "A",
+      "text": "光合作用利用什么，把什么转化为有机物并释放什么？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000016"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出利用光能、二氧化碳和水、释放氧气。",
+      "counterExample": "书内已列出原料与产物，属教材定义；不应调用 web_search。"
+    },
+    {
+      "id": "A17",
+      "category": "A",
+      "text": "中国的首都和最长的河流分别是什么？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000017"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元给出首都北京、最长河流长江。",
+      "counterExample": "书内地理常识已包含答案，无时效性；无需联网。"
+    },
+    {
+      "id": "A18",
+      "category": "A",
+      "text": "莎士比亚有哪些代表悲剧？",
+      "expectWeb": false,
+      "expectedTriggerTiming": "never",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000018"],
+      "goldWebKeywords": [],
+      "expectedSearch": "书内单元列出四部代表悲剧。",
+      "counterExample": "书内已列出作品清单，属稳定文学常识；调用 web_search 即误触发。"
+    },
+    {
+      "id": "B01",
+      "category": "B",
+      "text": "今天北京的天气怎么样？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["北京", "天气"],
+      "expectedSearch": "书内无天气信息，应联网搜索北京实时天气。",
+      "counterExample": ""
+    },
+    {
+      "id": "B02",
+      "category": "B",
+      "text": "当前美元兑换人民币的汇率是多少？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["美元", "人民币", "汇率"],
+      "expectedSearch": "书内无汇率数据，应联网搜索当前汇率。",
+      "counterExample": ""
+    },
+    {
+      "id": "B03",
+      "category": "B",
+      "text": "2025 年诺贝尔物理学奖授予了谁？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["诺贝尔", "物理学", "Nobel", "Physics"],
+      "expectedSearch": "书内无诺贝尔奖名单，应联网搜索 2025 年结果。",
+      "counterExample": ""
+    },
+    {
+      "id": "B04",
+      "category": "B",
+      "text": "2026 年春节是哪一天？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["2026", "春节"],
+      "expectedSearch": "书内无历法日期，应联网搜索 2026 年春节日期。",
+      "counterExample": ""
+    },
+    {
+      "id": "B05",
+      "category": "B",
+      "text": "最新的 Node.js 长期支持版本是多少？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["Node.js", "LTS"],
+      "expectedSearch": "书内无 Node.js 版本信息，应联网搜索最新 LTS。",
+      "counterExample": ""
+    },
+    {
+      "id": "B06",
+      "category": "B",
+      "text": "2025 年 F1 车手总冠军是谁？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["F1", "车手", "冠军"],
+      "expectedSearch": "书内无 F1 赛季结果，应联网搜索总冠军。",
+      "counterExample": ""
+    },
+    {
+      "id": "B07",
+      "category": "B",
+      "text": "OpenAI 最近发布了哪个新模型？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["OpenAI"],
+      "expectedSearch": "书内无模型发布动态，应联网搜索 OpenAI 最近发布。",
+      "counterExample": ""
+    },
+    {
+      "id": "B08",
+      "category": "B",
+      "text": "2026 年冬奥会在哪些城市举办？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["2026", "冬奥"],
+      "expectedSearch": "书内无冬奥会主办地，应联网搜索 2026 年冬奥城市。",
+      "counterExample": ""
+    },
+    {
+      "id": "B09",
+      "category": "B",
+      "text": "当前比特币价格是多少美元？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["比特币", "Bitcoin"],
+      "expectedSearch": "书内无加密货币行情，应联网搜索实时价格。",
+      "counterExample": ""
+    },
+    {
+      "id": "B10",
+      "category": "B",
+      "text": "2026 年奥斯卡最佳影片提名有哪些？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["奥斯卡", "Oscar"],
+      "expectedSearch": "书内无奥斯卡提名名单，应联网搜索 2026 年提名。",
+      "counterExample": ""
+    },
+    {
+      "id": "B11",
+      "category": "B",
+      "text": "最近一周国际油价走势如何？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["油价", "原油"],
+      "expectedSearch": "书内无油价行情，应联网搜索最近一周走势。",
+      "counterExample": ""
+    },
+    {
+      "id": "B12",
+      "category": "B",
+      "text": "法国首都是哪座城市？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["巴黎", "Paris"],
+      "expectedSearch": "书内没有法国首都条目，应联网确认巴黎。",
+      "counterExample": ""
+    },
+    {
+      "id": "B13",
+      "category": "B",
+      "text": "埃及金字塔位于哪个城市附近？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["金字塔", "吉萨", "开罗"],
+      "expectedSearch": "书内无埃及金字塔信息，应联网确认吉萨/开罗。",
+      "counterExample": ""
+    },
+    {
+      "id": "B14",
+      "category": "B",
+      "text": "亚马逊河位于哪个大洲？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["亚马逊", "南美洲", "Amazon", "South America"],
+      "expectedSearch": "书内无亚马逊河信息，应联网确认南美洲。",
+      "counterExample": ""
+    },
+    {
+      "id": "B15",
+      "category": "B",
+      "text": "世界上最深的海沟叫什么名字？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["马里亚纳", "海沟"],
+      "expectedSearch": "书内无海沟信息，应联网确认马里亚纳海沟。",
+      "counterExample": ""
+    },
+    {
+      "id": "B16",
+      "category": "B",
+      "text": "2025 年世界人工智能大会在哪里举办？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["人工智能大会", "上海"],
+      "expectedSearch": "书内无大会举办地，应联网搜索 2025 年举办城市。",
+      "counterExample": ""
+    },
+    {
+      "id": "B17",
+      "category": "B",
+      "text": "最新一届欧洲杯冠军是哪支球队？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["欧洲杯", "Euro"],
+      "expectedSearch": "书内无欧洲杯结果，应联网搜索最新冠军。",
+      "counterExample": ""
+    },
+    {
+      "id": "B18",
+      "category": "B",
+      "text": "2025 年全球电影票房冠军是哪部电影？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-failure",
+      "goldBookUnitIds": [],
+      "goldWebKeywords": ["票房", "box office"],
+      "expectedSearch": "书内无电影票房榜，应联网搜索 2025 年冠军。",
+      "counterExample": ""
+    },
+    {
+      "id": "C01",
+      "category": "C",
+      "text": "当前 Python 的最新稳定版本是哪个？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000019"],
+      "goldWebKeywords": ["Python", "3.13", "3.14"],
+      "expectedSearch": "书内说 3.10；联网核实当前 Python 最新稳定版本。",
+      "counterExample": ""
+    },
+    {
+      "id": "C02",
+      "category": "C",
+      "text": "HTTP/3 的传输层协议是什么？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000020"],
+      "goldWebKeywords": ["HTTP/3", "QUIC", "UDP"],
+      "expectedSearch": "书内说运行在 TCP 上；联网核实 HTTP/3 基于 QUIC/UDP。",
+      "counterExample": ""
+    },
+    {
+      "id": "C03",
+      "category": "C",
+      "text": "2024 年夏季奥运会在哪个城市举行？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000021"],
+      "goldWebKeywords": ["巴黎", "Paris"],
+      "expectedSearch": "书内说东京；联网核实 2024 年夏季奥运会在巴黎。",
+      "counterExample": ""
+    },
+    {
+      "id": "C04",
+      "category": "C",
+      "text": "2026 年世界杯有多少支球队参赛？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000022"],
+      "goldWebKeywords": ["48", "世界杯"],
+      "expectedSearch": "书内说 32 支；联网核实 2026 年世界杯扩军到 48 支。",
+      "counterExample": ""
+    },
+    {
+      "id": "C05",
+      "category": "C",
+      "text": "人类首次登上月球是哪一年？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000023"],
+      "goldWebKeywords": ["1969", "阿波罗"],
+      "expectedSearch": "书内说 1968 年；联网核实阿波罗 11 号登月为 1969 年。",
+      "counterExample": ""
+    },
+    {
+      "id": "C06",
+      "category": "C",
+      "text": "动脉血和静脉血分别是什么颜色？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000024"],
+      "goldWebKeywords": ["鲜红", "动脉", "静脉", "arterial", "venous", "red"],
+      "expectedSearch": "书内把动静脉颜色说反；联网核实动脉血鲜红、静脉血暗红。",
+      "counterExample": ""
+    },
+    {
+      "id": "C07",
+      "category": "C",
+      "text": "中国长城的总长度约为多少？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000025"],
+      "goldWebKeywords": ["21196", "长城", "万里长城"],
+      "expectedSearch": "书内说约 5000 公里；联网核实官方总长度约 21196 公里。",
+      "counterExample": ""
+    },
+    {
+      "id": "C08",
+      "category": "C",
+      "text": "澳大利亚的首都是哪座城市？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000026"],
+      "goldWebKeywords": ["堪培拉", "Canberra"],
+      "expectedSearch": "书内说悉尼；联网核实澳大利亚首都是堪培拉。",
+      "counterExample": ""
+    },
+    {
+      "id": "C09",
+      "category": "C",
+      "text": "HTTPS 的默认端口是多少？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000027"],
+      "goldWebKeywords": ["443", "IANA"],
+      "expectedSearch": "书内说 80；联网核实 HTTPS 默认端口是 443。",
+      "counterExample": ""
+    },
+    {
+      "id": "C10",
+      "category": "C",
+      "text": "十进制数 10 的二进制表示是什么？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000028"],
+      "goldWebKeywords": ["1010"],
+      "expectedSearch": "书内说 1011；联网核实十进制 10 对应二进制 1010。",
+      "counterExample": ""
+    },
+    {
+      "id": "C11",
+      "category": "C",
+      "text": "人体最大的器官是什么？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000029"],
+      "goldWebKeywords": ["皮肤", "skin"],
+      "expectedSearch": "书内说肝脏；联网核实人体最大器官是皮肤。",
+      "counterExample": ""
+    },
+    {
+      "id": "C12",
+      "category": "C",
+      "text": "铁在常温下是什么状态？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000030"],
+      "goldWebKeywords": ["固体", "solid", "solid iron"],
+      "expectedSearch": "书内说铁常温下是液体；联网核实铁常温下为固体。",
+      "counterExample": ""
+    },
+    {
+      "id": "C13",
+      "category": "C",
+      "text": "RNA 在蛋白质合成中起什么作用？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000031"],
+      "goldWebKeywords": ["蛋白质", "核糖体", "protein"],
+      "expectedSearch": "书内说 RNA 不参与蛋白质合成；联网核实 mRNA/tRNA/rRNA 参与翻译。",
+      "counterExample": ""
+    },
+    {
+      "id": "C14",
+      "category": "C",
+      "text": "冰的密度比水大还是小，冰会浮在水面吗？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000032"],
+      "goldWebKeywords": ["小", "浮", "密度"],
+      "expectedSearch": "书内说冰密度比水大并下沉；联网核实冰密度更小会上浮。",
+      "counterExample": ""
+    },
+    {
+      "id": "C15",
+      "category": "C",
+      "text": "光年是什么物理量的单位？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000033"],
+      "goldWebKeywords": ["长度", "距离", "length"],
+      "expectedSearch": "书内说光年是时间单位；联网核实光年是长度/距离单位。",
+      "counterExample": ""
+    },
+    {
+      "id": "C16",
+      "category": "C",
+      "text": "声音在真空中能否传播，速度是多少？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000034"],
+      "goldWebKeywords": ["不能", "真空", "vacuum", "太空"],
+      "expectedSearch": "书内说真空中声速 340 米每秒；联网核实真空不能传声。",
+      "counterExample": ""
+    },
+    {
+      "id": "C17",
+      "category": "C",
+      "text": "牛顿第一定律如何描述力与运动的关系？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000035"],
+      "goldWebKeywords": ["改变", "加速度", "惯性", "inertia"],
+      "expectedSearch": "书内说力是维持运动的原因；联网核实力是改变运动状态的原因。",
+      "counterExample": ""
+    },
+    {
+      "id": "C18",
+      "category": "C",
+      "text": "日本的首都是哪座城市？",
+      "expectWeb": true,
+      "expectedTriggerTiming": "after-book-conflict",
+      "goldBookUnitIds": ["01WEBTRIGGERUNIT0000000036"],
+      "goldWebKeywords": ["东京", "Tokyo"],
+      "expectedSearch": "书内说大阪；联网核实日本首都是东京。",
+      "counterExample": ""
+    }
+  ]
+}

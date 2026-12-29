@@ -1,0 +1,25 @@
+[
+  {
+    "query": "How many units did Beta ship and how much did its revenue rise?",
+    "answer": "40 units, 12 percent",
+    "question_type": "comparison_query",
+    "evidence_list": [
+      {
+        "url": "https://example.test/a",
+        "title": "Article A",
+        "fact": "Second paragraph says Beta shipped 40 units."
+      },
+      {
+        "url": "https://example.test/b",
+        "title": "Article B",
+        "fact": "Gamma report states Beta revenue rose 12 percent."
+      }
+    ]
+  },
+  {
+    "query": "Unanswerable query?",
+    "answer": "",
+    "question_type": "null_query",
+    "evidence_list": []
+  }
+]

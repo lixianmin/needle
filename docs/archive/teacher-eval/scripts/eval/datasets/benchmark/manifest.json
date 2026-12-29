@@ -1,0 +1,80 @@
+{
+  "current": null,
+  "versions": {
+    "v0": {
+      "file": "scripts/eval/datasets/benchmark/v0/questions.jsonl",
+      "sha256": "ae936e25e9407b4b01983f80de35e9cb2420118b4d8046edc0ff5ca1d9a8b882",
+      "createdAt": "2026-12-23",
+      "source": "existing-questions+authored-negatives",
+      "questions": 12,
+      "baselineUsable": true,
+      "deprecated": true,
+      "deprecatedAt": "2026-12-23",
+      "deprecatedReason": "自建数据集不再用于 benchmark，改用公开集"
+    },
+    "v1": {
+      "file": "scripts/eval/datasets/benchmark/v1/questions.jsonl",
+      "sha256": "d5abcec986c050bce712295453eb69304c729c2c59c669d4e0c86c5fde9d92cb",
+      "createdAt": "2026-12-23",
+      "source": "d2l-zh body md (Apache-2.0 / CC BY-SA 4.0)",
+      "questions": 40,
+      "baselineUsable": true,
+      "deprecated": true,
+      "deprecatedAt": "2026-12-23",
+      "deprecatedReason": "自建数据集不再用于 benchmark，改用公开集",
+      "corpus": {
+        "bookId": "01MAGCA4VFESXT6P6WTFQCZDKC",
+        "bookFileHash": "417234c0cd2e81651c5148a9d7e5fad028d0977f9638bddadf513e071bf3ae3f",
+        "unitCount": 8074,
+        "charCount": 1372633,
+        "fileCount": 140,
+        "chapterCount": 842
+      }
+    },
+    "public-hotpotqa": {
+      "file": "scripts/eval/datasets/public/hotpotqa/questions.jsonl",
+      "sha256": "668f1dde530a71d8808a071da4a521314bc0075ff2d07d2b8264fa7e9830912c",
+      "createdAt": "2026-12-24",
+      "source": "HotpotQA distractor validation (HF hotpotqa/hotpot_qa) 前 200 行过滤后抽 100 题",
+      "questions": 100,
+      "baselineUsable": false,
+      "license": "CC BY-SA 4.0"
+    },
+    "public-mmlongdoc": {
+      "file": "scripts/eval/datasets/public/mmlongdoc/questions.jsonl",
+      "sha256": "3347836a50d117c3808e00abe85dbcad50abe9bf42690ec25ee61c991d3e8b29",
+      "createdAt": "2026-12-23",
+      "source": "MMLongBench-Doc (HF yubo2333/MMLongBench-Doc) 抽 20 题（PDF ≤ 12 MB）",
+      "questions": 20,
+      "baselineUsable": false,
+      "license": "CC BY-NC 4.0（仅研究/非商业）"
+    },
+    "public-cmrc2018": {
+      "file": "scripts/eval/datasets/public/cmrc2018/questions.jsonl",
+      "sha256": "c2555f30cd7ec17ce103f97ba31b5e2d6fd6bc332517d47ea4ad0cc708b0390f",
+      "createdAt": "2026-12-23",
+      "source": "CMRC2018 (HF hfl/cmrc2018) 抽 20 题",
+      "questions": 20,
+      "baselineUsable": false,
+      "license": "CC BY-SA 4.0"
+    },
+    "public-dureader-robust": {
+      "file": "scripts/eval/datasets/public/dureader-robust/questions.jsonl",
+      "sha256": "35a6b1a4b4aae3d49740e252ae25fff02df56a8af4b71e2fde3c81913aac3628",
+      "createdAt": "2026-12-23",
+      "source": "DuReader_robust (PaddlePaddle/dureader_robust) dev 抽 20 题",
+      "questions": 20,
+      "baselineUsable": false,
+      "license": "Apache-2.0"
+    },
+    "public-musique": {
+      "file": "scripts/eval/datasets/public/musique/questions.jsonl",
+      "sha256": "790deead0f908d8a70e4ddb5d9e51d8c009918d04380bab4b2abee7c75320ace",
+      "createdAt": "2026-12-24",
+      "source": "MuSiQue answerable dev (HF dgslibisey/MuSiQue) 抽 100 题",
+      "questions": 100,
+      "baselineUsable": false,
+      "license": "CC BY 4.0"
+    }
+  }
+}

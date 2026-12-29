@@ -1,0 +1,37 @@
+{
+  "rows": [
+    {
+      "row": {
+        "doc_id": "doc-a.pdf",
+        "doc_type": "Research report / Introduction",
+        "question": "What share voted in 2018?",
+        "answer": "18.29%",
+        "evidence_pages": "[3, 5]",
+        "evidence_sources": "['Pure-text (Plain-text)']",
+        "answer_format": "Float"
+      }
+    },
+    {
+      "row": {
+        "doc_id": "doc-a.pdf",
+        "doc_type": "Research report / Introduction",
+        "question": "What details are missing?",
+        "answer": "Not answerable",
+        "evidence_pages": "[]",
+        "evidence_sources": "[]",
+        "answer_format": "None"
+      }
+    },
+    {
+      "row": {
+        "doc_id": "doc-b.pdf",
+        "doc_type": "Academic paper",
+        "question": "Which two groups and what drop?",
+        "answer": "['White', '10%']",
+        "evidence_pages": "[11]",
+        "evidence_sources": "['Chart']",
+        "answer_format": "List"
+      }
+    }
+  ]
+}

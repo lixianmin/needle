@@ -1,0 +1,59 @@
+{
+  "note": "格式示例，不是真实基线。真实基线由人类确认后的 --go 运行结果落盘为 v0.json。",
+  "suite": "v0",
+  "version": "v0",
+  "sha256": "ae936e25e9407b4b01983f80de35e9cb2420118b4d8046edc0ff5ca1d9a8b882",
+  "repeat": 3,
+  "seed": 1,
+  "config": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "thinkingLevel": "off",
+    "searchPlan": "shallow-2",
+    "judgeModel": "jev-1.14"
+  },
+  "corpus": {
+    "books": [
+      {
+        "bookId": "01M8G9M4DZFG6VB4JVXZRRTR6K",
+        "fileHash": "example-file-hash",
+        "unitCount": 0,
+        "lastUnitId": null
+      }
+    ]
+  },
+  "createdAt": "2026-12-23T08:00:00+08:00",
+  "gitSha": "example-only",
+  "metrics": {
+    "turns": 36,
+    "passRate": 1,
+    "errorTurns": 0,
+    "hardGateFailures": 0,
+    "invalidCitations": 0,
+    "expectsHitRate": 1,
+    "citationDensity": 1,
+    "evidenceUtilization": 1,
+    "totalTokensMean": 5000,
+    "totalTokensSum": 180000,
+    "totalMsMean": 10000,
+    "totalMsP50": 10000,
+    "totalMsP90": 15000,
+    "recallAt8": null
+  },
+  "questions": [
+    {
+      "id": "v0-Q01",
+      "kind": "fact",
+      "pass": true,
+      "rounds": 3,
+      "passedRounds": 3,
+      "failedRounds": 0,
+      "expectsHitRate": 1,
+      "citationDensity": 1,
+      "evidenceUtilization": 1,
+      "totalTokensMean": 5000,
+      "totalMsP50": 10000,
+      "totalMsP90": 15000
+    }
+  ]
+}

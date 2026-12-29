@@ -1,0 +1,80 @@
+[
+  {
+    "id": "2hop__fixture_1",
+    "question": "Who founded Alpha and where is Beta?",
+    "answer": "Ada in Paris",
+    "answerable": true,
+    "paragraphs": [
+      {
+        "idx": 0,
+        "title": "Alpha",
+        "paragraph_text": "Alpha was founded by Ada.",
+        "is_supporting": false
+      },
+      {
+        "idx": 1,
+        "title": "Beta",
+        "paragraph_text": "Beta is in Paris.",
+        "is_supporting": true
+      },
+      {
+        "idx": 2,
+        "title": "Gamma",
+        "paragraph_text": "Gamma was founded by Ada.",
+        "is_supporting": true
+      }
+    ]
+  },
+  {
+    "id": "2hop__fixture_2",
+    "question": "Single support only?",
+    "answer": "yes",
+    "answerable": true,
+    "paragraphs": [
+      {
+        "idx": 0,
+        "title": "Only",
+        "paragraph_text": "Only one supporting paragraph.",
+        "is_supporting": true
+      },
+      {
+        "idx": 1,
+        "title": "Distractor",
+        "paragraph_text": "Irrelevant paragraph.",
+        "is_supporting": false
+      }
+    ]
+  },
+  {
+    "id": "3hop__fixture_3",
+    "question": "Chain through Delta, Epsilon and Zeta?",
+    "answer": "Omega",
+    "answerable": true,
+    "paragraphs": [
+      {
+        "idx": 0,
+        "title": "Delta",
+        "paragraph_text": "Delta links to Epsilon.",
+        "is_supporting": true
+      },
+      {
+        "idx": 1,
+        "title": "Distractor",
+        "paragraph_text": "Not evidence.",
+        "is_supporting": false
+      },
+      {
+        "idx": 2,
+        "title": "Epsilon",
+        "paragraph_text": "Epsilon links to Zeta.",
+        "is_supporting": true
+      },
+      {
+        "idx": 3,
+        "title": "Zeta",
+        "paragraph_text": "Zeta answers Omega.",
+        "is_supporting": true
+      }
+    ]
+  }
+]

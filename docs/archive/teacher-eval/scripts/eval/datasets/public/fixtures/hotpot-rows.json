@@ -1,0 +1,41 @@
+{
+  "rows": [
+    {
+      "row": {
+        "id": "fixture-1",
+        "question": "Who founded Alpha and which city is its headquarters?",
+        "answer": "Ada in Paris",
+        "supporting_facts": { "title": ["Alpha", "Paris"], "sent_id": [0, 0] },
+        "context": {
+          "title": ["Alpha", "Paris", "Distractor"],
+          "sentences": [
+            ["Alpha was founded by Ada in 2010.", "It builds tools."],
+            ["Paris is the capital of France.", "It is on the Seine."],
+            ["Distractor text mentions nothing relevant."]
+          ]
+        }
+      }
+    },
+    {
+      "row": {
+        "id": "fixture-2",
+        "question": "Single support only?",
+        "answer": "yes",
+        "supporting_facts": { "title": ["Only"], "sent_id": [0] },
+        "context": { "title": ["Only", "Other"], "sentences": [["Only one."], ["Other."]] }
+      }
+    },
+    {
+      "row": {
+        "id": "fixture-3",
+        "question": "Where did Beta move and who led it?",
+        "answer": "Rome, Lin",
+        "supporting_facts": { "title": ["Beta", "Rome"], "sent_id": [0, 0] },
+        "context": {
+          "title": ["Beta", "Rome"],
+          "sentences": [["Beta was led by Lin."], ["Rome is a city."]]
+        }
+      }
+    }
+  ]
+}

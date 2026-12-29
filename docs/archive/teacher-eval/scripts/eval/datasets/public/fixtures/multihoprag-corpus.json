@@ -1,0 +1,17 @@
+[
+  {
+    "url": "https://example.test/a",
+    "title": "Article A",
+    "body": "First paragraph about Alpha company.\n\nSecond paragraph says Beta shipped 40 units."
+  },
+  {
+    "url": "https://example.test/b",
+    "title": "Article B",
+    "body": "Gamma report states Beta revenue rose 12 percent. Another sentence."
+  },
+  {
+    "url": "https://example.test/c",
+    "title": "Article C",
+    "body": "Unrelated sports news."
+  }
+]

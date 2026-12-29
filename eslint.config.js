@@ -86,6 +86,8 @@ export default tseslint.config(
       "**/.stryker-tmp/**",
       "**/.tmp-gen/**",
       "**/*.generated.ts",
+      // teacher 评测脚手架归档副本：import 指向 teacher 的 app/core，不参与本仓 lint。
+      "**/docs/archive/teacher-eval/**",
     ],
   },
   js.configs.recommended,
