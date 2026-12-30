@@ -11,17 +11,86 @@ import { describeOutput, webFetchTool } from "../src/index.js";
 import { depsOf, logsOf, rejectionOf, runnerOf, textOf } from "./test-doubles.js";
 
 describe("web_fetch", () => {
-  test("参数 schema：url 必填、maxChars 可选整数，且保持开放", () => {
+  test("参数 schema：url 必填、maxChars 可选整数、raw 可选布尔且带描述，且保持开放", () => {
     const tool = webFetchTool(depsOf(() => new Response("x")).deps);
     const params = tool.parameters as {
       readonly required?: string[];
-      readonly properties?: Record<string, { readonly type?: string }>;
+      readonly properties?: Record<string, { readonly type?: string; readonly description?: string }>;
     };
 
     expect(params.required).toStrictEqual(["url"]);
     expect(params.properties?.url).toMatchObject({ type: "string" });
     expect(params.properties?.maxChars).toMatchObject({ type: "integer" });
+    expect(params.properties?.raw).toMatchObject({ type: "boolean" });
+    expect(params.properties?.raw?.description).toContain("text/html");
     expect(Object.hasOwn(params, "additionalProperties")).toBe(false);
+  });
+
+  test("raw 缺省或 false：HTML 仍转纯文本，不含 script / style", async () => {
+    const page =
+      "<html><head><style>.a{color:red}</style></head><body><script>alert(1)</script><p>正文</p></body></html>";
+    for (const params of [
+      { url: "https://example.com/" },
+      { url: "https://example.com/", raw: false },
+    ]) {
+      const { deps } = depsOf(
+        () => new Response(page, { headers: { "content-type": "text/html" } }),
+      );
+      const text = textOf(await runnerOf(webFetchTool(deps)).execute(params));
+
+      expect(text).toContain("最终 URL：https://example.com/");
+      expect(text).toContain("正文");
+      expect(text).not.toContain("<script>");
+      expect(text).not.toContain("<style>");
+    }
+  });
+
+  test("raw: true：HTML 返回解码后的原文含 script / style，保留首行元信息", async () => {
+    const page =
+      "<html><head><style>.a{color:red}</style></head><body><script>fetch('/api')</script><p>正文</p></body></html>";
+    const { deps } = depsOf(
+      () => new Response(page, { headers: { "content-type": "text/html" } }),
+    );
+    const text = textOf(
+      await runnerOf(webFetchTool(deps)).execute({ url: "https://example.com/", raw: true }),
+    );
+
+    expect(text.startsWith("最终 URL：https://example.com/（status 200，text/html，")).toBe(true);
+    expect(text).toContain("<script>fetch('/api')</script>");
+    expect(text).toContain("<style>.a{color:red}</style>");
+  });
+
+  test("raw: true：非 HTML 与默认结果相同", async () => {
+    const body = "{\"a\":1}";
+    const run = async (raw?: boolean) => {
+      const { deps } = depsOf(
+        () => new Response(body, { headers: { "content-type": "application/json" } }),
+      );
+      return textOf(
+        await runnerOf(webFetchTool(deps)).execute({
+          url: "https://example.com/",
+          ...(raw === undefined ? {} : { raw }),
+        }),
+      );
+    };
+
+    expect(await run(true)).toBe(await run());
+  });
+
+  test("raw: true：HTML 仍按 maxChars 截断", async () => {
+    const page = `<p>${"a".repeat(100)}</p>`;
+    const { deps } = depsOf(
+      () => new Response(page, { headers: { "content-type": "text/html" } }),
+    );
+    const text = textOf(
+      await runnerOf(webFetchTool(deps)).execute({
+        url: "https://example.com/",
+        raw: true,
+        maxChars: 20,
+      }),
+    );
+
+    expect(text).toContain(`\n\n${page.slice(0, 20)}\n…（已截断，原文 ${page.length} 字符）`);
   });
 
   test("maxChars 夹取：0 → 1，超过上限 → 100000", async () => {
