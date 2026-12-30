@@ -87,6 +87,7 @@ export async function fetchPage(
   rawUrl: string,
   maxChars: number,
   cancel?: AbortSignal,
+  raw?: boolean,
 ): Promise<FetchReceipt> {
   const start = urlCheck(rawUrl);
   if (!start.ok) {
@@ -125,7 +126,7 @@ export async function fetchPage(
   }
 
   const decoded = new TextDecoder().decode(read.bytes);
-  const body = kind === "html" ? htmlToText(decoded) : decoded;
+  const body = kind === "html" && raw !== true ? htmlToText(decoded) : decoded;
   const shape: FetchShape = {
     url,
     status: response.status,

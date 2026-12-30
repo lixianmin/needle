@@ -53,7 +53,7 @@ async function readBody(body) {
  * 抓一个 URL：首跳过 `urlCheck`，重定向交给 fetch 自动跟跳，返回文本回执。
  * 来源标记与最终 URL 取 `response.url`；响应体流式读取最多 5 MiB。
  */
-export async function fetchPage(fetchImpl, rawUrl, maxChars, cancel) {
+export async function fetchPage(fetchImpl, rawUrl, maxChars, cancel, raw) {
     const start = urlCheck(rawUrl);
     if (!start.ok) {
         return start;
@@ -84,7 +84,7 @@ export async function fetchPage(fetchImpl, rawUrl, maxChars, cancel) {
         return read;
     }
     const decoded = new TextDecoder().decode(read.bytes);
-    const body = kind === "html" ? htmlToText(decoded) : decoded;
+    const body = kind === "html" && raw !== true ? htmlToText(decoded) : decoded;
     const shape = {
         url,
         status: response.status,

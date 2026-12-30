@@ -10,6 +10,7 @@ export { WEB_FETCH_TOOL_NAME };
 declare const FETCH_PARAMS: import("@earendil-works/pi-schema").Schema<{
     url: string;
     maxChars?: number | undefined;
+    raw?: boolean | undefined;
 }>;
 /** `web_fetch` 的入参。 */
 type FetchParams = Static<typeof FETCH_PARAMS>;

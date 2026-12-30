@@ -17,6 +17,12 @@ const FETCH_PARAMS = obj(
   {
     url: str({ description: "要抓取的 http/https 地址" }),
     maxChars: opt(int({ description: "正文保留字符数（默认 20000，上限 100000）" })),
+    raw: opt(
+      bool({
+        description:
+          "true 时对 text/html 返回解码后的原始 HTML（保留 script/style，便于看页面调用的接口）；默认 false 转纯文本",
+      }),
+    ),
   },
   { open: true },
 );
@@ -42,7 +48,13 @@ export async function fetchOf(
   params: FetchParams,
   signal?: AbortSignal,
 ): Promise<FetchOutcome> {
-  return await fetchPage(deps.fetchImpl, params.url, clampMaxChars(params.maxChars), signal);
+  return await fetchPage(
+    deps.fetchImpl,
+    params.url,
+    clampMaxChars(params.maxChars),
+    signal,
+    params.raw,
+  );
 }
 
 export function webFetchTool(
@@ -50,7 +62,7 @@ export function webFetchTool(
 ): ToolRegistration<typeof FETCH_PARAMS> {
   return defineTool({
     name: WEB_FETCH_TOOL_NAME,
-    description: `抓一个网页并转成纯文本（只发 GET、不带 cookie / 自定义头、只放 http/https）。返回首行元信息（最终 URL / 状态码 / content-type / 字节数）加正文；本机 / 内网地址不拒绝，但回执首行会标明来源。重定向由 fetch 自动跟跳（首跳校验 http/https 与凭据）；响应体流式读取最多 5 MiB，到上限停止并保留已读内容；图片 / PDF 等非文本类型直接报不支持；非 2xx 直接报失败。正文默认保留 20000 字符（maxChars 可调，上限 100000）。出参：${describeOutput(FETCH_STRUCTURED_OUTPUT_SCHEMA)}`,
+    description: `抓一个网页并转成纯文本（只发 GET、不带 cookie / 自定义头、只放 http/https）；raw=true 时对 text/html 返回解码后的原始 HTML（保留 script/style，便于看页面调用的接口），非 HTML 不受影响。返回首行元信息（最终 URL / 状态码 / content-type / 字节数）加正文；本机 / 内网地址不拒绝，但回执首行会标明来源。重定向由 fetch 自动跟跳（首跳校验 http/https 与凭据）；响应体流式读取最多 5 MiB，到上限停止并保留已读内容；图片 / PDF 等非文本类型直接报不支持；非 2xx 直接报失败。正文默认保留 20000 字符（maxChars 可调，上限 100000）。出参：${describeOutput(FETCH_STRUCTURED_OUTPUT_SCHEMA)}`,
     parameters: FETCH_PARAMS,
     structuredOutputSchema: FETCH_STRUCTURED_OUTPUT_SCHEMA,
     async execute(params: Static<typeof FETCH_PARAMS>, _api, context) {
