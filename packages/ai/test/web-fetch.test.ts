@@ -24,6 +24,22 @@ describe("web_fetch", () => {
     expect(Object.hasOwn(params, "additionalProperties")).toBe(false);
   });
 
+  test("application/javascript 按纯文本返回正文", async () => {
+    const body = "export const answer = 42;";
+    const { deps } = depsOf(
+      () =>
+        new Response(body, { headers: { "content-type": "application/javascript; charset=utf-8" } }),
+    );
+    const text = textOf(
+      await runnerOf(webFetchTool(deps)).execute({ url: "https://example.com/remote.js" }),
+    );
+
+    expect(text).toContain(
+      "最终 URL：https://example.com/remote.js（status 200，application/javascript; charset=utf-8，",
+    );
+    expect(text.endsWith(`\n\n${body}`)).toBe(true);
+  });
+
   test("maxChars 夹取：0 → 1，超过上限 → 100000", async () => {
     const body = "字".repeat(MAX_MAX_CHARS + 1);
     const { deps } = depsOf(

@@ -22,7 +22,13 @@ export function contentKind(contentType: string): ContentKind {
     return "html";
   }
 
-  return bare.startsWith("text/") || bare === "application/json" || bare === "application/xml"
+  // JS/ECMAScript 按纯文本放行；text/javascript 与 text/ecmascript 已由 text/* 覆盖。
+  return bare.startsWith("text/") ||
+    bare === "application/json" ||
+    bare === "application/xml" ||
+    bare === "application/javascript" ||
+    bare === "application/x-javascript" ||
+    bare === "application/ecmascript"
     ? "text"
     : "unsupported";
 }
