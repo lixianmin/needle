@@ -743,6 +743,12 @@ describe("contentKind", () => {
     expect(contentKind("text/csv; charset=utf-8")).toBe("text");
     expect(contentKind("application/json")).toBe("text");
     expect(contentKind("application/xml")).toBe("text");
+    expect(contentKind("application/javascript")).toBe("text");
+    expect(contentKind("application/javascript; charset=utf-8")).toBe("text");
+    expect(contentKind("text/javascript")).toBe("text");
+    expect(contentKind("application/x-javascript")).toBe("text");
+    expect(contentKind("application/ecmascript")).toBe("text");
+    expect(contentKind("text/ecmascript")).toBe("text");
     expect(contentKind("application/pdf")).toBe("unsupported");
     expect(contentKind("image/png")).toBe("unsupported");
     expect(contentKind("")).toBe("unsupported");
