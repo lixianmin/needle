@@ -10,6 +10,7 @@ export function excerptOf(text) {
 export const EVIDENCE_THRESHOLDS = {
     siliconflow: 0.5,
     opencode: 0.16,
+    tiny: 0.5,
 };
 export function evidenceThresholdOf(clientKind = "siliconflow", explicit) {
     if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0 && explicit <= 1) {

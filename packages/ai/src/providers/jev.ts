@@ -15,11 +15,16 @@ import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-
 import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go";
 
 /** jev 厂商种类。 */
-export type JevProviderKind = "siliconflow" | "opencode";
+export type JevProviderKind = "siliconflow" | "opencode" | "tiny";
 
-/** 配置值 → 厂商种类：只认 `opencode`，其余都按 `siliconflow`。 */
+/** 配置值 → 厂商种类：认 `opencode` 与 `tiny`，其余都按 `siliconflow`。 */
 export function jevKindOf(value: string): JevProviderKind {
-  return value.trim().toLowerCase() === "opencode" ? "opencode" : "siliconflow";
+  const kind = value.trim().toLowerCase();
+  if (kind === "opencode") {
+    return "opencode";
+  }
+
+  return kind === "tiny" ? "tiny" : "siliconflow";
 }
 
 /** SiliconFlow provider：id `siliconflow`，classifier `Kev-4b` 走 System One 协议。 */
@@ -51,11 +56,42 @@ export function createSiliconflowJevProvider(): Provider {
   });
 }
 
-/** 构造装载了 OpenCode Go 与 SiliconFlow 的 pi-ai Models 集合。 */
+/** Tiny provider：id `tiny`，classifier `tiny-decision-1.1b` 走本机 System One 协议。 */
+export function createTinyJevProvider(): Provider {
+  const providerId = "tiny";
+  const modelId = "tiny-decision-1.1b";
+  // 本机 System One 根：System One transport 会拼 `/systemone`。
+  const baseUrl = "http://127.0.0.1:5008/v1";
+  // Tiny 分类模型的上下文窗口。
+  const contextWindow = 32_768;
+  const model: ClassifierModel<"typesafe-system-one"> = {
+    type: "classifier",
+    id: modelId,
+    name: modelId,
+    api: "typesafe-system-one",
+    provider: providerId,
+    baseUrl,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow,
+  };
+
+  return createProvider({
+    id: providerId,
+    name: "Tiny",
+    // 本机服务不查 Authorization；JevClassifier 仍要求非空 apiKey，占位串即可。
+    auth: { apiKey: envApiKeyAuth("Tiny API key", ["TINY_API_KEY"]) },
+    models: [model],
+    classifiers: { "typesafe-system-one": typesafeSystemOneApi() },
+  });
+}
+
+/** 构造装载了 OpenCode Go、SiliconFlow 与 Tiny 的 pi-ai Models 集合。 */
 export function createJevModels(): MutableModels {
   const models = createModels();
   models.setProvider(opencodeGoProvider());
   models.setProvider(createSiliconflowJevProvider());
+  models.setProvider(createTinyJevProvider());
 
   return models;
 }
@@ -65,6 +101,7 @@ export function jevModelOf(models: Models, kind: JevProviderKind): ClassifierMod
   const { providerId, modelId } = {
     opencode: { providerId: "opencode-go", modelId: "jev-1.16" },
     siliconflow: { providerId: "siliconflow", modelId: "Kev-4b" },
+    tiny: { providerId: "tiny", modelId: "tiny-decision-1.1b" },
   }[kind];
   const model = models.getModelOfType("classifier", providerId, modelId);
   if (model === undefined) {

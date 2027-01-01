@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createJevModels,
   createSiliconflowJevProvider,
+  createTinyJevProvider,
   jevKindOf,
   jevModelOf,
 } from "../src/providers/index.js";
@@ -40,7 +41,7 @@ function recordingFetch(seen: Seen[], truth = 0.75): typeof fetch {
 }
 
 describe("pi-ai jev provider 薄集成", () => {
-  test("createJevModels + jevModelOf 能取到两类 classifier 模型", () => {
+  test("createJevModels + jevModelOf 能取到三类 classifier 模型", () => {
     const models = createJevModels();
 
     expect(jevModelOf(models, "siliconflow")).toMatchObject({
@@ -57,13 +58,26 @@ describe("pi-ai jev provider 薄集成", () => {
       api: "typesafe-system-one",
       baseUrl: "https://opencode.ai/inference/go/systemone/v1",
     });
+    expect(jevModelOf(models, "tiny")).toMatchObject({
+      type: "classifier",
+      id: "tiny-decision-1.1b",
+      provider: "tiny",
+      api: "typesafe-system-one",
+      baseUrl: "http://127.0.0.1:5008/v1",
+      input: ["text"],
+      contextWindow: 32_768,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    });
   });
 
-  test("jevKindOf 只认 opencode，其余按 siliconflow", () => {
+  test("jevKindOf 认 opencode 与 tiny，其余按 siliconflow", () => {
     expect(jevKindOf(" OpenCode ")).toBe("opencode");
     expect(jevKindOf("opencode")).toBe("opencode");
+    expect(jevKindOf("tiny")).toBe("tiny");
+    expect(jevKindOf(" Tiny ")).toBe("tiny");
     expect(jevKindOf("siliconflow")).toBe("siliconflow");
     expect(jevKindOf("unknown")).toBe("siliconflow");
+    expect(jevKindOf("")).toBe("siliconflow");
   });
 
   test("SiliconFlow 自定义 provider：端点 /v1/systemone、Kev-4b、Bearer、响应解析", async () => {
@@ -117,5 +131,13 @@ describe("pi-ai jev provider 薄集成", () => {
     expect(provider.id).toBe("siliconflow");
     expect(provider.auth.apiKey).toBeDefined();
     expect(provider.getAllModels?.().map((model) => model.id)).toContain("Kev-4b");
+  });
+
+  test("createTinyJevProvider 自带 auth 与 classifier 模型", () => {
+    const provider = createTinyJevProvider();
+
+    expect(provider.id).toBe("tiny");
+    expect(provider.auth.apiKey).toBeDefined();
+    expect(provider.getAllModels?.().map((model) => model.id)).toContain("tiny-decision-1.1b");
   });
 });

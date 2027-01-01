@@ -193,11 +193,12 @@ describe("retrievalTraceOf", () => {
 });
 
 describe("evidenceThresholdOf", () => {
-  test("缺省按 client 取 0.5 / 0.16", () => {
+  test("缺省按 client 取 0.5 / 0.16 / 0.5", () => {
     expect(EVIDENCE_THRESHOLDS.siliconflow).toBeCloseTo(0.5, 10);
     expect(EVIDENCE_THRESHOLDS.opencode).toBeCloseTo(0.16, 10);
     expect(evidenceThresholdOf()).toBeCloseTo(0.5, 10);
     expect(evidenceThresholdOf("opencode")).toBeCloseTo(0.16, 10);
+    expect(evidenceThresholdOf("tiny")).toBe(0.5);
   });
 
   test("显式阈值优先，写坏 / 越界回 client 缺省", () => {
