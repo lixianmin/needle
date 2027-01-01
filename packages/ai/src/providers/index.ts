@@ -2,6 +2,7 @@
 export {
   createJevModels,
   createSiliconflowJevProvider,
+  createTinyJevProvider,
   jevKindOf,
   jevModelOf,
   type JevProviderKind,

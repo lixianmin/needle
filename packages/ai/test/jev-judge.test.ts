@@ -145,6 +145,37 @@ describe("JevClassifier 判分适配", () => {
     expect(calls[0]?.model).toBe("jev-1.16");
   });
 
+  test("Tiny 走本机 System One：端点 /v1/systemone、占位 key 不报缺、不需要会话", async () => {
+    const seen: { url: string; headers: Headers }[] = [];
+    const tinyFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), headers: new Headers(init?.headers) });
+
+      return new Response(
+        JSON.stringify({
+          model: "tiny-decision-1.1b",
+          answers: { p1: { type: "noul", noul: 0.537, confidence: 0.075 } },
+          usage: { input_tokens: 109, evaluated_candidates: 1, output_tokens: 0 },
+          latency_ms: 160.61,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const client = new JevClassifier({
+      apiKey: "tiny-local",
+      clientKind: "tiny",
+      retries: 0,
+      fetchImpl: tinyFetch,
+    });
+
+    expect(await client.noul(contextOf({ p1: boolQuestion() }))).toStrictEqual({
+      p1: { type: "bool", probability: 0.537 },
+    });
+    expect(seen[0]?.url).toBe("http://127.0.0.1:5008/v1/systemone");
+    expect(seen[0]?.url.endsWith("/v1/systemone")).toBe(true);
+    expect(seen[0]?.headers.get("authorization")).toBe("Bearer tiny-local");
+    expect(seen[0]?.headers.get("x-opencode-session")).toBeNull();
+  });
+
   test("显式 model 覆盖缺省型号；缺会话 id 直接报错", async () => {
     const calls: RequestBody[] = [];
     const client = siliconflow(recordingFetch(calls), {

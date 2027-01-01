@@ -51,6 +51,7 @@ export type RetrievalTrace = {
 export const EVIDENCE_THRESHOLDS: Record<JevProviderKind, number> = {
   siliconflow: 0.5,
   opencode: 0.16,
+  tiny: 0.5,
 };
 
 export function evidenceThresholdOf(
